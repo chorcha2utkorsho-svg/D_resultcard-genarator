@@ -140,6 +140,75 @@ export async function safeFetchJson(
   }
 }
 
+const collapseSpaces = (val: string): string =>
+  val.replace(/\s+/g, ' ').trim().toLowerCase();
+
+const stripNonAlnumUpper = (val: string): string =>
+  normalizeBengaliDigits(val).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+
+const normalizeStudentCodeUnpadded = (val: string): string => {
+  const clean = normalizeBengaliDigits(val).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return clean.replace(/^(DL[A-Z]+)0+(\d+)$/, '$1$2');
+};
+
+function findStaffAccountMatch(
+  accounts: StaffAccount[],
+  roleFilter: 'official' | 'employee' | 'any',
+  normId: string
+): StaffAccount | undefined {
+  const collapsedId = collapseSpaces(normId);
+  const compactId = stripNonAlnumUpper(normId);
+  const cleanIdDigits = normId.replace(/\D/g, '');
+  const scoped = roleFilter === 'any' ? accounts : accounts.filter((a) => a.role === roleFilter);
+
+  // 1) Exact code / compact code / email / alias / exact name / phone match
+  const direct = scoped.find((acc) => {
+    const codeMatch = acc.staffCode.toLowerCase() === collapsedId;
+    const compactCodeMatch = compactId.length >= 4 && stripNonAlnumUpper(acc.staffCode) === compactId;
+    const emailMatch = acc.email && acc.email.trim().toLowerCase() === collapsedId;
+    const nameMatch = acc.nameBn && collapseSpaces(acc.nameBn) === collapsedId;
+    const cleanAccDigits = normalizeBengaliDigits(acc.phone || '').replace(/\D/g, '');
+    const phoneMatch =
+      cleanIdDigits.length >= 6 &&
+      cleanAccDigits.length >= 6 &&
+      cleanAccDigits.endsWith(cleanIdDigits.slice(-8));
+    const adminAlias =
+      acc.role === 'official' &&
+      (collapsedId === 'admin' || collapsedId === 'dl-admin' || compactId === 'DLADMIN') &&
+      (acc.staffCode.toLowerCase() === 'dl-prn-01' || acc.staffCode.toLowerCase() === 'dl-admin');
+    const legacyEmpAlias =
+      acc.role === 'employee' &&
+      (collapsedId === 'dl-emp-01' || compactId === 'DLEMP01') &&
+      acc.staffCode.toLowerCase() === 'dl-tch-01';
+    return (
+      codeMatch ||
+      compactCodeMatch ||
+      emailMatch ||
+      phoneMatch ||
+      nameMatch ||
+      adminAlias ||
+      legacyEmpAlias
+    );
+  });
+  if (direct) return direct;
+
+  // 2) Unique partial name or unique designation match (only when query >= 2 chars and unambiguous)
+  if (collapsedId.length >= 2 && cleanIdDigits.length < 6) {
+    const partialNameMatches = scoped.filter(
+      (acc) => acc.nameBn && collapseSpaces(acc.nameBn).includes(collapsedId)
+    );
+    if (partialNameMatches.length === 1) return partialNameMatches[0];
+
+    const designationMatches = scoped.filter((acc) => {
+      const des = collapseSpaces(normalizeStaffDesignation(acc.designationBn));
+      return des === collapsedId || (collapsedId.length >= 3 && des.includes(collapsedId));
+    });
+    if (designationMatches.length === 1) return designationMatches[0];
+  }
+
+  return undefined;
+}
+
 export function authenticateLocally(params: {
   role: PortalRole;
   identifier: string;
@@ -147,9 +216,11 @@ export function authenticateLocally(params: {
   classId?: string;
   students: Student[];
   classes: SchoolClass[];
+  staffAccounts?: StaffAccount[];
 }): {
   success: boolean;
   message?: string;
+  suggestedRole?: PortalRole;
   session?: PortalAuthSession;
   student?: Student;
 } {
@@ -158,41 +229,38 @@ export function authenticateLocally(params: {
   const studentPool = ensureUniqueStudentCredentials(rawPool);
 
   const rawId = identifier.trim();
-  const normId = normalizeBengaliDigits(rawId).toLowerCase();
+  const normId = collapseSpaces(normalizeBengaliDigits(rawId));
   const normPass = normalizeBengaliDigits(password).trim();
 
   if (!rawId || !normPass) {
     return { success: false, message: 'ইউজার আইডি/মোবাইল এবং পাসওয়ার্ড দিন।' };
   }
 
+  const accounts =
+    params.staffAccounts && params.staffAccounts.length > 0
+      ? mergeCanonicalStaffRoster(params.staffAccounts)
+      : getLocalStaffAccounts();
+
   if (role === 'official' || role === 'employee') {
-    const accounts = getLocalStaffAccounts();
-    const matched = accounts.find((acc) => {
-      if (acc.role !== role) return false;
-      const codeMatch = acc.staffCode.toLowerCase() === normId;
-      const emailMatch = acc.email && acc.email.toLowerCase() === normId;
-      const nameMatch = acc.nameBn.trim().toLowerCase() === normId;
-      const cleanIdDigits = normId.replace(/\D/g, '');
-      const cleanAccDigits = normalizeBengaliDigits(acc.phone).replace(/\D/g, '');
-      const phoneMatch = cleanIdDigits.length >= 6 && cleanAccDigits.endsWith(cleanIdDigits.slice(-8));
-      const adminAlias =
-        role === 'official' &&
-        (normId === 'admin' || normId === 'dl-admin') &&
-        (acc.staffCode.toLowerCase() === 'dl-prn-01' || acc.staffCode.toLowerCase() === 'dl-admin');
-      const legacyEmpAlias =
-        role === 'employee' &&
-        normId === 'dl-emp-01' &&
-        acc.staffCode.toLowerCase() === 'dl-tch-01';
-      return codeMatch || emailMatch || phoneMatch || nameMatch || adminAlias || legacyEmpAlias;
-    });
+    const matched = findStaffAccountMatch(accounts, role, normId);
 
     if (!matched) {
+      const otherRole: PortalRole = role === 'official' ? 'employee' : 'official';
+      const matchedOtherRole = findStaffAccountMatch(accounts, otherRole, normId);
+      if (matchedOtherRole) {
+        const portalTitle = otherRole === 'official' ? 'অফিসিয়াল' : 'এমপ্লয়ী ও শিক্ষক';
+        return {
+          success: false,
+          suggestedRole: otherRole,
+          message: `${matchedOtherRole.nameBn} (${matchedOtherRole.staffCode}) অ্যাকাউন্টটি '${portalTitle}' পোর্টালের অধীনে রয়েছে। উপরের '${portalTitle}' ট্যাবে ক্লিক করে সাইন ইন করুন।`,
+        };
+      }
       return {
         success: false,
         message:
           role === 'official'
-            ? 'সঠিক অফিসিয়াল আইডি, নাম বা মোবাইল পাওয়া যায়নি।'
-            : 'সঠিক এমপ্লয়ী আইডি, নাম বা মোবাইল পাওয়া যায়নি।',
+            ? 'সঠিক অফিসিয়াল আইডি (যেমন: DL-PRN-01, DL-DIR-01, DL-VP-01), নাম বা মোবাইল পাওয়া যায়নি।'
+            : 'সঠিক এমপ্লয়ী আইডি (যেমন: DL-TCH-01, DL-ACC-01, DL-DPT-01, DL-AYA-01, DL-NG-01), নাম বা মোবাইল পাওয়া যায়নি।',
       };
     }
 
@@ -202,7 +270,10 @@ export function authenticateLocally(params: {
 
     const expected = normalizeBengaliDigits(matched.password || '').trim();
     if (normPass !== expected && normPass.toLowerCase() !== expected.toLowerCase()) {
-      return { success: false, message: 'পাসওয়ার্ড সঠিক নয়!' };
+      return {
+        success: false,
+        message: `পাসওয়ার্ড সঠিক নয়! (${matched.staffCode} অ্যাকাউন্টের জন্য অফিস প্রদত্ত সঠিক পাসওয়ার্ড দিন)`,
+      };
     }
 
     const normalizedDes = normalizeStaffDesignation(matched.designationBn);
@@ -225,12 +296,14 @@ export function authenticateLocally(params: {
   // Student local auth
   const pool = classId && classId !== 'all' ? studentPool.filter((s) => s.classId === classId) : studentPool;
   const cleanDigits = normId.replace(/\D/g, '');
-  const upperRaw = rawId.toUpperCase();
+  const compactQuery = stripNonAlnumUpper(normId);
+  const unpaddedQuery = normalizeStudentCodeUnpadded(normId);
 
   let matchedStudent = studentPool.find((s) => {
-    const pCode = getStudentPortalId(s).toUpperCase();
+    const pCode = getStudentPortalId(s);
     return (
-      pCode === upperRaw ||
+      stripNonAlnumUpper(pCode) === compactQuery ||
+      normalizeStudentCodeUnpadded(pCode) === unpaddedQuery ||
       s.id.toLowerCase() === normId ||
       (s.securityQrCode && s.securityQrCode.toLowerCase() === normId)
     );
@@ -255,7 +328,39 @@ export function authenticateLocally(params: {
     matchedStudent = rollMatches[0];
   }
 
+  // Student name match (exact first, then unambiguous partial)
+  if (!matchedStudent && normId.length >= 2 && cleanDigits.length === 0) {
+    const exactNameMatches = pool.filter((s) => collapseSpaces(s.nameBn) === normId);
+    if (exactNameMatches.length === 1) {
+      matchedStudent = exactNameMatches[0];
+    } else if (exactNameMatches.length > 1) {
+      return {
+        success: false,
+        message: `"${rawId}" নামে একাধিক শ্রেণিতে শিক্ষার্থী রয়েছে! অনুগ্রহ করে উপর থেকে শ্রেণি নির্বাচন করুন অথবা ইউনিক আইডি দিন।`,
+      };
+    } else {
+      const partialMatches = pool.filter((s) => collapseSpaces(s.nameBn).includes(normId));
+      if (partialMatches.length === 1) {
+        matchedStudent = partialMatches[0];
+      } else if (partialMatches.length > 1) {
+        return {
+          success: false,
+          message: `"${rawId}" নামে ${partialMatches.length} জন শিক্ষার্থী রয়েছে! অনুগ্রহ করে নির্দিষ্ট শ্রেণি সিলেক্ট করুন অথবা ইউনিক আইডি (যেমন: DL-C4-01) দিন।`,
+        };
+      }
+    }
+  }
+
   if (!matchedStudent) {
+    const matchedStaff = findStaffAccountMatch(accounts, 'any', normId);
+    if (matchedStaff) {
+      const portalTitle = matchedStaff.role === 'official' ? 'অফিসিয়াল' : 'এমপ্লয়ী ও শিক্ষক';
+      return {
+        success: false,
+        suggestedRole: matchedStaff.role,
+        message: `এই আইডি/নাম (${matchedStaff.staffCode}) '${portalTitle}' পোর্টালের অধীনে রয়েছে। অনুগ্রহ করে উপরের '${portalTitle}' ট্যাবে ক্লিক করে সাইন ইন করুন।`,
+      };
+    }
     return {
       success: false,
       message: 'প্রদত্ত ইউনিক আইডি, শ্রেণি, রোল বা মোবাইল নম্বরের কোনো শিক্ষার্থী পাওয়া যায়নি।',
@@ -264,13 +369,20 @@ export function authenticateLocally(params: {
 
   const expectedPin = normalizeBengaliDigits(matchedStudent.guardianPin || '').toLowerCase();
   if (!expectedPin || normPass.toLowerCase() !== expectedPin) {
+    const portalId = getStudentPortalId(matchedStudent);
+    if (normPass === '1234' || normPass === '123456') {
+      return {
+        success: false,
+        message: `নিরাপত্তা নীতির কারণে পুরোনো ডিফল্ট পিন '${normPass}' বন্ধ করা হয়েছে। ${portalId}-এর অফিস প্রদত্ত ৬-ডিজিট ইউনিক পিন দিন অথবা 'সাইন আপ -> পাসওয়ার্ড সেট' ট্যাব থেকে শ্রেণি, রোল ও মোবাইল দিয়ে নতুন পিন সেট করুন।`,
+      };
+    }
     return {
       success: false,
-      message: 'ভুল পাসওয়ার্ড/পিন কোড! অফিস থেকে প্রদত্ত ব্যক্তিগত ইউনিক পাসওয়ার্ড দিন অথবা প্রিন্সিপাল অফিসে যোগাযোগ করুন।',
+      message: `ভুল পাসওয়ার্ড/পিন কোড! (${portalId}) অফিস থেকে প্রদত্ত ৬-ডিজিট ইউনিক পাসওয়ার্ড দিন অথবা 'সাইন আপ -> পাসওয়ার্ড সেট' ব্যবহার করুন।`,
     };
   }
 
-  const clsObj = classes.find((c) => c.id === matchedStudent!.classId);
+  const clsObj = Array.isArray(classes) ? classes.find((c) => c.id === matchedStudent!.classId) : undefined;
   return {
     success: true,
     session: {

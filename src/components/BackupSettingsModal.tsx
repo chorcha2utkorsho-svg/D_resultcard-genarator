@@ -15,6 +15,8 @@ import {
   Cloud,
   SearchCheck,
   RefreshCw,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
@@ -41,6 +43,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
     connectCloudSync,
     syncAllPhotosToCloud,
     isCloudPhotoSyncing,
+    toggleGlobalDeviceLock,
   } = useSchool();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'subjects' | 'backup'>('profile');
@@ -48,6 +51,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[3]?.id || classes[0]?.id || '');
   const [restoreStatus, setRestoreStatus] = useState<{ success: boolean; message: string } | null>(null);
   const [isScanningCache, setIsScanningCache] = useState(false);
+  const [isTogglingLock, setIsTogglingLock] = useState(false);
 
   // New subject form for active class
   const [newSubName, setNewSubName] = useState('');
@@ -454,6 +458,74 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                 {restoreStatus.message}
               </div>
             )}
+
+            {/* Developer Device Lock & Test Mode Policy */}
+            <div
+              className={`border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 ${
+                schoolInfo.alwaysLockDevices !== false
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                {schoolInfo.alwaysLockDevices !== false ? (
+                  <Lock className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
+                ) : (
+                  <Unlock className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                )}
+                <div>
+                  <h4 className="font-bold text-xs sm:text-sm">
+                    {schoolInfo.alwaysLockDevices !== false
+                      ? 'প্রোডাকশন ডিভাইস লক চালু (লক্ড মোড)'
+                      : 'ডেভেলপার টেস্ট মোড (লক সাময়িক খোলা)'}
+                  </h4>
+                  <p className="text-[11px] opacity-85 mt-0.5 leading-relaxed">
+                    {schoolInfo.alwaysLockDevices !== false
+                      ? 'শিক্ষার্থী ও কর্মচারী সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে। টেস্ট করতে চাইলে লক খুলুন।'
+                      : 'সব রোলে সাইন আউট চালু আছে। একই ফোনে সব ড্যাশবোর্ড টেস্ট শেষে পুনরায় লক চালু করুন।'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isTogglingLock}
+                onClick={async () => {
+                  setIsTogglingLock(true);
+                  try {
+                    const target = !(schoolInfo.alwaysLockDevices !== false);
+                    const result = await toggleGlobalDeviceLock(target);
+                    setRestoreStatus({
+                      success: result === target,
+                      message:
+                        result !== target
+                          ? 'সার্ভার অনুমোদন পাওয়া যায়নি—অনুগ্রহ করে পুনরায় অফিসিয়াল সাইন ইন করুন।'
+                          : result
+                          ? 'সকল শিক্ষার্থী ও স্টাফের ডিভাইসে স্থায়ী লক চালু হয়েছে।'
+                          : 'ডেভেলপার টেস্ট মোড চালু হয়েছে — এখন সব রোলে সাইন আউট করা যাবে।',
+                    });
+                  } finally {
+                    setIsTogglingLock(false);
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
+                  schoolInfo.alwaysLockDevices !== false
+                    ? 'bg-amber-700 hover:bg-amber-800 text-white'
+                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                }`}
+              >
+                {schoolInfo.alwaysLockDevices !== false ? (
+                  <>
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>টেস্টের জন্য লক খুলুন</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>সব ডিভাইস লক করুন</span>
+                  </>
+                )}
+              </button>
+            </div>
 
             {/* Cloud Photo Sync & Browser Cache Photo Recovery */}
             <div className="border border-indigo-200 rounded-xl p-4 bg-indigo-50/70 space-y-3">

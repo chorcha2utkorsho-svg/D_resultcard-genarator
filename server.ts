@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { mergeCanonicalStaffRoster } from './src/utils/staffDirectorySeed.ts';
@@ -26,10 +27,91 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'school_database.json');
 const DB_BAK_FILE = path.join(DATA_DIR, 'school_database.json.bak');
+const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session_secret');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function getOrCreateSessionSecret(): string {
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) return envSecret;
+  try {
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const RUNTIME_SESSION_SECRET = getOrCreateSessionSecret();
+
+function issueOfficialSessionToken(accountId: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      accountId,
+      role: 'official',
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RUNTIME_SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyOfficialSessionToken(
+  req: express.Request,
+  staffAccounts: any[]
+): { ok: true; accountId: string } | { ok: false; message: string } {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (!authHeader.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      message: 'অফিসিয়াল অ্যাডমিন সেশন যাচাই হয়নি। অনুগ্রহ করে অফিসিয়াল আইডি দিয়ে পুনরায় সাইন ইন করুন।',
+    };
+  }
+  const token = authHeader.slice(7).trim();
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) {
+    return { ok: false, message: 'অবৈধ অফিসিয়াল সেশন টোকেন।' };
+  }
+  const payloadB64 = token.slice(0, dotIdx);
+  const sigB64 = token.slice(dotIdx + 1);
+  const expectedSig = crypto
+    .createHmac('sha256', RUNTIME_SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sigB64);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return {
+      ok: false,
+      message: 'অফিসিয়াল সেশনের মেয়াদ বা স্বাক্ষর মেলেনি। পুনরায় অফিসিয়াল সাইন ইন করুন।',
+    };
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!parsed || parsed.role !== 'official' || !parsed.accountId || Number(parsed.exp) < Date.now()) {
+      return { ok: false, message: 'অফিসিয়াল সেশনের মেয়াদ শেষ হয়েছে। পুনরায় সাইন ইন করুন।' };
+    }
+    const matched = staffAccounts.find(
+      (a: any) => a && a.id === parsed.accountId && a.role === 'official' && a.status !== 'pending'
+    );
+    if (!matched) {
+      return { ok: false, message: 'অফিসিয়াল অ্যাকাউন্ট অনুমোদিত নয়।' };
+    }
+    return { ok: true, accountId: matched.id };
+  } catch {
+    return { ok: false, message: 'অফিসিয়াল সেশন পার্স করা যায়নি।' };
+  }
 }
 
 // In-memory cache for fast response and concurrency safety
@@ -1072,15 +1154,18 @@ async function startServer() {
         : [];
 
       const updatedPhotoRegistry = syncStudentPhotoRegistry(normalizedIncomingStudents, existingRegistry);
+      const hasAuthoritativeLockPolicy =
+        typeof memoryDb?.schoolInfo?.alwaysLockDevices === 'boolean';
       const resolvedSchoolInfo = {
         ...(memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {}),
         ...(incoming.schoolInfo && typeof incoming.schoolInfo === 'object' ? incoming.schoolInfo : {}),
-        alwaysLockDevices:
-          typeof incoming.schoolInfo?.alwaysLockDevices === 'boolean'
-            ? incoming.schoolInfo.alwaysLockDevices
-            : typeof memoryDb?.schoolInfo?.alwaysLockDevices === 'boolean'
-            ? memoryDb.schoolInfo.alwaysLockDevices
-            : true,
+        alwaysLockDevices: hasAuthoritativeLockPolicy
+          ? memoryDb.schoolInfo.alwaysLockDevices
+          : typeof incoming.schoolInfo?.alwaysLockDevices === 'boolean'
+          ? incoming.schoolInfo.alwaysLockDevices
+          : true,
+        lockUpdatedAt:
+          memoryDb?.schoolInfo?.lockUpdatedAt || incoming.schoolInfo?.lockUpdatedAt || undefined,
       };
 
       const payload = {
@@ -2297,50 +2382,108 @@ async function startServer() {
     return mergeCanonicalStaffRoster(existing);
   };
 
+  const collapseSpacesServer = (val: string): string =>
+    val.replace(/\s+/g, ' ').trim().toLowerCase();
+
+  const stripNonAlnumUpperServer = (val: any): string =>
+    normalizeDigitsServer(val).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+
+  const normalizeStudentCodeUnpaddedServer = (val: any): string => {
+    const clean = stripNonAlnumUpperServer(val);
+    return clean.replace(/^(DL[A-Z]+)0+(\d+)$/, '$1$2');
+  };
+
+  const findStaffMatchServer = (accounts: any[], roleFilter: 'official' | 'employee' | 'any', normId: string) => {
+    const collapsedId = collapseSpacesServer(normId);
+    const compactId = stripNonAlnumUpperServer(normId);
+    const cleanDigits = normId.replace(/\D/g, '');
+    const scoped = roleFilter === 'any' ? accounts : accounts.filter((a: any) => a && a.role === roleFilter);
+
+    const direct = scoped.find((acc: any) => {
+      const codeMatch = String(acc.staffCode || '').toLowerCase() === collapsedId;
+      const compactCodeMatch =
+        compactId.length >= 4 && stripNonAlnumUpperServer(acc.staffCode) === compactId;
+      const emailMatch = acc.email && String(acc.email).trim().toLowerCase() === collapsedId;
+      const nameMatch = acc.nameBn && collapseSpacesServer(String(acc.nameBn)) === collapsedId;
+      const cleanAccDigits = normalizeDigitsServer(acc.phone || '').replace(/\D/g, '');
+      const phoneMatch =
+        cleanDigits.length >= 6 &&
+        cleanAccDigits.length >= 6 &&
+        cleanAccDigits.endsWith(cleanDigits.slice(-8));
+      const adminAlias =
+        acc.role === 'official' &&
+        (collapsedId === 'admin' || collapsedId === 'dl-admin' || compactId === 'DLADMIN') &&
+        (String(acc.staffCode).toLowerCase() === 'dl-prn-01' || String(acc.staffCode).toLowerCase() === 'dl-admin');
+      const legacyEmpAlias =
+        acc.role === 'employee' &&
+        (collapsedId === 'dl-emp-01' || compactId === 'DLEMP01') &&
+        String(acc.staffCode).toLowerCase() === 'dl-tch-01';
+      return (
+        codeMatch ||
+        compactCodeMatch ||
+        emailMatch ||
+        phoneMatch ||
+        nameMatch ||
+        adminAlias ||
+        legacyEmpAlias
+      );
+    });
+    if (direct) return direct;
+
+    if (collapsedId.length >= 2 && cleanDigits.length < 6) {
+      const partialNameMatches = scoped.filter(
+        (acc: any) => acc.nameBn && collapseSpacesServer(String(acc.nameBn)).includes(collapsedId)
+      );
+      if (partialNameMatches.length === 1) return partialNameMatches[0];
+
+      const designationMatches = scoped.filter((acc: any) => {
+        const des = collapseSpacesServer(normalizeStaffDesignation(acc.designationBn));
+        return des === collapsedId || (collapsedId.length >= 3 && des.includes(collapsedId));
+      });
+      if (designationMatches.length === 1) return designationMatches[0];
+    }
+
+    return undefined;
+  };
+
   // POST login for Official / Employee / Student
   app.post('/api/auth/login', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const { role, identifier, password, classId } = req.body || {};
       const rawId = String(identifier || '').trim();
-      const normId = normalizeDigitsServer(rawId).toLowerCase();
+      const normId = collapseSpacesServer(normalizeDigitsServer(rawId));
       const normPass = normalizeDigitsServer(String(password || '')).trim();
 
       if (!rawId || !normPass) {
         return res.status(400).json({ success: false, message: 'ইউজার আইডি/মোবাইল এবং পাসওয়ার্ড দিন।' });
       }
 
+      const existingRawStaff: any[] = Array.isArray(memoryDb?.staffAccounts) ? memoryDb.staffAccounts : [];
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      if (existingRawStaff.length !== accounts.length || existingRawStaff.some((e: any, i: number) => e?.id !== accounts[i]?.id)) {
+        saveDatabaseToFile({ ...(memoryDb || {}), staffAccounts: accounts }, { skipBackup: true });
+      }
+
       if (role === 'official' || role === 'employee') {
-        const existingRaw: any[] = Array.isArray(memoryDb?.staffAccounts) ? memoryDb.staffAccounts : [];
-        const accounts = ensureStarterStaffAccounts(memoryDb);
-        if (existingRaw.length !== accounts.length || existingRaw.some((e: any, i: number) => e?.id !== accounts[i]?.id)) {
-          saveDatabaseToFile({ ...(memoryDb || {}), staffAccounts: accounts }, { skipBackup: true });
-        }
-        const matched = accounts.find((acc: any) => {
-          if (acc.role !== role) return false;
-          const codeMatch = String(acc.staffCode || '').toLowerCase() === normId;
-          const emailMatch = acc.email && String(acc.email).toLowerCase() === normId;
-          const nameMatch = acc.nameBn && String(acc.nameBn).trim().toLowerCase() === normId;
-          const phoneMatch =
-            normId.replace(/\D/g, '').length >= 6 &&
-            normalizeDigitsServer(acc.phone || '').replace(/\D/g, '').endsWith(normId.replace(/\D/g, '').slice(-8));
-          const adminAlias =
-            role === 'official' &&
-            (normId === 'admin' || normId === 'dl-admin') &&
-            (String(acc.staffCode).toLowerCase() === 'dl-prn-01' || String(acc.staffCode).toLowerCase() === 'dl-admin');
-          const legacyEmpAlias =
-            role === 'employee' &&
-            normId === 'dl-emp-01' &&
-            String(acc.staffCode).toLowerCase() === 'dl-tch-01';
-          return codeMatch || emailMatch || phoneMatch || nameMatch || adminAlias || legacyEmpAlias;
-        });
+        const matched = findStaffMatchServer(accounts, role, normId);
 
         if (!matched) {
+          const otherRole = role === 'official' ? 'employee' : 'official';
+          const matchedOtherRole = findStaffMatchServer(accounts, otherRole, normId);
+          if (matchedOtherRole) {
+            const portalTitle = otherRole === 'official' ? 'অফিসিয়াল' : 'এমপ্লয়ী ও শিক্ষক';
+            return res.status(401).json({
+              success: false,
+              suggestedRole: otherRole,
+              message: `${matchedOtherRole.nameBn} (${matchedOtherRole.staffCode}) অ্যাকাউন্টটি '${portalTitle}' পোর্টালের অধীনে রয়েছে। উপরের '${portalTitle}' ট্যাবে ক্লিক করে সাইন ইন করুন।`,
+            });
+          }
           return res.status(401).json({
             success: false,
             message: role === 'official'
-              ? 'সঠিক অফিসিয়াল আইডি, নাম বা মোবাইল পাওয়া যায়নি।'
-              : 'সঠিক এমপ্লয়ী আইডি, নাম বা মোবাইল পাওয়া যায়নি। নতুন হলে সাইন আপ করুন।',
+              ? 'সঠিক অফিসিয়াল আইডি (যেমন: DL-PRN-01, DL-DIR-01, DL-VP-01), নাম বা মোবাইল পাওয়া যায়নি।'
+              : 'সঠিক এমপ্লয়ী আইডি (যেমন: DL-TCH-01, DL-ACC-01, DL-DPT-01, DL-AYA-01, DL-NG-01), নাম বা মোবাইল পাওয়া যায়নি। নতুন হলে সাইন আপ করুন।',
           });
         }
         if (matched.status === 'pending') {
@@ -2351,7 +2494,10 @@ async function startServer() {
         }
         const expected = normalizeDigitsServer(matched.password || '').trim();
         if (normPass !== expected && normPass.toLowerCase() !== expected.toLowerCase()) {
-          return res.status(401).json({ success: false, message: 'পাসওয়ার্ড সঠিক নয়!' });
+          return res.status(401).json({
+            success: false,
+            message: `পাসওয়ার্ড সঠিক নয়! (${matched.staffCode} অ্যাকাউন্টের জন্য অফিস প্রদত্ত সঠিক পাসওয়ার্ড দিন)`,
+          });
         }
 
         const safeStaff = { ...matched };
@@ -2359,6 +2505,8 @@ async function startServer() {
         const normalizedDes = normalizeStaffDesignation(matched.designationBn);
         const categoryKey = resolveStaffCategoryKey(matched, normalizedDes);
         const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
+        const officialToken =
+          matched.role === 'official' ? issueOfficialSessionToken(matched.id) : undefined;
         return res.json({
           success: true,
           alwaysLockDevices,
@@ -2371,6 +2519,7 @@ async function startServer() {
             designationBn: normalizedDes,
             categoryKey,
             lockVersion: Number.isFinite(Number(matched.unlockEpoch)) ? Number(matched.unlockEpoch) : 0,
+            ...(officialToken ? { sessionToken: officialToken } : {}),
           },
           staff: safeStaff,
         });
@@ -2390,12 +2539,14 @@ async function startServer() {
           : studentsList;
 
         const cleanDigits = normId.replace(/\D/g, '');
-        const upperRaw = rawId.toUpperCase();
+        const compactQuery = stripNonAlnumUpperServer(normId);
+        const unpaddedQuery = normalizeStudentCodeUnpaddedServer(normId);
 
         let matchedStudent = studentsList.find((s) => {
-          const pCode = getStudentPortalIdServer(s).toUpperCase();
+          const pCode = getStudentPortalIdServer(s);
           return (
-            pCode === upperRaw ||
+            stripNonAlnumUpperServer(pCode) === compactQuery ||
+            normalizeStudentCodeUnpaddedServer(pCode) === unpaddedQuery ||
             String(s.id).toLowerCase() === normId ||
             (s.securityQrCode && String(s.securityQrCode).toLowerCase() === normId)
           );
@@ -2420,7 +2571,38 @@ async function startServer() {
           matchedStudent = rollMatches[0];
         }
 
+        if (!matchedStudent && normId.length >= 2 && cleanDigits.length === 0) {
+          const exactNameMatches = pool.filter((s) => s.nameBn && collapseSpacesServer(String(s.nameBn)) === normId);
+          if (exactNameMatches.length === 1) {
+            matchedStudent = exactNameMatches[0];
+          } else if (exactNameMatches.length > 1) {
+            return res.status(400).json({
+              success: false,
+              message: `"${rawId}" নামে একাধিক শ্রেণিতে শিক্ষার্থী রয়েছে! অনুগ্রহ করে উপর থেকে শ্রেণি নির্বাচন করুন অথবা ইউনিক আইডি দিন।`,
+            });
+          } else {
+            const partialMatches = pool.filter((s) => s.nameBn && collapseSpacesServer(String(s.nameBn)).includes(normId));
+            if (partialMatches.length === 1) {
+              matchedStudent = partialMatches[0];
+            } else if (partialMatches.length > 1) {
+              return res.status(400).json({
+                success: false,
+                message: `"${rawId}" নামে ${partialMatches.length} জন শিক্ষার্থী রয়েছে! অনুগ্রহ করে নির্দিষ্ট শ্রেণি সিলেক্ট করুন অথবা ইউনিক আইডি (যেমন: DL-C4-01) দিন।`,
+              });
+            }
+          }
+        }
+
         if (!matchedStudent) {
+          const matchedStaff = findStaffMatchServer(accounts, 'any', normId);
+          if (matchedStaff) {
+            const portalTitle = matchedStaff.role === 'official' ? 'অফিসিয়াল' : 'এমপ্লয়ী ও শিক্ষক';
+            return res.status(404).json({
+              success: false,
+              suggestedRole: matchedStaff.role,
+              message: `এই আইডি/নাম (${matchedStaff.staffCode}) '${portalTitle}' পোর্টালের অধীনে রয়েছে। অনুগ্রহ করে উপরের '${portalTitle}' ট্যাবে ক্লিক করে সাইন ইন করুন।`,
+            });
+          }
           return res.status(404).json({
             success: false,
             message: 'প্রদত্ত ইউনিক আইডি, শ্রেণি, রোল বা মোবাইল নম্বরের কোনো শিক্ষার্থী পাওয়া যায়নি।',
@@ -2429,9 +2611,16 @@ async function startServer() {
 
         const expectedPin = normalizeDigitsServer(matchedStudent.guardianPin || '').toLowerCase();
         if (!expectedPin || normPass.toLowerCase() !== expectedPin) {
+          const portalCode = getStudentPortalIdServer(matchedStudent);
+          if (normPass === '1234' || normPass === '123456') {
+            return res.status(401).json({
+              success: false,
+              message: `নিরাপত্তা নীতির কারণে পুরোনো ডিফল্ট পিন '${normPass}' বন্ধ করা হয়েছে। ${portalCode}-এর অফিস প্রদত্ত ৬-ডিজিট ইউনিক পিন দিন অথবা 'সাইন আপ -> পাসওয়ার্ড সেট' ট্যাব থেকে শ্রেণি, রোল ও মোবাইল দিয়ে নতুন পিন সেট করুন।`,
+            });
+          }
           return res.status(401).json({
             success: false,
-            message: 'ভুল পাসওয়ার্ড/পিন কোড! স্কুল অফিস থেকে প্রদত্ত আপনার ইউনিক পাসওয়ার্ড দিন অথবা অফিসের সহায়তা নিন।',
+            message: `ভুল পাসওয়ার্ড/পিন কোড! (${portalCode}) স্কুল অফিস থেকে প্রদত্ত আপনার ৬-ডিজিট ইউনিক পাসওয়ার্ড দিন অথবা 'সাইন আপ -> পাসওয়ার্ড সেট' ব্যবহার করুন।`,
           });
         }
 
@@ -2541,9 +2730,13 @@ async function startServer() {
 
       const safeStaff = { ...newStaff };
       delete (safeStaff as any).password;
+      const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
+      const officialToken =
+        newStaff.role === 'official' ? issueOfficialSessionToken(newStaff.id) : undefined;
 
       return res.json({
         success: true,
+        alwaysLockDevices,
         message: 'নিবন্ধন সফলভাবে সম্পন্ন হয়েছে!',
         session: {
           role: newStaff.role,
@@ -2553,6 +2746,7 @@ async function startServer() {
           staffCode: newStaff.staffCode,
           designationBn: newStaff.designationBn,
           categoryKey: newStaff.categoryKey,
+          ...(officialToken ? { sessionToken: officialToken } : {}),
         },
         staff: safeStaff,
       });
@@ -3232,6 +3426,11 @@ async function startServer() {
   app.post('/api/auth/device-lock', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
       const { action, payload } = req.body || {};
       const nowIso = new Date().toISOString();
 

@@ -32,7 +32,11 @@ import { setGuardianLiveWatchActive, unlockMobileAudioAndSpeech } from '../utils
 import { STAFF_DESIGNATIONS } from '../utils/staffDesignations';
 
 interface PortalHomeViewProps {
-  onLoginSuccess: (session: PortalAuthSession, matchedStudent?: Student | null) => void;
+  onLoginSuccess: (
+    session: PortalAuthSession,
+    matchedStudent?: Student | null,
+    serverAlwaysLock?: boolean
+  ) => void;
   initialPortal?: PortalRole;
 }
 
@@ -40,13 +44,17 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
   onLoginSuccess,
   initialPortal = 'student',
 }) => {
-  const { schoolInfo, classes, students, updateStudent } = useSchool();
+  const { schoolInfo, classes, students, staffAccounts, updateStudent, setStaffAccountsList } = useSchool();
 
   const [selectedPortal, setSelectedPortal] = useState<PortalRole>(initialPortal);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'error' | 'success';
+    text: string;
+    suggestedRole?: PortalRole;
+  } | null>(null);
 
   // Sign-In Form States
   const [identifier, setIdentifier] = useState('');
@@ -85,12 +93,27 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
     }
   };
 
+  const switchPortalKeepingInputs = (portal: PortalRole) => {
+    setSelectedPortal(portal);
+    setAuthMode('signin');
+    setFeedback(null);
+    if (portal === 'official') {
+      setStaffDesignationBn('প্রিন্সিপাল');
+    } else if (portal === 'employee') {
+      setStaffDesignationBn('শিক্ষক');
+    }
+  };
+
   const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedPortal === 'student') {
-      // Unlock mobile Chrome / iOS Safari AudioContext & keep-alive inside synchronous user gesture
-      unlockMobileAudioAndSpeech(true);
-      setGuardianLiveWatchActive(true);
+      try {
+        // Unlock mobile Chrome / iOS Safari AudioContext & keep-alive inside synchronous user gesture
+        unlockMobileAudioAndSpeech(true);
+        setGuardianLiveWatchActive(true);
+      } catch {
+        // Ignore audio hardware restrictions during sign-in
+      }
     }
     setFeedback(null);
     setIsLoading(true);
@@ -112,12 +135,20 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
           if (data.student) {
             updateStudent(data.student);
           }
-          onLoginSuccess(data.session, data.student || null);
+          onLoginSuccess(
+            data.session,
+            data.student || null,
+            typeof data.alwaysLockDevices === 'boolean' ? data.alwaysLockDevices : undefined
+          );
           return;
         }
         // Only surface server auth error if it is an explicit 4xx validation/credential rejection
         if (serverRes.status >= 400 && serverRes.status < 500 && data?.message) {
-          setFeedback({ type: 'error', text: data.message });
+          setFeedback({
+            type: 'error',
+            text: data.message,
+            suggestedRole: data.suggestedRole,
+          });
           return;
         }
       }
@@ -130,6 +161,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         classId: studentLoginClassId,
         students: students.length > 0 ? students : INITIAL_STUDENTS,
         classes,
+        staffAccounts,
       });
 
       if (localResult.success && localResult.session) {
@@ -143,6 +175,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
       setFeedback({
         type: 'error',
         text: localResult.message || 'সাইন ইন সফল হয়নি। আপনার আইডি ও পাসওয়ার্ড যাচাই করুন।',
+        suggestedRole: localResult.suggestedRole,
       });
     } finally {
       setIsLoading(false);
@@ -171,7 +204,13 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
 
       if (serverRes.reachable) {
         if (serverRes.ok && serverRes.data?.success) {
-          onLoginSuccess(serverRes.data.session, null);
+          onLoginSuccess(
+            serverRes.data.session,
+            null,
+            typeof serverRes.data.alwaysLockDevices === 'boolean'
+              ? serverRes.data.alwaysLockDevices
+              : undefined
+          );
           return;
         }
         if (serverRes.status >= 400 && serverRes.status < 500 && serverRes.data?.message) {
@@ -217,7 +256,9 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         status: 'active' as const,
         createdAt: new Date().toISOString(),
       };
-      saveLocalStaffAccounts([...existingAccounts, newStaff]);
+      const nextAccounts = [...existingAccounts, newStaff];
+      saveLocalStaffAccounts(nextAccounts);
+      setStaffAccountsList(nextAccounts);
       onLoginSuccess(
         {
           role: newStaff.role,
@@ -235,8 +276,12 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
 
   const handleStudentSignUpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    unlockMobileAudioAndSpeech(true);
-    setGuardianLiveWatchActive(true);
+    try {
+      unlockMobileAudioAndSpeech(true);
+      setGuardianLiveWatchActive(true);
+    } catch {
+      // Ignore audio hardware restrictions
+    }
     setFeedback(null);
     setIsLoading(true);
     try {
@@ -255,7 +300,13 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         if (serverRes.reachable) {
           if (serverRes.ok && serverRes.data?.success) {
             if (serverRes.data.student) updateStudent(serverRes.data.student);
-            onLoginSuccess(serverRes.data.session, serverRes.data.student || null);
+            onLoginSuccess(
+              serverRes.data.session,
+              serverRes.data.student || null,
+              typeof serverRes.data.alwaysLockDevices === 'boolean'
+                ? serverRes.data.alwaysLockDevices
+                : undefined
+            );
             return;
           }
           if (serverRes.status >= 400 && serverRes.status < 500 && serverRes.data?.message) {
@@ -375,19 +426,21 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
       accentBg: 'bg-emerald-900',
       accentText: 'text-emerald-900',
       buttonClass: 'bg-emerald-800 hover:bg-emerald-900 text-white',
-      idLabel: 'শিক্ষার্থী ইউনিক আইডি / রোল / মোবাইল',
-      idPlaceholder: 'যেমন: DL-C4-01 অথবা রোল নম্বর',
-      demoHint: 'স্কুল অফিস থেকে প্রদত্ত নিজস্ব আইডি ও গোপন পিন দিয়ে প্রবেশ করুন · লগইন করলে ফোন এই ড্যাশবোর্ডে লক হবে',
+      idLabel: 'শিক্ষার্থী ইউনিক আইডি / নাম / রোল / মোবাইল',
+      idPlaceholder: 'যেমন: DL-PL-01, DL-C4-01, নাম অথবা রোল',
+      demoHint:
+        'অফিস থেকে প্রদত্ত ৬-ডিজিট ইউনিক পিন দিয়ে প্রবেশ করুন। নতুন পিন সেট করতে উপরে "সাইন আপ" ট্যাব ব্যবহার করুন।',
     },
     employee: {
       title: 'এমপ্লয়ী ও শিক্ষক সাইন ইন',
-      subtitle: 'কর্মঘণ্টা, ওভারটাইম, ছুটি, অ্যাবসেন্ট, সম্ভাব্য বেতন ও নিজস্ব কার্যক্রম',
+      subtitle: 'শিক্ষক, একাউন্টেন্ট, দপ্তরী, আয়া ও নৈশ প্রহরী — কর্মঘণ্টা, ওভারটাইম, ছুটি ও বেতন',
       accentBg: 'bg-teal-900',
       accentText: 'text-teal-900',
       buttonClass: 'bg-teal-800 hover:bg-teal-900 text-white',
       idLabel: 'এমপ্লয়ী আইডি / নাম / মোবাইল',
-      idPlaceholder: 'যেমন: DL-TCH-01, DL-ACC-01, DL-DPT-01, DL-NG-01',
-      demoHint: 'দাপ্তরিকভাবে নির্ধারিত নিজস্ব এমপ্লয়ী আইডি ও পাসওয়ার্ড দিয়ে প্রবেশ করুন · লগইন করলে ফোন ড্যাশবোর্ডে লক হবে',
+      idPlaceholder: 'যেমন: DL-TCH-01, DL-ACC-01, DL-DPT-01, DL-NG-01 অথবা নাম',
+      demoHint:
+        'দাপ্তরিকভাবে নির্ধারিত আইডি (যেমন: DL-TCH-01) বা নাম ও পাসওয়ার্ড দিন (অফিসিয়াল পদের জন্য বামের "অফিসিয়াল" ট্যাব ব্যবহার করুন)।',
     },
   };
 
@@ -530,7 +583,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                 }`}
               >
                 <Briefcase className="w-4 h-4 shrink-0" />
-                <span className="whitespace-nowrap">এমপ্লয়ী</span>
+                <span className="whitespace-nowrap">এমপ্লয়ী ও শিক্ষক</span>
               </button>
             </div>
 
@@ -584,18 +637,36 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                 {/* Feedback Banner */}
                 {feedback && (
                   <div
-                    className={`p-3 rounded-xl text-xs font-medium flex items-start gap-2 border ${
+                    className={`p-3 rounded-xl text-xs font-medium flex flex-col gap-2 border ${
                       feedback.type === 'error'
                         ? 'bg-rose-50 border-rose-200 text-rose-800'
                         : 'bg-emerald-50 border-emerald-200 text-emerald-800'
                     }`}
                   >
-                    {feedback.type === 'error' ? (
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="flex items-start gap-2">
+                      {feedback.type === 'error' ? (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span>{feedback.text}</span>
+                    </div>
+                    {feedback.suggestedRole && (
+                      <button
+                        type="button"
+                        onClick={() => switchPortalKeepingInputs(feedback.suggestedRole!)}
+                        className="self-start px-3 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>
+                          {feedback.suggestedRole === 'official'
+                            ? 'অফিসিয়াল ট্যাবে যান (তথ্যসহ)'
+                            : feedback.suggestedRole === 'employee'
+                            ? 'এমপ্লয়ী ও শিক্ষক ট্যাবে যান (তথ্যসহ)'
+                            : 'শিক্ষার্থী ট্যাবে যান (তথ্যসহ)'}
+                        </span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
                     )}
-                    <span>{feedback.text}</span>
                   </div>
                 )}
 

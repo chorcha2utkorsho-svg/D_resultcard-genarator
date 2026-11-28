@@ -41,6 +41,8 @@ import {
   CheckCircle2,
   XCircle,
   RefreshCw,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
@@ -145,6 +147,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     cloudConnectionStatus,
     serverSyncStatus,
     lastSyncedTime,
+    toggleGlobalDeviceLock,
   } = useSchool();
 
   const [staffVoiceEnabled, setStaffVoiceEnabled] = useState<boolean>(() => {
@@ -172,6 +175,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [busyLeaveId, setBusyLeaveId] = useState<string | null>(null);
   const [isRefreshingLeaves, setIsRefreshingLeaves] = useState(false);
   const [leaveActionFeedback, setLeaveActionFeedback] = useState<string | null>(null);
+  const [isTogglingLock, setIsTogglingLock] = useState(false);
+  const [lockControlFeedback, setLockControlFeedback] = useState<string | null>(null);
 
   const mountedAtRef = useRef<number>(Date.now());
   const spokenEventIdRef = useRef<string | null>(null);
@@ -636,6 +641,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  const isGlobalLockOn = schoolInfo.alwaysLockDevices !== false;
+
+  const handleToggleGlobalLock = async () => {
+    setIsTogglingLock(true);
+    setLockControlFeedback(null);
+    try {
+      const targetLocked = !isGlobalLockOn;
+      const result = await toggleGlobalDeviceLock(targetLocked);
+      if (result !== targetLocked) {
+        setLockControlFeedback(
+          'সার্ভার অনুমোদন পাওয়া যায়নি। অনুগ্রহ করে অফিসিয়াল সাইন আউট করে পুনরায় অফিসিয়াল আইডি দিয়ে সাইন ইন করুন।'
+        );
+      } else {
+        setLockControlFeedback(
+          result
+            ? '✓ প্রোডাকশন লক চালু হয়েছে — এখন থেকে শিক্ষার্থী ও স্টাফরা সাইন ইন করলেই ড্যাশবোর্ড লক্ড থাকবে এবং সাইন-আউট করতে পারবে না।'
+            : '✓ ডেভেলপার টেস্ট মোড চালু হয়েছে — এখন আপনি সাইন আউট করে একই স্মার্টফোনে শিক্ষার্থী, শিক্ষক ও সব কর্মচারীর আইডি দিয়ে টেস্ট করতে পারবেন।'
+        );
+      }
+      setTimeout(() => setLockControlFeedback(null), 6500);
+    } finally {
+      setIsTogglingLock(false);
+    }
+  };
+
   const totalStudents = students.length;
   const totalClasses = classes.length;
   const totalSyllabi = syllabi.length;
@@ -864,6 +894,91 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-500/20 rounded-full blur-2xl pointer-events-none"></div>
       </div>
 
+      {/* Developer / Official Device Lock & Multi-Role Test Mode Control */}
+      <div
+        data-testid="developer-device-lock-panel"
+        className={`rounded-2xl border p-4 sm:p-5 transition ${
+          isGlobalLockOn
+            ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
+            : 'bg-amber-50 border-amber-300 text-amber-950'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+                isGlobalLockOn ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'
+              }`}
+            >
+              {isGlobalLockOn ? <Lock className="w-5 h-5" /> : <Unlock className="w-5 h-5" />}
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold font-serif">
+                  {isGlobalLockOn
+                    ? 'প্রোডাকশন লক চালু (সব ইউজার ডিভাইস লক্ড)'
+                    : 'ডেভেলপার টেস্ট মোড (সাময়িক লক খোলা)'}
+                </h2>
+                <span
+                  data-testid="developer-device-lock-status"
+                  className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                    isGlobalLockOn
+                      ? 'bg-emerald-700 text-white border-emerald-800'
+                      : 'bg-amber-700 text-white border-amber-800'
+                  }`}
+                >
+                  {isGlobalLockOn ? 'LOCKED' : 'TEST MODE'}
+                </span>
+              </div>
+              <p className="text-xs opacity-90 leading-relaxed max-w-3xl">
+                {isGlobalLockOn
+                  ? 'বর্তমানে শিক্ষার্থী ও এমপ্লয়ীরা সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে—তারা সাইন আউট বা কমন লগিন পেজে ফিরতে পারবে না। (কোনো লক্ড ফোনে জরুরি আনলক করতে উপরের "লক্ড" ব্যাজে পরপর ৫ বার ট্যাপ করে অফিস পাসওয়ার্ড দিন অথবা এখান থেকে টেস্ট মোড চালু করুন।)'
+                  : 'বর্তমানে লক সাময়িকভাবে খোলা আছে। এখন আপনি সাইন আউট করে এই একই স্মার্টফোনে শিক্ষার্থী, শিক্ষক, একাউন্টেন্ট, দপ্তরী, আয়া ও নৈশ প্রহরীর আইডি-পাসওয়ার্ড দিয়ে সব ড্যাশবোর্ড চেক করতে পারবেন। টেস্ট শেষ হলে "সব ডিভাইস লক করুন" চাপুন।'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('staff_management')}
+              className="px-3.5 py-2 rounded-xl border border-current/25 bg-white/80 hover:bg-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>আইডি ও পাসওয়ার্ড তালিকা</span>
+            </button>
+            <button
+              type="button"
+              data-testid="developer-device-lock-toggle"
+              disabled={isTogglingLock}
+              onClick={handleToggleGlobalLock}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs transition ${
+                isGlobalLockOn
+                  ? 'bg-amber-700 hover:bg-amber-800 text-white'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+              }`}
+            >
+              {isGlobalLockOn ? (
+                <>
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'টেস্টের জন্য লক খুলুন'}</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'সব ডিভাইস লক করুন'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+        {lockControlFeedback && (
+          <div className="mt-3 px-3.5 py-2 rounded-lg bg-white/90 border border-current/20 text-xs font-semibold">
+            {lockControlFeedback}
+          </div>
+        )}
+      </div>
+
       {/* Live Real-Time Operations Dashboard: Student Attendance by Class + 9-Designation Staff Tracking */}
       <section
         aria-label="লাইভ রিয়েলটাইম উপস্থিতি ও কর্মঘণ্টা ড্যাশবোর্ড"
@@ -931,16 +1046,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const el = document.getElementById('principal-leave-approvals');
                 el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+              aria-label={`ছুটির অনুমোদন (${toBengaliNumber(pendingLeaveRequests.length)}টি অপেক্ষমান)`}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                 pendingLeaveRequests.length > 0
-                  ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                  ? 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              <CalendarCheck className="w-3.5 h-3.5 text-teal-700" />
-              <span>
-                ছুটির অনুমোদন ({toBengaliNumber(pendingLeaveRequests.length)}টি)
-              </span>
+              <CalendarCheck
+                className={`w-3.5 h-3.5 ${
+                  pendingLeaveRequests.length > 0 ? 'text-amber-700' : 'text-teal-700'
+                }`}
+              />
+              <span>ছুটির অনুমোদন</span>
+              {pendingLeaveRequests.length > 0 ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                  <BellRing className="w-2.5 h-2.5 shrink-0" />
+                  <span>{toBengaliNumber(pendingLeaveRequests.length)} নতুন</span>
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-500">(০)</span>
+              )}
             </button>
 
             {activeConfirmationMessage && (
@@ -1538,15 +1664,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* Section C: Principal Leave Approval & Decision Queue */}
         <div
           id="principal-leave-approvals"
-          className="bg-white rounded-xl border border-slate-200 overflow-hidden scroll-mt-4"
+          className={`bg-white rounded-xl border overflow-hidden scroll-mt-4 ${
+            pendingLeaveRequests.length > 0 ? 'border-amber-300 shadow-xs' : 'border-slate-200'
+          }`}
         >
           <div className="p-4 sm:px-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif flex items-center gap-2">
-                <CalendarCheck className="w-4 h-4 text-teal-700 shrink-0" />
-                <span>কর্মচারী ও শিক্ষকদের ছুটির আবেদন ও প্রিন্সিপাল অনুমোদন</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif flex items-center gap-2">
+                  <CalendarCheck className="w-4 h-4 text-teal-700 shrink-0" />
+                  <span>কর্মচারী ও শিক্ষকদের ছুটির আবেদন ও প্রিন্সিপাল অনুমোদন</span>
+                </h3>
+                {pendingLeaveRequests.length > 0 ? (
+                  <span
+                    data-testid="leave-management-badge"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-600 text-white text-[11px] font-bold leading-none tabular-nums shadow-xs"
+                  >
+                    <BellRing className="w-3 h-3 shrink-0" />
+                    <span>{toBengaliNumber(pendingLeaveRequests.length)}টি নতুন আবেদন অপেক্ষমান</span>
+                  </span>
+                ) : (
+                  <span
+                    data-testid="leave-management-badge"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold leading-none tabular-nums"
+                  >
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>সব অনুমোদিত / পর্যালোচিত</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-1 tabular-nums">
                 অপেক্ষমান:{' '}
                 <strong className="text-amber-700">
                   {toBengaliNumber(pendingLeaveRequests.length)}টি
@@ -1598,19 +1745,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               [
                 {
                   id: 'pending',
-                  label: `অপেক্ষমান (${toBengaliNumber(pendingLeaveRequests.length)})`,
+                  label: 'অপেক্ষমান',
+                  count: pendingLeaveRequests.length,
+                  highlight: pendingLeaveRequests.length > 0,
                 },
                 {
                   id: 'approved',
-                  label: `অনুমোদিত (${toBengaliNumber(approvedLeaveRequests.length)})`,
+                  label: 'অনুমোদিত',
+                  count: approvedLeaveRequests.length,
+                  highlight: false,
                 },
                 {
                   id: 'rejected',
-                  label: `বাতিল (${toBengaliNumber(rejectedLeaveRequests.length)})`,
+                  label: 'বাতিল',
+                  count: rejectedLeaveRequests.length,
+                  highlight: false,
                 },
                 {
                   id: 'all',
-                  label: `সকল (${toBengaliNumber(sortedStaffLeaves.length)})`,
+                  label: 'সকল',
+                  count: sortedStaffLeaves.length,
+                  highlight: false,
                 },
               ] as const
             ).map((tab) => (
@@ -1618,13 +1773,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setLeaveFilterStatus(tab.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
                   leaveFilterStatus === tab.id
                     ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold leading-none tabular-nums ${
+                    tab.highlight
+                      ? 'bg-rose-600 text-white'
+                      : leaveFilterStatus === tab.id
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {toBengaliNumber(tab.count)}
+                </span>
               </button>
             ))}
           </div>

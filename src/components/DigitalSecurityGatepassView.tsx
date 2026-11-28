@@ -1524,11 +1524,15 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     const cleanDigits = cleanId.replace(/\D/g, '');
     const isLikelyRoll = cleanDigits.length > 0 && cleanDigits.length <= 3 && !cleanId.includes('-');
 
-    // First check exact unique matches (Portal ID like DL-C4-01 / Student ID / QR Code / Phone number)
-    const cleanUpper = rawTrim.toUpperCase();
+    // First check exact unique matches (Portal ID like DL-C4-01 / Student ID / QR Code)
+    const compactQuery = normalizeDigits(rawTrim).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     let matched: Student | undefined = students.find((s) => {
-      const portalCode = getStudentPortalId(s).toUpperCase();
-      return portalCode === cleanUpper || s.id.toLowerCase() === cleanId || (s.securityQrCode && s.securityQrCode.toLowerCase() === cleanId);
+      const portalCompact = normalizeDigits(getStudentPortalId(s)).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      return (
+        portalCompact === compactQuery ||
+        s.id.toLowerCase() === cleanId ||
+        (s.securityQrCode && s.securityQrCode.toLowerCase() === cleanId)
+      );
     });
 
     if (!matched) {
@@ -1566,10 +1570,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       return;
     }
 
-    // Strict Password/PIN check (falls back to '1234' only if custom password hasn't been set yet)
-    const expectedPin = normalizeDigits((matched.guardianPin || '1234').trim()).toLowerCase();
-    if (!cleanPin || cleanPin.toLowerCase() !== expectedPin) {
-      setGuardianLoginError('ভুল পাসওয়ার্ড/পিন কোড! সঠিক ব্যক্তিগত পাসওয়ার্ড দিন (প্রথমবার হলে ডিফল্ট পিন: 1234)।');
+    // Strict Password/PIN check against unique student PIN
+    const expectedPin = normalizeDigits((matched.guardianPin || '').trim()).toLowerCase();
+    if (!cleanPin || !expectedPin || cleanPin.toLowerCase() !== expectedPin) {
+      setGuardianLoginError(
+        `ভুল পাসওয়ার্ড/পিন কোড! (${getStudentPortalId(matched)}) অফিস থেকে প্রদত্ত ব্যক্তিগত ৬-ডিজিট ইউনিক পিন দিন অথবা নিচের অ্যাডমিন টুল থেকে যাচাই করুন।`
+      );
       return;
     }
 
@@ -4028,13 +4034,13 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-bold text-slate-700">৩. ব্যক্তিগত পাসওয়ার্ড / পিন কোড *</label>
-                      <span className="text-[11px] text-slate-400">প্রথমবার হলে ডিফল্ট পিন: 1234</span>
+                      <label className="text-xs font-bold text-slate-700">৩. ব্যক্তিগত পাসওয়ার্ড / ৬-ডিজিট পিন *</label>
+                      <span className="text-[11px] text-slate-500">অফিস প্রদত্ত ইউনিক পিন</span>
                     </div>
                     <input
                       type="password"
                       required
-                      placeholder="পাসওয়ার্ড / পিন দিন (প্রথমবার হলে 1234)"
+                      placeholder="ব্যক্তিগত ৬-ডিজিট পিন / পাসওয়ার্ড দিন"
                       value={guardianLoginPin}
                       onChange={(e) => setGuardianLoginPin(e.target.value)}
                       className="w-full text-sm p-3 border-2 border-slate-200 rounded-xl focus:border-amber-500 focus:ring-2 focus:ring-amber-100 font-mono tracking-widest"

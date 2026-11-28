@@ -30,6 +30,12 @@ export function isWeakOrDefaultPin(pin?: string | null): boolean {
   if (clean.length < 4) return true;
   if (WEAK_PINS.has(clean.toLowerCase())) return true;
   if (/^(.)\1+$/.test(clean)) return true;
+  return false;
+}
+
+function isWeakGeneratedCandidate(pin?: string | null): boolean {
+  if (isWeakOrDefaultPin(pin)) return true;
+  const clean = String(pin || '').trim();
   if (/^\d+$/.test(clean) && clean.length >= 4) {
     if ('0123456789'.includes(clean) || '9876543210'.includes(clean)) return true;
   }
@@ -57,7 +63,7 @@ export function computeDeterministicStudentPin(student: {
   const h2 = fnv1a32(`DLIKON:${key}`, h1 ^ 0x9e3779b9);
   let num = (h2 % 900000) + 100000;
   let guard = 0;
-  while (isWeakOrDefaultPin(String(num)) && guard < 100) {
+  while (isWeakGeneratedCandidate(String(num)) && guard < 100) {
     num = ((num - 100000 + 7919) % 900000) + 100000;
     guard++;
   }
@@ -70,13 +76,13 @@ export function generateUniquePin6(existingPins?: Set<string>, seedHint?: string
     const offset = attempt === 0 && seedHint ? startBase % 900000 : Math.floor(Math.random() * 900000);
     const num = (offset % 900000) + 100000;
     const candidate = String(num);
-    if (!isWeakOrDefaultPin(candidate) && (!existingPins || !existingPins.has(candidate))) {
+    if (!isWeakGeneratedCandidate(candidate) && (!existingPins || !existingPins.has(candidate))) {
       existingPins?.add(candidate);
       return candidate;
     }
   }
   let fallback = (startBase % 900000) + 100000;
-  while (isWeakOrDefaultPin(String(fallback)) || (existingPins && existingPins.has(String(fallback)))) {
+  while (isWeakGeneratedCandidate(String(fallback)) || (existingPins && existingPins.has(String(fallback)))) {
     fallback = ((fallback - 100000 + 7919) % 900000) + 100000;
   }
   const resolved = String(fallback);

@@ -67,7 +67,7 @@ function MainContent() {
     return <StandaloneVoucherPrintView />;
   }
 
-  const { schoolInfo, students, classes, staffAccounts } = useSchool();
+  const { schoolInfo, updateSchoolInfo, students, classes, staffAccounts } = useSchool();
   const alwaysLockDevices = schoolInfo.alwaysLockDevices !== false;
   const urlGuardianParam = urlParams.get('guardian') || '';
   const isSavedGuardianMode =
@@ -146,11 +146,34 @@ function MainContent() {
     };
   }, []);
 
+  // Ensure legacy pre-token Official sessions re-authenticate once when server API is active
+  useEffect(() => {
+    if (!authSession || authSession.role !== 'official' || authSession.sessionToken) return;
+    let active = true;
+    safeFetchJson('/api/auth/device-lock-status?role=official&accountId=check').then((res) => {
+      if (!active || !res.reachable || !res.ok) return;
+      setAuthSession(null);
+      try {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      } catch {
+        // Ignore storage error
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [authSession?.role, authSession?.sessionToken]);
+
   // Permanent multi-role device lock restore from IndexedDB / localStorage
   useEffect(() => {
     let active = true;
     loadLockedDeviceFromStorage().then((snap) => {
       if (!active || !snap) return;
+      if (schoolInfo.alwaysLockDevices === false) {
+        void unlockDeviceFromAccount();
+        setIsDeviceLocked(false);
+        return;
+      }
       setIsDeviceLocked(true);
       setAuthSession((prev) => {
         if (prev && prev.role === snap.role && prev.accountId === snap.accountId) {
@@ -241,34 +264,62 @@ function MainContent() {
     setIsSettingsOpen(false);
   };
 
-  // Remote & global auto-unlock monitor:
-  // 1) Reactive check from SchoolContext (global alwaysLockDevices === false OR remote unlockEpoch > local lockVersion)
+  // Remote & global lock/unlock monitor:
+  // 1) Reactive check from SchoolContext:
+  //    - If Developer enables global Lock Mode while a student/employee test session is open -> lock immediately
+  //    - If Developer switches to Test Mode (alwaysLockDevices === false) -> clear device lock cleanly so Sign Out appears
+  //    - If per-account unlockEpoch advances while locked -> sign out back to login screen
   useEffect(() => {
-    if (!isDeviceLocked || !authSession) return;
+    if (!authSession) return;
     if (authSession.role !== 'student' && authSession.role !== 'employee') return;
 
     if (!alwaysLockDevices) {
-      void handleUnlockDeviceNow();
+      if (isDeviceLocked) {
+        setIsDeviceLocked(false);
+        void unlockDeviceFromAccount();
+      }
       return;
     }
 
     const localVersion = typeof authSession.lockVersion === 'number' ? authSession.lockVersion : 0;
-    if (authSession.role === 'student') {
-      const matchedStd = students.find((s) => s.id === authSession.accountId);
+    const matchedStd =
+      authSession.role === 'student' ? students.find((s) => s.id === authSession.accountId) : undefined;
+    const matchedStaff =
+      authSession.role === 'employee'
+        ? staffAccounts.find((a) => a.id === authSession.accountId)
+        : undefined;
+
+    if (isDeviceLocked) {
       if (matchedStd && typeof matchedStd.unlockEpoch === 'number' && matchedStd.unlockEpoch > localVersion) {
         void handleUnlockDeviceNow();
+        return;
       }
-    } else if (authSession.role === 'employee') {
-      const matchedStaff = staffAccounts.find((a) => a.id === authSession.accountId);
       if (matchedStaff && typeof matchedStaff.unlockEpoch === 'number' && matchedStaff.unlockEpoch > localVersion) {
         void handleUnlockDeviceNow();
+        return;
       }
+    } else {
+      const targetVersion =
+        authSession.role === 'student'
+          ? matchedStd?.unlockEpoch ?? localVersion
+          : matchedStaff?.unlockEpoch ?? localVersion;
+      const sessionForLock: PortalAuthSession = {
+        ...authSession,
+        lockVersion: targetVersion,
+      };
+      setIsDeviceLocked(true);
+      void lockDeviceToSession(sessionForLock, {
+        student: matchedStd || null,
+        lockVersion: targetVersion,
+      }).then((lockedSession) => {
+        setAuthSession(lockedSession);
+      });
     }
   }, [isDeviceLocked, authSession, alwaysLockDevices, students, staffAccounts]);
 
-  // 2) Lightweight server poll every 20s + window focus/visibility check for instant remote unlock from Principal dashboard
+  // 2) Lightweight server poll every 15s + window focus/visibility check so Test Mode / Production Lock syncs live across tabs/devices
   useEffect(() => {
-    if (!isDeviceLocked || !authSession) return;
+    if (!authSession) return;
     if (authSession.role !== 'student' && authSession.role !== 'employee') return;
 
     let cancelled = false;
@@ -281,7 +332,22 @@ function MainContent() {
         `/api/auth/device-lock-status?role=${encodeURIComponent(authSession.role)}&accountId=${encodeURIComponent(authSession.accountId)}`
       );
       if (cancelled || !res.reachable || !res.ok || !res.data?.success) return;
-      if (res.data.alwaysLockDevices === false || Number(res.data.unlockEpoch || 0) > localVersion) {
+      if (typeof res.data.alwaysLockDevices === 'boolean') {
+        if (res.data.alwaysLockDevices === false) {
+          if (alwaysLockDevices) {
+            updateSchoolInfo({ alwaysLockDevices: false });
+          }
+          if (isDeviceLocked) {
+            setIsDeviceLocked(false);
+            await unlockDeviceFromAccount();
+          }
+          return;
+        }
+        if (res.data.alwaysLockDevices === true && !alwaysLockDevices) {
+          updateSchoolInfo({ alwaysLockDevices: true });
+        }
+      }
+      if (isDeviceLocked && Number(res.data.unlockEpoch || 0) > localVersion) {
         await handleUnlockDeviceNow();
       }
     };
@@ -289,7 +355,7 @@ function MainContent() {
     void checkLockStatus();
     const timer = setInterval(() => {
       void checkLockStatus();
-    }, 20000);
+    }, 15000);
 
     const onFocusOrVisible = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -305,10 +371,20 @@ function MainContent() {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [isDeviceLocked, authSession?.role, authSession?.accountId, authSession?.lockVersion]);
+  }, [isDeviceLocked, alwaysLockDevices, authSession?.role, authSession?.accountId, authSession?.lockVersion]);
 
-  const handleLoginSuccess = (session: PortalAuthSession, matchedStudent?: Student | null) => {
+  const handleLoginSuccess = (
+    session: PortalAuthSession,
+    matchedStudent?: Student | null,
+    serverAlwaysLock?: boolean
+  ) => {
     clearExplicitUnlockFlag();
+    const effectiveAlwaysLock =
+      typeof serverAlwaysLock === 'boolean' ? serverAlwaysLock : alwaysLockDevices;
+    if (typeof serverAlwaysLock === 'boolean' && serverAlwaysLock !== alwaysLockDevices) {
+      updateSchoolInfo({ alwaysLockDevices: serverAlwaysLock });
+    }
+
     const matchedStaff =
       session.role !== 'student' ? staffAccounts.find((a) => a.id === session.accountId) : undefined;
     const resolvedLockVersion =
@@ -341,15 +417,24 @@ function MainContent() {
       }
     }
 
-    // Automatically lock smartphone for Student & Employee logins when global Always-Lock policy is active
-    if ((sessionWithVersion.role === 'student' || sessionWithVersion.role === 'employee') && alwaysLockDevices) {
-      setIsDeviceLocked(true);
-      void lockDeviceToSession(sessionWithVersion, {
-        student: matchedStudent || null,
-        lockVersion: resolvedLockVersion,
-      }).then((lockedSession) => {
-        setAuthSession(lockedSession);
-      });
+    // Lock smartphone for Student & Employee logins when global Always-Lock policy is active;
+    // when Developer Test Mode is active (effectiveAlwaysLock === false), clear any residual lock so Sign Out works cleanly.
+    if (sessionWithVersion.role === 'student' || sessionWithVersion.role === 'employee') {
+      if (effectiveAlwaysLock) {
+        setIsDeviceLocked(true);
+        void lockDeviceToSession(sessionWithVersion, {
+          student: matchedStudent || null,
+          lockVersion: resolvedLockVersion,
+        }).then((lockedSession) => {
+          setAuthSession(lockedSession);
+        });
+      } else {
+        setIsDeviceLocked(false);
+        void unlockDeviceFromAccount();
+      }
+    } else {
+      setIsDeviceLocked(false);
+      void unlockDeviceFromAccount();
     }
   };
 

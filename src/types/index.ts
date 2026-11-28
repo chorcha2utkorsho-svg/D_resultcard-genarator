@@ -730,6 +730,7 @@ export interface PortalAuthSession {
   designationBn?: string;
   categoryKey?: StaffCategoryKey;
   lockVersion?: number;
+  sessionToken?: string;
 }
 
 // ==================== DIGITAL LIBRARY MODULE TYPES ====================

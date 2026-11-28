@@ -1771,26 +1771,59 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const getOfficialAuthHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          parsed?.role === 'official' &&
+          typeof parsed?.sessionToken === 'string' &&
+          parsed.sessionToken
+        ) {
+          headers.Authorization = `Bearer ${parsed.sessionToken}`;
+        }
+      }
+    } catch {
+      // Ignore storage read issues
+    }
+    return headers;
+  };
+
   const toggleGlobalDeviceLock = useCallback(async (alwaysLocked: boolean): Promise<boolean> => {
     const nowIso = new Date().toISOString();
+    const currentLocked = latestStateRef.current.schoolInfo.alwaysLockDevices !== false;
     const res = await safeFetchJson('/api/auth/device-lock', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getOfficialAuthHeaders(),
       body: JSON.stringify({
         action: 'set_global_policy',
         payload: { alwaysLockDevices: alwaysLocked },
       }),
     });
+    if (res.reachable && !res.ok) {
+      return currentLocked;
+    }
     const resolvedVal =
       res.reachable && res.ok && typeof res.data?.alwaysLockDevices === 'boolean'
         ? res.data.alwaysLockDevices
         : alwaysLocked;
+    const lockUpdatedAt = res.data?.lockUpdatedAt || nowIso;
 
-    setSchoolInfo((prev) => ({
-      ...prev,
-      alwaysLockDevices: resolvedVal,
-      lockUpdatedAt: res.data?.lockUpdatedAt || nowIso,
-    }));
+    setSchoolInfo((prev) => {
+      const next = {
+        ...prev,
+        alwaysLockDevices: resolvedVal,
+        lockUpdatedAt,
+      };
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(next));
+      } catch {
+        // Ignore storage write error
+      }
+      return next;
+    });
 
     const activeCloudUser = cloudUserRef.current;
     if (activeCloudUser && activeCloudUser.emailVerified) {
@@ -1808,12 +1841,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!accountId) return null;
       const res = await safeFetchJson('/api/auth/device-lock', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getOfficialAuthHeaders(),
         body: JSON.stringify({
           action: 'remote_unlock_account',
           payload: { targetType, accountId },
         }),
       });
+      if (res.reachable && !res.ok) {
+        return null;
+      }
 
       if (targetType === 'staff') {
         let nextEpoch = typeof res.data?.unlockEpoch === 'number' ? res.data.unlockEpoch : 1;
@@ -1883,12 +1919,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const action = staffId ? 'regenerate_staff_password' : 'regenerate_all_staff_passwords';
     const res = await safeFetchJson('/api/auth/device-lock', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getOfficialAuthHeaders(),
       body: JSON.stringify({
         action,
         payload: staffId ? { staffId } : {},
       }),
     });
+    if (res.reachable && !res.ok) {
+      return staffAccountsRef.current;
+    }
 
     if (res.reachable && res.ok && Array.isArray(res.data?.staffAccounts)) {
       const merged = mergeCanonicalStaffRoster(res.data.staffAccounts);
@@ -1930,12 +1969,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const action = studentId ? 'regenerate_student_pin' : 'regenerate_all_student_pins';
       const res = await safeFetchJson('/api/auth/device-lock', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getOfficialAuthHeaders(),
         body: JSON.stringify({
           action,
           payload: studentId ? { studentId } : { classId: classId || 'all' },
         }),
       });
+      if (res.reachable && !res.ok) {
+        return latestStateRef.current.students;
+      }
 
       if (res.reachable && res.ok && Array.isArray(res.data?.students)) {
         const normalized = ensureUniqueStudentCredentials(res.data.students as Student[]);

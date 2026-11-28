@@ -39,6 +39,7 @@ import { PortalAuthSession } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { resolveStaffCategoryKey } from '../utils/staffDesignations';
+import { toBengaliNumber } from '../utils/bengali';
 
 interface NavbarProps {
   session: PortalAuthSession;
@@ -63,6 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const {
     schoolInfo,
+    staffLeaves,
     exportDatabaseBackup,
     isServerSyncing,
     serverSyncStatus,
@@ -73,6 +75,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     connectCloudSync,
     disconnectCloudSync,
   } = useSchool();
+  const pendingLeaveCount =
+    session.role === 'official' ? staffLeaves.filter((l) => l.status === 'pending').length : 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [showOfficeUnlockModal, setShowOfficeUnlockModal] = useState(false);
@@ -357,6 +361,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentTab === item.id;
+            const showLeaveBadge =
+              pendingLeaveCount > 0 && (item.id === 'dashboard' || item.id === 'staff_management');
             return (
               <button
                 key={item.id}
@@ -368,7 +374,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }`}
               >
                 <Icon className={`w-4 h-4 mr-1.5 ${isActive ? 'text-slate-950' : 'text-amber-300/90'}`} />
-                {item.label}
+                <span>{item.label}</span>
+                {showLeaveBadge && (
+                  <span
+                    aria-label={`${toBengaliNumber(pendingLeaveCount)}টি অপেক্ষমান ছুটির আবেদন`}
+                    className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums"
+                  >
+                    {toBengaliNumber(pendingLeaveCount)}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -402,6 +416,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
+              const showLeaveBadge =
+                pendingLeaveCount > 0 && (item.id === 'dashboard' || item.id === 'staff_management');
               return (
                 <button
                   key={item.id}
@@ -409,14 +425,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                     setCurrentTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`flex items-center px-3 py-2.5 rounded-lg text-xs font-medium transition ${
+                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition ${
                     isActive
                       ? 'bg-amber-400 text-slate-950 font-bold'
                       : 'bg-white/10 text-slate-100 hover:bg-white/15'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 mr-2 shrink-0 ${isActive ? 'text-slate-950' : 'text-amber-400'}`} />
-                  <span className="truncate">{item.label}</span>
+                  <span className="flex items-center min-w-0">
+                    <Icon className={`w-4 h-4 mr-2 shrink-0 ${isActive ? 'text-slate-950' : 'text-amber-400'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {showLeaveBadge && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums shrink-0">
+                      {toBengaliNumber(pendingLeaveCount)}
+                    </span>
+                  )}
                 </button>
               );
             })}

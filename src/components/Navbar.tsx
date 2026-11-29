@@ -50,6 +50,7 @@ interface NavbarProps {
   isDeviceLocked?: boolean;
   alwaysLockDevices?: boolean;
   onAdminUnlockDevice?: (adminPin: string) => Promise<boolean>;
+  externalUnlockPromptNonce?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -61,6 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDeviceLocked = false,
   alwaysLockDevices = true,
   onAdminUnlockDevice,
+  externalUnlockPromptNonce = 0,
 }) => {
   const {
     schoolInfo,
@@ -92,21 +94,23 @@ export const Navbar: React.FC<NavbarProps> = ({
     if (!onAdminUnlockDevice) return;
     if (tapStateRef.current.timer) {
       clearTimeout(tapStateRef.current.timer);
-    }
-    tapStateRef.current.count += 1;
-    if (tapStateRef.current.count >= 5) {
-      tapStateRef.current.count = 0;
       tapStateRef.current.timer = null;
+    }
+    tapStateRef.current.count = 0;
+    setMobileMenuOpen(false);
+    setOfficeUnlockPin('');
+    setOfficeUnlockError(null);
+    setShowOfficeUnlockModal(true);
+  };
+
+  React.useEffect(() => {
+    if (externalUnlockPromptNonce > 0 && isDeviceLocked && onAdminUnlockDevice) {
+      setMobileMenuOpen(false);
       setOfficeUnlockPin('');
       setOfficeUnlockError(null);
       setShowOfficeUnlockModal(true);
-      return;
     }
-    tapStateRef.current.timer = setTimeout(() => {
-      tapStateRef.current.count = 0;
-      tapStateRef.current.timer = null;
-    }, 3000);
-  };
+  }, [externalUnlockPromptNonce, isDeviceLocked, onAdminUnlockDevice]);
 
   const officialNavItems = [
     { id: 'dashboard', label: 'অফিসিয়াল ড্যাশবোর্ড', icon: GraduationCap },
@@ -331,11 +335,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isDeviceLocked ? (
               <button
                 type="button"
+                data-testid="mobile-locked-unlock-trigger"
                 onClick={handleLockedIndicatorTap}
-                className="px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-slate-200 text-[11px] font-medium flex items-center gap-1 select-none"
+                className="px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-200 text-[11px] font-bold flex items-center gap-1 select-none cursor-pointer shrink-0"
+                title="অফিস পাসওয়ার্ড দিয়ে আনলক করুন"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-300" />
-                <span>লক্ড</span>
+                <span>আনলক</span>
               </button>
             ) : (
               <button
@@ -497,10 +503,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={handleLockedIndicatorTap}
-                className="flex-1 inline-flex items-center justify-center px-3 py-2 rounded-lg text-[11px] font-medium bg-white/10 border border-white/15 text-slate-200 select-none"
+                className="flex-1 inline-flex items-center justify-center px-3 py-2 rounded-lg text-[11px] font-bold bg-amber-400/15 border border-amber-400/45 text-amber-200 select-none cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5 mr-1.5 text-amber-300" />
-                লক্ড ড্যাশবোর্ড · অফিসিয়াল নিয়ন্ত্রিত
+                লক্ড ড্যাশবোর্ড · অফিস পাসওয়ার্ডে আনলক
               </button>
             ) : (
               <button
@@ -576,7 +582,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="p-5 space-y-4 text-xs sm:text-sm"
             >
               <p className="text-slate-600 leading-relaxed">
-                এই স্মার্টফোনটি বর্তমানে <strong>{session.displayName}</strong>-এর ড্যাশবোর্ডে লক করা আছে। আনলক করতে শুধুমাত্র প্রিন্সিপাল অথবা শিক্ষা উদ্যোক্তার দাপ্তরিক পাসওয়ার্ড দিন।
+                এই স্মার্টফোনটি বর্তমানে <strong>{session.displayName}</strong>-এর ড্যাশবোর্ডে লক করা আছে। আনলক করতে প্রিন্সিপাল (<strong>DL-PRN-01</strong>) অথবা শিক্ষা উদ্যোক্তার (<strong>DL-DIR-01..04</strong>) দাপ্তরিক পাসওয়ার্ড দিন।
               </p>
 
               <div>

@@ -11,8 +11,8 @@
       "breakTimeBn": "দুপুর একটা দশ মিনিটে",
       "dismissalTimeBn": "বিকাল চারটায়"
     },
-    "alwaysLockDevices": true,
-    "lockUpdatedAt": "2026-11-28T20:06:58.169Z"
+    "alwaysLockDevices": false,
+    "lockUpdatedAt": "2026-11-29T00:14:12.585Z"
   },
   "students": [
     {
@@ -6168,7 +6168,7 @@
       "motherAvatarUrl": "",
       "securityQrCode": "DLIKON-SEC-CLASS_6-4-XOFC",
       "photoUpdatedAt": "2026-11-22T16:39:31.617Z",
-      "unlockEpoch": 0,
+      "unlockEpoch": 1,
       "portalUserId": "DL-C6-04",
       "guardianPin": "216563"
     },
@@ -6411,7 +6411,7 @@
       "motherAvatarUrl": "",
       "securityQrCode": "DLIKON-SEC-CLASS_7-4-YU9A",
       "photoUpdatedAt": "2026-11-16T14:22:12.219Z",
-      "unlockEpoch": 0,
+      "unlockEpoch": 1,
       "portalUserId": "DL-C7-04",
       "guardianPin": "959501"
     },
@@ -9549,5 +9549,5 @@
   ],
   "staffActivities": [],
   "admissionRequests": [],
-  "_lastUpdated": "2026-11-28T20:06:58.169Z"
+  "_lastUpdated": "2026-11-29T00:14:12.585Z"
 }

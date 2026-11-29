@@ -273,14 +273,17 @@ export async function loadLockedStudentFromStorage(): Promise<LockedDeviceSnapsh
   return loadLockedDeviceFromStorage();
 }
 
-export async function unlockDeviceFromAccount(): Promise<void> {
+export async function unlockDeviceFromAccount(options?: { keepSession?: boolean }): Promise<void> {
+  const keepSession = Boolean(options?.keepSession);
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(EXPLICITLY_UNLOCKED_KEY, '1');
       localStorage.removeItem(LOCKED_DEVICE_SNAPSHOT_KEY);
       localStorage.removeItem(LOCKED_STUDENT_STORAGE_KEY);
       localStorage.removeItem(LOCKED_STUDENT_SNAPSHOT_KEY);
-      localStorage.removeItem(SESSION_STORAGE_KEY);
+      if (!keepSession) {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
       localStorage.removeItem('dlikon_guardian_paired_student_id');
       localStorage.removeItem('dlikon_pwa_guardian_mode');
       window.history.replaceState({}, '', window.location.pathname);

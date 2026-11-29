@@ -140,6 +140,7 @@ interface StudentPersonalDashboardProps {
   onLogout: () => void;
   isDeviceLocked?: boolean;
   onInstallLockedDashboard?: () => Promise<void> | void;
+  onRequestOfficeUnlock?: () => void;
 }
 
 const CAREER_SUGGESTIONS = [
@@ -199,6 +200,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   onLogout,
   isDeviceLocked = false,
   onInstallLockedDashboard,
+  onRequestOfficeUnlock,
 }) => {
   const {
     schoolInfo,
@@ -987,7 +989,20 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 </span>
               </button>
 
-              {!isDeviceLocked && (
+              {isDeviceLocked ? (
+                onRequestOfficeUnlock && (
+                  <button
+                    type="button"
+                    data-testid="student-hero-office-unlock"
+                    onClick={onRequestOfficeUnlock}
+                    className="px-3.5 py-2 bg-slate-800/90 hover:bg-amber-950/80 border border-amber-400/45 text-amber-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    title="প্রিন্সিপাল বা শিক্ষা উদ্যোক্তার পাসওয়ার্ড দিয়ে আনলক ও সাইন আউট করুন"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-amber-300" />
+                    <span>অফিস আনলক / সাইন আউট</span>
+                  </button>
+                )
+              ) : (
                 <button
                   type="button"
                   onClick={onLogout}
@@ -2568,13 +2583,25 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
             </div>
           </div>
 
-          {/* Read-only School Office Device Lock Status (Self-unlock disabled) */}
+          {/* Read-only School Office Device Lock Status (Requires Official Password to Unlock) */}
           {isDeviceLocked && (
-            <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 flex items-center gap-3 text-xs text-slate-700">
-              <Lock className="w-4 h-4 text-slate-700 shrink-0" />
-              <span>
-                এই স্মার্টফোনটি বর্তমানে <strong>{student.nameBn}</strong>-এর ড্যাশবোর্ডে স্থায়ীভাবে লক করা আছে। অন্য অ্যাকাউন্টে প্রবেশ বা পরিবর্তন শুধুমাত্র স্কুল অফিস প্রিন্সিপালের অনুমোদন বা রিমোট আনলকের মাধ্যমে সম্পন্ন হয়।
-              </span>
+            <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-700">
+              <div className="flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
+                <span>
+                  এই স্মার্টফোনটি বর্তমানে <strong>{student.nameBn}</strong>-এর ড্যাশবোর্ডে স্থায়ীভাবে লক করা আছে। অন্য অ্যাকাউন্টে প্রবেশ বা পরিবর্তন শুধুমাত্র স্কুল অফিস প্রিন্সিপালের অনুমোদন বা রিমোট আনলকের মাধ্যমে সম্পন্ন হয়।
+                </span>
+              </div>
+              {onRequestOfficeUnlock && (
+                <button
+                  type="button"
+                  data-testid="student-card-office-unlock"
+                  onClick={onRequestOfficeUnlock}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white font-semibold text-xs shrink-0 self-start sm:self-center cursor-pointer transition"
+                >
+                  অফিস পাসওয়ার্ডে আনলক
+                </button>
+              )}
             </div>
           )}
 

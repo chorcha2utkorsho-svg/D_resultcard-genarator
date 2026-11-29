@@ -367,6 +367,29 @@ export async function syncSchoolLockPolicyToFirestore(
   }
 }
 
+export function subscribeSchoolLockPolicy(
+  user: User,
+  onPolicy: (alwaysLockDevices: boolean) => void
+): Unsubscribe {
+  if (!user.emailVerified) {
+    return () => {};
+  }
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (typeof data?.alwaysLockDevices === 'boolean') {
+        onPolicy(data.alwaysLockDevices);
+      }
+    },
+    () => {
+      // Non-fatal: non-admin guardian sessions rely on backend API or in-person password unlock
+    }
+  );
+}
+
 export async function pushSecurityLogToFirestore(
   log: SecurityGatepassLog,
   user: User,

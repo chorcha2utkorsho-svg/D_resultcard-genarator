@@ -28,7 +28,7 @@ import { AdmitCardView } from './components/AdmitCardView';
 import { DigitalSecurityGatepassView } from './components/DigitalSecurityGatepassView';
 import { DigitalLibraryView } from './components/DigitalLibraryView';
 import { PortalAuthSession, Student } from './types';
-import { getStudentPortalId } from './utils/bengali';
+import { getStudentPortalId, normalizeBengaliDigits } from './utils/bengali';
 import {
   clearExplicitUnlockFlag,
   getLockedDeviceSnapshotSync,
@@ -100,6 +100,7 @@ function MainContent() {
 
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [unlockPromptNonce, setUnlockPromptNonce] = useState<number>(0);
 
   const signedInStudentObj =
     authSession?.role === 'student'
@@ -170,7 +171,7 @@ function MainContent() {
     loadLockedDeviceFromStorage().then((snap) => {
       if (!active || !snap) return;
       if (schoolInfo.alwaysLockDevices === false) {
-        void unlockDeviceFromAccount();
+        void unlockDeviceFromAccount({ keepSession: true });
         setIsDeviceLocked(false);
         return;
       }
@@ -235,11 +236,16 @@ function MainContent() {
           localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(autoSession));
           setCurrentTab('dashboard');
         }
-        if (lockedId || (urlGuardianParam && alwaysLockDevices)) {
+        if ((lockedId || urlGuardianParam) && alwaysLockDevices) {
           setIsDeviceLocked(true);
           document.title = `${matched.nameBn} · ডি-লিকন ড্যাশবোর্ড`;
-          if (!lockedId && urlGuardianParam && alwaysLockDevices) {
+          if (!lockedId && urlGuardianParam) {
             void lockDeviceToStudent(matched, getStudentPortalId(matched), clsName);
+          }
+        } else if (!alwaysLockDevices) {
+          setIsDeviceLocked(false);
+          if (lockedId) {
+            void unlockDeviceFromAccount({ keepSession: true });
           }
         }
       }
@@ -276,7 +282,7 @@ function MainContent() {
     if (!alwaysLockDevices) {
       if (isDeviceLocked) {
         setIsDeviceLocked(false);
-        void unlockDeviceFromAccount();
+        void unlockDeviceFromAccount({ keepSession: true });
       }
       return;
     }
@@ -339,7 +345,7 @@ function MainContent() {
           }
           if (isDeviceLocked) {
             setIsDeviceLocked(false);
-            await unlockDeviceFromAccount();
+            await unlockDeviceFromAccount({ keepSession: true });
           }
           return;
         }
@@ -430,11 +436,11 @@ function MainContent() {
         });
       } else {
         setIsDeviceLocked(false);
-        void unlockDeviceFromAccount();
+        void unlockDeviceFromAccount({ keepSession: true });
       }
     } else {
       setIsDeviceLocked(false);
-      void unlockDeviceFromAccount();
+      void unlockDeviceFromAccount({ keepSession: true });
     }
   };
 
@@ -448,7 +454,7 @@ function MainContent() {
   };
 
   const handleAdminUnlockDevice = async (adminPin: string): Promise<boolean> => {
-    const cleanPin = adminPin.trim();
+    const cleanPin = normalizeBengaliDigits(adminPin).trim();
     if (!cleanPin) return false;
 
     const serverCheck = await safeFetchJson('/api/auth/verify-office-unlock', {
@@ -462,13 +468,13 @@ function MainContent() {
       isValidOfficial = Boolean(serverCheck.ok && serverCheck.data?.success);
     } else {
       const candidateAccounts = staffAccounts.length > 0 ? staffAccounts : getLocalStaffAccounts();
-      isValidOfficial = candidateAccounts.some(
-        (acc) =>
-          acc.role === 'official' &&
-          acc.status !== 'pending' &&
-          isOfficialAuthorizerAccount(acc) &&
-          String(acc.password || '').trim() === cleanPin
-      );
+      isValidOfficial = candidateAccounts.some((acc) => {
+        if (acc.role !== 'official' || acc.status === 'pending' || !isOfficialAuthorizerAccount(acc)) {
+          return false;
+        }
+        const expected = normalizeBengaliDigits(String(acc.password || '')).trim();
+        return expected.length > 0 && (expected === cleanPin || expected.toLowerCase() === cleanPin.toLowerCase());
+      });
     }
 
     if (!isValidOfficial) return false;
@@ -528,6 +534,7 @@ function MainContent() {
         isDeviceLocked={isDeviceLocked}
         alwaysLockDevices={alwaysLockDevices}
         onAdminUnlockDevice={handleAdminUnlockDevice}
+        externalUnlockPromptNonce={unlockPromptNonce}
       />
 
       {/* Strictly Role-Isolated Workspace Views */}
@@ -626,6 +633,7 @@ function MainContent() {
                 isDeviceLocked={isDeviceLocked}
                 onInstallLockedDashboard={handleInstallLockedDashboard}
                 onAdminUnlockDevice={handleAdminUnlockDevice}
+                onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
               />
             )}
           </>
@@ -638,6 +646,9 @@ function MainContent() {
               <EmployeeDashboardView
                 session={authSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
+                isDeviceLocked={isDeviceLocked}
+                onLogout={handleLogout}
+                onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
               />
             )}
             {currentTab === 'attendance' && (

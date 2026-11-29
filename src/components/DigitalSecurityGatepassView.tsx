@@ -136,6 +136,7 @@ interface DigitalSecurityGatepassViewProps {
   isDeviceLocked?: boolean;
   onInstallLockedDashboard?: (student: Student) => Promise<void> | void;
   onAdminUnlockDevice?: (adminPin: string) => Promise<boolean>;
+  onRequestOfficeUnlock?: () => void;
 }
 
 export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewProps> = ({
@@ -154,6 +155,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   onRoleLogout,
   isDeviceLocked = false,
   onInstallLockedDashboard,
+  onRequestOfficeUnlock,
 }) => {
   const {
     schoolInfo,
@@ -4209,6 +4211,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                 if (onRoleLogout) onRoleLogout();
               }}
               isDeviceLocked={isDeviceLocked}
+              onRequestOfficeUnlock={onRequestOfficeUnlock}
               onInstallLockedDashboard={
                 onInstallLockedDashboard
                   ? () => onInstallLockedDashboard(activeSignedInStudent)

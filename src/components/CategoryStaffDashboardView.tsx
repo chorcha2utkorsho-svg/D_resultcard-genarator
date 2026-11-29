@@ -20,6 +20,7 @@ import {
   HelpCircle,
   LayoutGrid,
   Library,
+  Lock,
   LogIn,
   LogOut,
   MessageSquare,
@@ -61,6 +62,9 @@ import {
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
   onNavigate: (tab: string) => void;
+  isDeviceLocked?: boolean;
+  onLogout?: () => void;
+  onRequestOfficeUnlock?: () => void;
 }
 
 interface CategoryModuleItem {
@@ -418,6 +422,9 @@ function formatMonthLabelBn(monthIso: string): string {
 export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProps> = ({
   session,
   onNavigate,
+  isDeviceLocked = false,
+  onLogout,
+  onRequestOfficeUnlock,
 }) => {
   const {
     classes,
@@ -781,6 +788,31 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                     </span>
                   )}
                 </button>
+                {isDeviceLocked ? (
+                  onRequestOfficeUnlock && (
+                    <button
+                      type="button"
+                      data-testid="staff-hero-office-unlock"
+                      onClick={onRequestOfficeUnlock}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-xs font-semibold text-amber-200 transition cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-amber-300" />
+                      <span>অফিস আনলক / সাইন আউট</span>
+                    </button>
+                  )
+                ) : (
+                  onLogout && (
+                    <button
+                      type="button"
+                      data-testid="staff-hero-logout"
+                      onClick={onLogout}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-600 border border-rose-500/70 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>সাইন আউট</span>
+                    </button>
+                  )
+                )}
               </div>
             </div>
           </div>

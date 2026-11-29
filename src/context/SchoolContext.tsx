@@ -106,6 +106,7 @@ import {
   subscribeCloudSecurityLogs,
   subscribeCloudStaffAttendance,
   subscribeCloudStaffLeaves,
+  subscribeSchoolLockPolicy,
   syncLibraryMaterialToFirestore,
   syncSchoolLockPolicyToFirestore,
   syncStaffAccountToFirestore,
@@ -2270,6 +2271,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
 
+    const unsubLockPolicy = subscribeSchoolLockPolicy(cloudUser, (alwaysLocked) => {
+      if (cancelled) return;
+      setSchoolInfo((prev) => {
+        if ((prev.alwaysLockDevices !== false) === alwaysLocked) return prev;
+        const next = { ...prev, alwaysLockDevices: alwaysLocked };
+        try {
+          localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(next));
+        } catch {
+          // Ignore storage error
+        }
+        return next;
+      });
+    });
+
     const unsubStaffLeaves = subscribeCloudStaffLeaves(
       cloudUser,
       (cloudLeaves) => {
@@ -2435,6 +2450,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubStaffAtt();
       unsubDailyAtt();
       unsubStaffLeaves();
+      unsubLockPolicy();
     };
   }, [
     cloudUser,

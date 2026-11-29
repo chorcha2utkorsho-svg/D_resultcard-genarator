@@ -11,7 +11,7 @@ import {
   FileText,
   CheckCircle2,
 } from 'lucide-react';
-import { SchoolInfo, Student } from '../types';
+import { ExamRoutineEntry, SchoolInfo, Student } from '../types';
 import { AdmitCardSlip } from './AdmitCardSlip';
 import { toBengaliNumber } from '../utils/bengali';
 
@@ -28,6 +28,7 @@ interface AdmitCardPreviewModalProps {
   examControllerSignatureUrl?: string;
   examMotto?: string;
   examDateBannerBn?: string;
+  routineEntries?: ExamRoutineEntry[];
   roomNo?: string;
   onPhotoUpload?: (studentId: string, base64: string) => void;
 }
@@ -45,6 +46,7 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
   examControllerSignatureUrl,
   examMotto,
   examDateBannerBn,
+  routineEntries = [],
   roomNo = '১০১',
   onPhotoUpload,
 }) => {
@@ -288,6 +290,7 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
                       examControllerSignatureUrl={examControllerSignatureUrl}
                       examMotto={examMotto}
                       examDateBannerBn={examDateBannerBn}
+                      routineEntries={routineEntries}
                       roomNo={roomNo}
                       onPhotoUpload={onPhotoUpload}
                     />

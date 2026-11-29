@@ -100,6 +100,23 @@ export function formatShortDateBengali(ymd: string): string {
   return `${toBengaliNumber(match[3])}-${toBengaliNumber(match[2])}-${toBengaliNumber(match[1])}`;
 }
 
+export function formatCompactTimeBn(hhmm: string): string {
+  const match = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return hhmm || '';
+  const hour24 = Number(match[1]);
+  const min = match[2];
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${toBengaliNumber(hour12)}:${toBengaliNumber(min)}`;
+}
+
+export function formatCompactTimeRangeBn(startHm: string, endHm: string): string {
+  const s = formatCompactTimeBn(startHm || '10:00');
+  const e = formatCompactTimeBn(endHm || '12:30');
+  const hour24 = Number((String(startHm || '10:00').match(/^(\d{1,2}):/) || [])[1] ?? 10);
+  const period = hour24 >= 12 ? 'দুপুর' : 'সকাল';
+  return `${period} ${s} - ${e}`;
+}
+
 export function buildAdmitExamQrToken(student: Pick<Student, 'id' | 'classId' | 'roll' | 'portalUserId'>): string {
   const classCodeMap: Record<string, string> = {
     class_play: 'PL',

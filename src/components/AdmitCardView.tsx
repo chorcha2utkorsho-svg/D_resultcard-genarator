@@ -74,7 +74,12 @@ export const AdmitCardView: React.FC = () => {
   const [examMotto, setExamMotto] = useState<string>('শিক্ষা • মূল্যবোধ • সাফল্য');
   const [roomNo, setRoomNo] = useState<string>('১০১');
 
-  // 3b. Exam Routine Draft State (synced with saved ExamRoutine for selectedClassId + examName)
+  // 3b. Exam Routine Draft State & Smart Generator Inputs
+  const [examStartDate, setExamStartDate] = useState<string>('2026-12-01');
+  const [defaultStartTime, setDefaultStartTime] = useState<string>('10:00');
+  const [defaultEndTime, setDefaultEndTime] = useState<string>('12:30');
+  const [gapRule, setGapRule] = useState<'friday_off' | 'alternate_day' | 'fri_sat_off'>('friday_off');
+  const [subjectsText, setSubjectsText] = useState<string>('');
   const [routineEntries, setRoutineEntries] = useState<ExamRoutineEntry[]>([]);
   const [routineSaveNotice, setRoutineSaveNotice] = useState<{ ok: boolean; message: string } | null>(
     null
@@ -114,28 +119,85 @@ export const AdmitCardView: React.FC = () => {
     );
   }, [examRoutines, selectedClassId, examName]);
 
-  // Load saved routine when class or exam name changes
+  // Helper: Generate chronological routine from start date, gap rule, times, and subject names
+  const buildRoutineFromGenerator = (
+    subjectNames: string[],
+    startYmd: string,
+    startTime: string,
+    endTime: string,
+    rule: 'friday_off' | 'alternate_day' | 'fri_sat_off'
+  ): ExamRoutineEntry[] => {
+    const cleanList = subjectNames.map((s) => s.trim()).filter(Boolean);
+    if (cleanList.length === 0) return [];
+    const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(startYmd) ? startYmd : '2026-12-01';
+    const dt = new Date(`${safeStart}T06:00:00Z`);
+    if (Number.isNaN(dt.getTime())) return [];
+
+    const generated: ExamRoutineEntry[] = [];
+    cleanList.forEach((subjName, idx) => {
+      if (idx > 0) {
+        dt.setUTCDate(dt.getUTCDate() + (rule === 'alternate_day' ? 2 : 1));
+      }
+      // Skip holidays: Friday (5), and optionally Saturday (6)
+      while (
+        dt.getUTCDay() === 5 ||
+        (rule === 'fri_sat_off' && dt.getUTCDay() === 6)
+      ) {
+        dt.setUTCDate(dt.getUTCDate() + 1);
+      }
+      generated.push({
+        id: `ent_${Date.now()}_${idx}`,
+        date: dt.toISOString().split('T')[0],
+        subjectNameBn: subjName,
+        startTime: startTime || '10:00',
+        endTime: endTime || '12:30',
+      });
+    });
+    return generated;
+  };
+
+  // Load saved routine when class or exam name changes (or initialize default preview from 1 Dec)
   useEffect(() => {
+    const defaultSubjects =
+      currentClass?.defaultSubjects?.map((s) => s.nameBn) || [
+        'বাংলা',
+        'ইংরেজি',
+        'গণিত',
+        'সাধারণ জ্ঞান',
+      ];
     if (activeSavedRoutine) {
-      setRoutineEntries(activeSavedRoutine.entries.map((e) => ({ ...e })));
+      const sortedSaved = sortRoutineEntries(activeSavedRoutine.entries);
+      setRoutineEntries(sortedSaved.map((e) => ({ ...e })));
+      if (sortedSaved[0]?.date) {
+        setExamStartDate(sortedSaved[0].date);
+      }
+      if (sortedSaved[0]?.startTime) setDefaultStartTime(sortedSaved[0].startTime);
+      if (sortedSaved[0]?.endTime) setDefaultEndTime(sortedSaved[0].endTime);
+      setSubjectsText(sortedSaved.map((e) => e.subjectNameBn).join(', '));
       if (activeSavedRoutine.examDateBannerBn) {
         setExamDateBannerBn(activeSavedRoutine.examDateBannerBn);
       }
     } else {
-      setRoutineEntries([]);
+      setSubjectsText(defaultSubjects.join(', '));
+      const initialPreview = buildRoutineFromGenerator(
+        defaultSubjects,
+        examStartDate || '2026-12-01',
+        defaultStartTime,
+        defaultEndTime,
+        gapRule
+      );
+      setRoutineEntries(initialPreview);
     }
   }, [activeSavedRoutine?.id, selectedClassId, examName]);
 
-  // Derived exam date banner text displayed on the Admit Card front cream box
+  // Derived exam date banner text displayed on the Admit Card front cream box (always tracks input/start date)
   const resolvedExamDateBannerBn = useMemo(() => {
     const manual = examDateBannerBn.trim();
     if (manual) return manual;
     const sorted = sortRoutineEntries(routineEntries);
-    if (sorted.length > 0) {
-      return `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(sorted[0].date)}`;
-    }
-    return `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(getDhakaTodayYmd())}`;
-  }, [examDateBannerBn, routineEntries]);
+    const effectiveStart = sorted[0]?.date || examStartDate || '2026-12-01';
+    return `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(effectiveStart)} থেকে শুরু`;
+  }, [examDateBannerBn, routineEntries, examStartDate]);
 
   // Live preview of what a guardian receives when scanning today
   const routineLivePreview = useMemo(() => {
@@ -177,7 +239,7 @@ export const AdmitCardView: React.FC = () => {
     const lastDate =
       routineEntries.length > 0
         ? routineEntries[routineEntries.length - 1].date
-        : getDhakaTodayYmd();
+        : examStartDate || '2026-12-01';
     const dt = new Date(`${lastDate}T06:00:00Z`);
     if (routineEntries.length > 0 && !Number.isNaN(dt.getTime())) {
       dt.setUTCDate(dt.getUTCDate() + (dt.getUTCDay() === 4 ? 2 : 1));
@@ -192,42 +254,82 @@ export const AdmitCardView: React.FC = () => {
         id: `ent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date: nextYmd,
         subjectNameBn: '',
-        startTime: prev[prev.length - 1]?.startTime || '09:30',
-        endTime: prev[prev.length - 1]?.endTime || '12:00',
+        startTime: prev[prev.length - 1]?.startTime || defaultStartTime || '10:00',
+        endTime: prev[prev.length - 1]?.endTime || defaultEndTime || '12:30',
       },
     ]);
   };
 
+  // Generate & immediately save routine from Smart Inputs
+  const handleGenerateAndSaveRoutine = () => {
+    const parsedSubjects = subjectsText
+      .split(/[,।\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const fallbackSubjects =
+      currentClass?.defaultSubjects?.map((s) => s.nameBn) || [
+        'বাংলা',
+        'ইংরেজি',
+        'গণিত',
+        'সাধারণ জ্ঞান',
+      ];
+    const targetList = parsedSubjects.length > 0 ? parsedSubjects : fallbackSubjects;
+    const generated = buildRoutineFromGenerator(
+      targetList,
+      examStartDate || '2026-12-01',
+      defaultStartTime,
+      defaultEndTime,
+      gapRule
+    );
+
+    if (generated.length === 0) {
+      setRoutineSaveNotice({
+        ok: false,
+        message: 'সঠিক শুরুর তারিখ ও বিষয়সমূহ লিখুন, তারপর তৈরি করুন।',
+      });
+      return;
+    }
+
+    const cleanExamName = examName.trim() || 'বার্ষিক পরীক্ষা - ২০২৬';
+    const routineId =
+      activeSavedRoutine?.id ||
+      `rt_${selectedClassId}_${cleanExamName.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, '_').slice(0, 28)}`;
+    const autoBanner = `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(generated[0].date)} থেকে শুরু`;
+
+    setRoutineEntries(generated);
+    setExamDateBannerBn(autoBanner);
+    upsertExamRoutine({
+      id: routineId,
+      classId: selectedClassId,
+      examName: cleanExamName,
+      examDateBannerBn: autoBanner,
+      entries: generated,
+      updatedAt: new Date().toISOString(),
+    });
+    setRoutineSaveNotice({
+      ok: true,
+      message: `✓ ${currentClass?.nameBn || ''} (${cleanExamName})-এর ${toBengaliNumber(generated.length)}টি বিষয়ের রুটিন (${formatDateToBengaliWithWeekday(generated[0].date)} থেকে) তৈরি হয়ে এডমিট কার্ডের পর পৃষ্ঠায় যুক্ত ও সার্ভারে সংরক্ষিত হয়েছে!`,
+    });
+  };
+
   const handleAutoFillClassSubjects = () => {
     const subjects = currentClass?.defaultSubjects || [];
-    const baseDateStr = getDhakaTodayYmd();
-    const dt = new Date(`${baseDateStr}T06:00:00Z`);
-    const generated: ExamRoutineEntry[] = [];
     const list =
       subjects.length > 0
         ? subjects.map((s) => s.nameBn)
         : ['বাংলা', 'ইংরেজি', 'গণিত', 'সাধারণ জ্ঞান'];
-
-    list.forEach((subjName, idx) => {
-      if (idx > 0) {
-        dt.setUTCDate(dt.getUTCDate() + 1);
-      }
-      // Skip Friday (5)
-      while (dt.getUTCDay() === 5) {
-        dt.setUTCDate(dt.getUTCDate() + 1);
-      }
-      generated.push({
-        id: `ent_${Date.now()}_${idx}`,
-        date: dt.toISOString().split('T')[0],
-        subjectNameBn: subjName,
-        startTime: '09:30',
-        endTime: '12:00',
-      });
-    });
+    setSubjectsText(list.join(', '));
+    const generated = buildRoutineFromGenerator(
+      list,
+      examStartDate || '2026-12-01',
+      defaultStartTime,
+      defaultEndTime,
+      gapRule
+    );
     setRoutineEntries(generated);
     setRoutineSaveNotice({
       ok: true,
-      message: `${currentClass?.nameBn || 'শ্রেণির'} ${toBengaliNumber(generated.length)}টি বিষয় লোড করা হয়েছে — তারিখ ও সময় মিলিয়ে "রুটিন সংরক্ষণ করুন" চাপুন।`,
+      message: `${currentClass?.nameBn || 'শ্রেণির'} ${toBengaliNumber(generated.length)}টি বিষয় ${formatDateToBengaliWithWeekday(examStartDate || '2026-12-01')} থেকে লোড করা হয়েছে — নিচে "রুটিন সংরক্ষণ করুন" চাপুন।`,
     });
   };
 
@@ -701,7 +803,7 @@ export const AdmitCardView: React.FC = () => {
             )}
           </div>
 
-          {/* Section 2c: Exam Routine Input & Management (Drives Special Exam QR Guardian Alert) */}
+          {/* Section 2c: Smart Routine Input & Management (Drives Back Page Routine + Special Exam QR Alert) */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -710,10 +812,10 @@ export const AdmitCardView: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-sm font-bold leading-tight">
-                    পরীক্ষার রুটিন ইনপুট ও ব্যবস্থাপনা ({currentClass?.nameBn})
+                    পরীক্ষার রুটিন ইনপুট ও এডমিট কার্ডের পর পৃষ্ঠা ({currentClass?.nameBn})
                   </h2>
                   <p className="text-[11px] text-slate-300 leading-tight mt-0.5">
-                    এডমিট কার্ডে ছবির নিচের বিশেষ QR কোড স্ক্যান করলে অভিভাবকের ফোনে এই রুটিন অনুযায়ী আজকের বিষয়, কততম পরীক্ষা, শেষ হওয়ার সময় ও বাকি পরীক্ষার বিস্তারিত যাবে।
+                    নিচের শুরুর তারিখ ও বিষয়সমূহ পূরণ করে জেনারেট করলে এডমিট কার্ডের পর পৃষ্ঠায় সম্পূর্ণ রুটিন এবং ছবির নিচের QR কোডে উপস্থিতি এলার্ম স্বয়ংক্রিয়ভাবে যুক্ত হবে।
                   </p>
                 </div>
               </div>
@@ -728,7 +830,106 @@ export const AdmitCardView: React.FC = () => {
             </div>
 
             {showRoutineEditor && (
-              <div className="p-4 space-y-3 bg-slate-50/40">
+              <div className="p-4 space-y-3.5 bg-slate-50/40">
+                {/* Smart 1-Click Routine Builder Form */}
+                <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                      <WandIcon className="w-4 h-4 text-indigo-600" />
+                      <span>সহজ রুটিন তৈরির ফরম (পর পৃষ্ঠা ও QR এলার্মের জন্য)</span>
+                    </span>
+                    <span className="text-[11px] text-indigo-800 font-semibold">
+                      পরীক্ষার নাম ও শুরুর তারিখ সরাসরি সামনের কার্ডেও চলে যাবে
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        পরীক্ষা শুরুর তারিখ:
+                      </label>
+                      <input
+                        type="date"
+                        value={examStartDate}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          setExamStartDate(nextDate);
+                          if (!examDateBannerBn.trim() || examDateBannerBn.includes('থেকে শুরু')) {
+                            setExamDateBannerBn(
+                              nextDate
+                                ? `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(nextDate)} থেকে শুরু`
+                                : ''
+                            );
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-indigo-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        শুরু ও শেষ হওয়ার সময়:
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="time"
+                          value={defaultStartTime}
+                          onChange={(e) => setDefaultStartTime(e.target.value)}
+                          className="w-full px-2 py-1.5 text-xs font-mono bg-white border border-indigo-300 rounded-lg text-slate-900"
+                        />
+                        <span className="text-xs font-bold text-slate-500">-</span>
+                        <input
+                          type="time"
+                          value={defaultEndTime}
+                          onChange={(e) => setDefaultEndTime(e.target.value)}
+                          className="w-full px-2 py-1.5 text-xs font-mono bg-white border border-indigo-300 rounded-lg text-slate-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        সাপ্তাহিক ছুটি / বিরতি:
+                      </label>
+                      <select
+                        value={gapRule}
+                        onChange={(e) =>
+                          setGapRule(e.target.value as 'friday_off' | 'alternate_day' | 'fri_sat_off')
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-indigo-300 rounded-lg text-slate-900 cursor-pointer"
+                      >
+                        <option value="friday_off">প্রতিদিন (শুধু শুক্রবার ছুটি)</option>
+                        <option value="fri_sat_off">শুক্র ও শনিবার ছুটি</option>
+                        <option value="alternate_day">১ দিন পর পর পরীক্ষা</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        onClick={handleGenerateAndSaveRoutine}
+                        className="w-full px-3 py-1.5 bg-[#091e42] hover:bg-indigo-950 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition whitespace-nowrap"
+                      >
+                        <WandIcon className="w-3.5 h-3.5 text-amber-300" />
+                        <span>সম্পূর্ণ রুটিন তৈরি ও সেভ</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      পরীক্ষার বিষয়সমূহ (কমা বা নতুন লাইন দিয়ে লিখুন — ক্রম অনুযায়ী তারিখ বসবে):
+                    </label>
+                    <input
+                      type="text"
+                      value={subjectsText}
+                      onChange={(e) => setSubjectsText(e.target.value)}
+                      placeholder="যেমন: বাংলা, ইংরেজি, গণিত, বিজ্ঞান, ইসলাম ও নৈতিক শিক্ষা"
+                      className="w-full px-3 py-1.5 text-xs font-bold bg-white border border-indigo-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs text-slate-600 font-medium">
                     পরীক্ষা: <strong className="text-slate-900">{examName || 'বার্ষিক পরীক্ষা - ২০২৬'}</strong>
@@ -739,8 +940,10 @@ export const AdmitCardView: React.FC = () => {
                     <strong className="text-indigo-700 tabular-nums">
                       {toBengaliNumber(routineEntries.length)}টি
                     </strong>
-                    {activeSavedRoutine && (
+                    {activeSavedRoutine ? (
                       <span className="ml-2 text-emerald-700 font-bold">· ✓ সার্ভারে সংরক্ষিত</span>
+                    ) : (
+                      <span className="ml-2 text-amber-700 font-semibold">· (প্রিভিউ মোড — সেভ বাটনে চাপুন)</span>
                     )}
                   </div>
 
@@ -751,7 +954,7 @@ export const AdmitCardView: React.FC = () => {
                       className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
                     >
                       <WandIcon className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>শ্রেণির বিষয়গুলো অটো-লোড করুন</span>
+                      <span>শ্রেণির বিষয় লোড</span>
                     </button>
 
                     <button
@@ -1171,6 +1374,7 @@ export const AdmitCardView: React.FC = () => {
                             examControllerSignatureUrl={examControllerSig}
                             examMotto={examMotto}
                             examDateBannerBn={resolvedExamDateBannerBn}
+                            routineEntries={sortRoutineEntries(routineEntries)}
                             roomNo={roomNo}
                             onPhotoUpload={handleStudentPhotoUpload}
                           />
@@ -1188,7 +1392,7 @@ export const AdmitCardView: React.FC = () => {
               return (
                 <React.Fragment key={`duplex_group_${sheetIdx}`}>
                   {renderSheetGrid(sheetStudents, 'front', 'এপিঠ (প্রবেশপত্র)')}
-                  {renderSheetGrid(sheetStudents, 'back', 'ওপিঠ (নিয়মাবলী)')}
+                  {renderSheetGrid(sheetStudents, 'back', 'ওপিঠ (পরীক্ষার রুটিন ও নিয়মাবলী)')}
                 </React.Fragment>
               );
             }
@@ -1199,7 +1403,7 @@ export const AdmitCardView: React.FC = () => {
             return renderSheetGrid(
               sheetStudents,
               activeSide,
-              activeSide === 'front' ? 'এপিঠ (প্রবেশপত্র)' : 'ওপিঠ (নিয়মাবলী)'
+              activeSide === 'front' ? 'এপিঠ (প্রবেশপত্র)' : 'ওপিঠ (পরীক্ষার রুটিন ও নিয়মাবলী)'
             );
           })
         )}
@@ -1222,6 +1426,7 @@ export const AdmitCardView: React.FC = () => {
         examControllerSignatureUrl={examControllerSig}
         examMotto={examMotto}
         examDateBannerBn={resolvedExamDateBannerBn}
+        routineEntries={sortRoutineEntries(routineEntries)}
         roomNo={roomNo}
         onPhotoUpload={handleStudentPhotoUpload}
       />

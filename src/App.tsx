@@ -548,7 +548,11 @@ function MainContent() {
                 <div className="space-y-1">
                   <div className="text-sm font-bold text-amber-300 flex items-center gap-2">
                     <BellRing className="w-4 h-4 shrink-0" />
-                    <span>লাইভ স্কুল গেটপাস নোটিফিকেশন</span>
+                    <span>
+                      {liveRingingAlert?.log?.scanPurpose === 'exam_attendance'
+                        ? 'পরীক্ষায় উপস্থিতি নিশ্চিতকরণ নোটিফিকেশন'
+                        : 'লাইভ স্কুল গেটপাস নোটিফিকেশন'}
+                    </span>
                   </div>
                   <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
                     {(pendingBlockedAlert || liveRingingAlert)?.message}
@@ -586,7 +590,11 @@ function MainContent() {
                           matchedStd,
                           liveRingingAlert.log.action === 'exit' ? 'exit' : 'entry',
                           schoolInfo.dailySchedule,
-                          { repeatCount: 6, delayMs: 0 }
+                          {
+                            repeatCount: 6,
+                            delayMs: 0,
+                            examDetails: liveRingingAlert.log.examDetails || null,
+                          }
                         );
                       }
                     }}

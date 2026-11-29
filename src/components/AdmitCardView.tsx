@@ -12,27 +12,48 @@ import {
   Layers,
   Upload,
   BookOpen,
-  ShieldCheck,
   FileBadge,
+  Calendar,
+  Clock,
+  Plus,
+  Trash2,
+  Save,
+  QrCode,
+  Sparkles as WandIcon,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { Student } from '../types';
+import { ExamRoutine, ExamRoutineEntry, Student } from '../types';
 import { AdmitCardSlip } from './AdmitCardSlip';
 import { AdmitCardPreviewModal } from './AdmitCardPreviewModal';
 import {
   downloadAdmitCardHtml,
   openAdmitCardInNewTab,
 } from '../utils/admitCardExport';
-import { toBengaliNumber } from '../utils/bengali';
+import { toBengaliNumber, toBengaliOrdinal } from '../utils/bengali';
+import {
+  computeExamDetailsForScan,
+  formatDateToBengaliWithWeekday,
+  getDhakaTodayYmd,
+  sortRoutineEntries,
+} from '../utils/examRoutine';
 
 export type PrintMode = 'duplex' | 'front_only' | 'back_only';
 
 export const AdmitCardView: React.FC = () => {
-  const { schoolInfo, classes, students, updateStudentPhoto } = useSchool();
+  const {
+    schoolInfo,
+    classes,
+    students,
+    examRoutines,
+    upsertExamRoutine,
+    deleteExamRoutine,
+    updateStudentPhoto,
+  } = useSchool();
   const [photoSaveStatus, setPhotoSaveStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
-  // 1. Exam Name
+  // 1. Exam Name & Date Banner
   const [examName, setExamName] = useState<string>('বার্ষিক পরীক্ষা - ২০২৬');
+  const [examDateBannerBn, setExamDateBannerBn] = useState<string>('');
 
   // Handle Photo Upload for a specific student (atomic save)
   const handleStudentPhotoUpload = async (studentId: string, base64: string) => {
@@ -52,6 +73,13 @@ export const AdmitCardView: React.FC = () => {
   // 3. Motto & Room
   const [examMotto, setExamMotto] = useState<string>('শিক্ষা • মূল্যবোধ • সাফল্য');
   const [roomNo, setRoomNo] = useState<string>('১০১');
+
+  // 3b. Exam Routine Draft State (synced with saved ExamRoutine for selectedClassId + examName)
+  const [routineEntries, setRoutineEntries] = useState<ExamRoutineEntry[]>([]);
+  const [routineSaveNotice, setRoutineSaveNotice] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
+  const [showRoutineEditor, setShowRoutineEditor] = useState<boolean>(true);
 
   // 4. Print Mode & Screen View Toggle
   const [printMode, setPrintMode] = useState<PrintMode>('duplex');
@@ -77,6 +105,205 @@ export const AdmitCardView: React.FC = () => {
   const currentClass = useMemo(() => {
     return classes.find((c) => c.id === selectedClassId) || classes[0];
   }, [classes, selectedClassId]);
+
+  // Saved routine for (selectedClassId, examName)
+  const activeSavedRoutine = useMemo(() => {
+    const targetExam = (examName || '').trim().toLowerCase();
+    return (
+      examRoutines.find(
+        (r) => r.classId === selectedClassId && (r.examName || '').trim().toLowerCase() === targetExam
+      ) || null
+    );
+  }, [examRoutines, selectedClassId, examName]);
+
+  // Load saved routine when class or exam name changes
+  useEffect(() => {
+    if (activeSavedRoutine) {
+      setRoutineEntries(activeSavedRoutine.entries.map((e) => ({ ...e })));
+      if (activeSavedRoutine.examDateBannerBn) {
+        setExamDateBannerBn(activeSavedRoutine.examDateBannerBn);
+      }
+    } else {
+      setRoutineEntries([]);
+    }
+  }, [activeSavedRoutine?.id, selectedClassId, examName]);
+
+  // Derived exam date banner text displayed on the Admit Card front cream box
+  const resolvedExamDateBannerBn = useMemo(() => {
+    const manual = examDateBannerBn.trim();
+    if (manual) return manual;
+    const sorted = sortRoutineEntries(routineEntries);
+    if (sorted.length > 0) {
+      return `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(sorted[0].date)}`;
+    }
+    return `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(getDhakaTodayYmd())}`;
+  }, [examDateBannerBn, routineEntries]);
+
+  // Live preview of what a guardian receives when scanning today
+  const routineLivePreview = useMemo(() => {
+    const sorted = sortRoutineEntries(routineEntries);
+    if (sorted.length === 0) return null;
+    const previewRoutine: ExamRoutine = {
+      id: activeSavedRoutine?.id || `preview_${selectedClassId}`,
+      classId: selectedClassId,
+      examName: examName.trim() || 'বার্ষিক পরীক্ষা - ২০২৬',
+      examDateBannerBn: resolvedExamDateBannerBn,
+      entries: sorted,
+      updatedAt: new Date().toISOString(),
+    };
+    const sampleStd =
+      students.find((s) => s.classId === selectedClassId) ||
+      ({
+        id: 'sample_preview',
+        nameBn: 'নমুনা শিক্ষার্থী',
+        roll: 1,
+        classId: selectedClassId,
+      } as Student);
+    return computeExamDetailsForScan(sampleStd, [previewRoutine], {
+      classes,
+      classNameBn: currentClass?.nameBn || 'শ্রেণি',
+      preferredExamName: previewRoutine.examName,
+    });
+  }, [
+    routineEntries,
+    activeSavedRoutine?.id,
+    selectedClassId,
+    examName,
+    resolvedExamDateBannerBn,
+    students,
+    classes,
+    currentClass?.nameBn,
+  ]);
+
+  const handleAddRoutineRow = () => {
+    const lastDate =
+      routineEntries.length > 0
+        ? routineEntries[routineEntries.length - 1].date
+        : getDhakaTodayYmd();
+    const dt = new Date(`${lastDate}T06:00:00Z`);
+    if (routineEntries.length > 0 && !Number.isNaN(dt.getTime())) {
+      dt.setUTCDate(dt.getUTCDate() + (dt.getUTCDay() === 4 ? 2 : 1));
+    }
+    const nextYmd = Number.isNaN(dt.getTime())
+      ? getDhakaTodayYmd()
+      : dt.toISOString().split('T')[0];
+
+    setRoutineEntries((prev) => [
+      ...prev,
+      {
+        id: `ent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        date: nextYmd,
+        subjectNameBn: '',
+        startTime: prev[prev.length - 1]?.startTime || '09:30',
+        endTime: prev[prev.length - 1]?.endTime || '12:00',
+      },
+    ]);
+  };
+
+  const handleAutoFillClassSubjects = () => {
+    const subjects = currentClass?.defaultSubjects || [];
+    const baseDateStr = getDhakaTodayYmd();
+    const dt = new Date(`${baseDateStr}T06:00:00Z`);
+    const generated: ExamRoutineEntry[] = [];
+    const list =
+      subjects.length > 0
+        ? subjects.map((s) => s.nameBn)
+        : ['বাংলা', 'ইংরেজি', 'গণিত', 'সাধারণ জ্ঞান'];
+
+    list.forEach((subjName, idx) => {
+      if (idx > 0) {
+        dt.setUTCDate(dt.getUTCDate() + 1);
+      }
+      // Skip Friday (5)
+      while (dt.getUTCDay() === 5) {
+        dt.setUTCDate(dt.getUTCDate() + 1);
+      }
+      generated.push({
+        id: `ent_${Date.now()}_${idx}`,
+        date: dt.toISOString().split('T')[0],
+        subjectNameBn: subjName,
+        startTime: '09:30',
+        endTime: '12:00',
+      });
+    });
+    setRoutineEntries(generated);
+    setRoutineSaveNotice({
+      ok: true,
+      message: `${currentClass?.nameBn || 'শ্রেণির'} ${toBengaliNumber(generated.length)}টি বিষয় লোড করা হয়েছে — তারিখ ও সময় মিলিয়ে "রুটিন সংরক্ষণ করুন" চাপুন।`,
+    });
+  };
+
+  const handleUpdateRoutineRow = (
+    idx: number,
+    field: keyof ExamRoutineEntry,
+    value: string
+  ) => {
+    setRoutineEntries((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const handleRemoveRoutineRow = (idx: number) => {
+    setRoutineEntries((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveRoutine = () => {
+    const cleanEntries = sortRoutineEntries(
+      routineEntries
+        .map((e) => ({
+          ...e,
+          subjectNameBn: (e.subjectNameBn || '').trim(),
+          date: (e.date || '').trim(),
+          startTime: (e.startTime || '09:30').trim(),
+          endTime: (e.endTime || '12:00').trim(),
+        }))
+        .filter((e) => e.subjectNameBn && e.date)
+    );
+
+    if (cleanEntries.length === 0) {
+      setRoutineSaveNotice({
+        ok: false,
+        message: 'অন্তত ১টি বিষয়ের নাম ও তারিখ লিখুন, তারপর সংরক্ষণ করুন।',
+      });
+      return;
+    }
+
+    const cleanExamName = examName.trim() || 'বার্ষিক পরীক্ষা - ২০২৬';
+    const routineId =
+      activeSavedRoutine?.id ||
+      `rt_${selectedClassId}_${cleanExamName.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, '_').slice(0, 28)}`;
+
+    const bannerToSave =
+      examDateBannerBn.trim() ||
+      `পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(cleanEntries[0].date)}`;
+
+    upsertExamRoutine({
+      id: routineId,
+      classId: selectedClassId,
+      examName: cleanExamName,
+      examDateBannerBn: bannerToSave,
+      entries: cleanEntries,
+      updatedAt: new Date().toISOString(),
+    });
+    setRoutineEntries(cleanEntries);
+    if (!examDateBannerBn.trim()) {
+      setExamDateBannerBn(bannerToSave);
+    }
+    setRoutineSaveNotice({
+      ok: true,
+      message: `✓ ${currentClass?.nameBn || ''} (${cleanExamName})-এর ${toBengaliNumber(cleanEntries.length)}টি পরীক্ষার রুটিন সংরক্ষিত হয়েছে! এখন এডমিট কার্ডের QR কোড স্ক্যান করলে অভিভাবকের ফোনে আজকের বিষয়, সমাপ্তির সময় ও বাকি পরীক্ষার তালিকা যাবে।`,
+    });
+  };
+
+  const handleDeleteRoutine = () => {
+    if (!activeSavedRoutine) return;
+    deleteExamRoutine(activeSavedRoutine.id);
+    setRoutineEntries([]);
+    setRoutineSaveNotice({
+      ok: true,
+      message: 'এই শ্রেণির সংরক্ষিত পরীক্ষার রুটিন মুছে ফেলা হয়েছে।',
+    });
+  };
 
   // Students of selected class
   const classStudents = useMemo(() => {
@@ -463,6 +690,243 @@ export const AdmitCardView: React.FC = () => {
             </div>
           </div>
 
+          {/* Section 2b: Admit Card Date Banner Text */}
+          <div className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center gap-3">
+            <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 shrink-0">
+              <Calendar className="w-4 h-4 text-amber-600" />
+              <span>কার্ডের তারিখের লাইন:</span>
+            </label>
+            <input
+              type="text"
+              value={examDateBannerBn}
+              onChange={(e) => setExamDateBannerBn(e.target.value)}
+              placeholder={`অটো: পরীক্ষার তারিখ: ${formatDateToBengaliWithWeekday(
+                sortRoutineEntries(routineEntries)[0]?.date || getDhakaTodayYmd()
+              )}`}
+              className="flex-1 px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border border-amber-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+            {examDateBannerBn && (
+              <button
+                type="button"
+                onClick={() => setExamDateBannerBn('')}
+                className="px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-lg border border-amber-300 cursor-pointer shrink-0"
+              >
+                অটো তারিখ ব্যবহার করুন
+              </button>
+            )}
+          </div>
+
+          {/* Section 2c: Exam Routine Input & Management (Drives Special Exam QR Guardian Alert) */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-lg bg-amber-400 text-slate-950 shrink-0">
+                  <QrCode className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold leading-tight">
+                    পরীক্ষার রুটিন ইনপুট ও ব্যবস্থাপনা ({currentClass?.nameBn})
+                  </h2>
+                  <p className="text-[11px] text-slate-300 leading-tight mt-0.5">
+                    এডমিট কার্ডে ছবির নিচের বিশেষ QR কোড স্ক্যান করলে অভিভাবকের ফোনে এই রুটিন অনুযায়ী আজকের বিষয়, কততম পরীক্ষা, শেষ হওয়ার সময় ও বাকি পরীক্ষার বিস্তারিত যাবে।
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowRoutineEditor((prev) => !prev)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-300 border border-slate-700 cursor-pointer shrink-0"
+              >
+                {showRoutineEditor ? 'সংক্ষিপ্ত করুন' : 'রুটিন খুলুন / সম্পাদনা করুন'}
+              </button>
+            </div>
+
+            {showRoutineEditor && (
+              <div className="p-4 space-y-3 bg-slate-50/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-slate-600 font-medium">
+                    পরীক্ষা: <strong className="text-slate-900">{examName || 'বার্ষিক পরীক্ষা - ২০২৬'}</strong>
+                    {' · '}
+                    শ্রেণি: <strong className="text-slate-900">{currentClass?.nameBn}</strong>
+                    {' · '}
+                    মোট নির্ধারিত বিষয়:{' '}
+                    <strong className="text-indigo-700 tabular-nums">
+                      {toBengaliNumber(routineEntries.length)}টি
+                    </strong>
+                    {activeSavedRoutine && (
+                      <span className="ml-2 text-emerald-700 font-bold">· ✓ সার্ভারে সংরক্ষিত</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoFillClassSubjects}
+                      className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                    >
+                      <WandIcon className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>শ্রেণির বিষয়গুলো অটো-লোড করুন</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleAddRoutineRow}
+                      className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-amber-300" />
+                      <span>নতুন বিষয় যোগ করুন</span>
+                    </button>
+                  </div>
+                </div>
+
+                {routineSaveNotice && (
+                  <div
+                    className={`px-3.5 py-2.5 rounded-lg border text-xs font-bold flex items-center gap-2 ${
+                      routineSaveNotice.ok
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                        : 'bg-rose-50 border-rose-300 text-rose-900'
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        routineSaveNotice.ok ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    />
+                    <span>{routineSaveNotice.message}</span>
+                  </div>
+                )}
+
+                {routineEntries.length === 0 ? (
+                  <div className="bg-white border border-dashed border-slate-300 rounded-lg p-6 text-center space-y-2">
+                    <p className="text-xs font-bold text-slate-700">
+                      এই শ্রেণির জন্য এখনো কোনো পরীক্ষার রুটিন যুক্ত করা হয়নি।
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      উপরের &quot;শ্রেণির বিষয়গুলো অটো-লোড করুন&quot; বা &quot;নতুন বিষয় যোগ করুন&quot; বাটনে ক্লিক করে রুটিন তৈরি করুন।
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto bg-white border border-slate-200 rounded-lg">
+                    <table className="w-full text-xs text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-100 border-b border-slate-200 text-slate-700">
+                          <th className="py-2 px-2.5 font-bold w-12 text-center">ক্রম</th>
+                          <th className="py-2 px-2.5 font-bold">পরীক্ষার বিষয়</th>
+                          <th className="py-2 px-2.5 font-bold w-40">পরীক্ষার তারিখ</th>
+                          <th className="py-2 px-2.5 font-bold w-32">শুরুর সময়</th>
+                          <th className="py-2 px-2.5 font-bold w-32">শেষ হওয়ার সময়</th>
+                          <th className="py-2 px-2.5 font-bold w-14 text-center">মুছুন</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {routineEntries.map((row, idx) => (
+                          <tr key={row.id || idx} className="hover:bg-slate-50/70">
+                            <td className="py-1.5 px-2.5 text-center font-bold text-slate-600 tabular-nums">
+                              {toBengaliOrdinal(idx + 1)}
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="text"
+                                value={row.subjectNameBn}
+                                onChange={(e) =>
+                                  handleUpdateRoutineRow(idx, 'subjectNameBn', e.target.value)
+                                }
+                                placeholder="যেমন: বাংলা ১ম পত্র"
+                                className="w-full px-2.5 py-1.5 text-xs font-bold border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="date"
+                                value={row.date}
+                                onChange={(e) =>
+                                  handleUpdateRoutineRow(idx, 'date', e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="time"
+                                value={row.startTime}
+                                onChange={(e) =>
+                                  handleUpdateRoutineRow(idx, 'startTime', e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <input
+                                type="time"
+                                value={row.endTime}
+                                onChange={(e) =>
+                                  handleUpdateRoutineRow(idx, 'endTime', e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="py-1.5 px-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveRoutineRow(idx)}
+                                title="সারি মুছুন"
+                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-md cursor-pointer transition"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Action Footer + Live Guardian Message Preview */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveRoutine}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>রুটিন সংরক্ষণ করুন</span>
+                    </button>
+
+                    {activeSavedRoutine && (
+                      <button
+                        type="button"
+                        onClick={handleDeleteRoutine}
+                        className="px-3 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>রুটিন মুছুন</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {routineLivePreview && (
+                    <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-950 px-3 py-2 rounded-lg flex items-center gap-2 max-w-2xl">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>
+                        <strong>আজ QR স্ক্যান হলে অভিভাবক জানবেন:</strong>{' '}
+                        {routineLivePreview.matchedExactDate
+                          ? `আজ (${routineLivePreview.examDateBn})`
+                          : `নিকটতম পরীক্ষা (${routineLivePreview.examDateBn})`}
+                        {' · '}
+                        {toBengaliOrdinal(routineLivePreview.todayOrder)}/{toBengaliNumber(routineLivePreview.totalPapers)} পরীক্ষা ·{' '}
+                        <strong>{routineLivePreview.subjectNameBn}</strong> · শেষ {routineLivePreview.endTimeBn} · বাকি{' '}
+                        {toBengaliNumber(routineLivePreview.remainingCount)}টি
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Section 3: Signatures & Logo Upload Strip */}
           <div className="bg-slate-900 text-white p-3 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-4">
@@ -706,6 +1170,7 @@ export const AdmitCardView: React.FC = () => {
                             principalSignatureUrl={principalSig}
                             classTeacherSignatureUrl={classTeacherSig}
                             examMotto={examMotto}
+                            examDateBannerBn={resolvedExamDateBannerBn}
                             roomNo={roomNo}
                             onPhotoUpload={handleStudentPhotoUpload}
                           />
@@ -757,6 +1222,7 @@ export const AdmitCardView: React.FC = () => {
         principalSignatureUrl={principalSig}
         classTeacherSignatureUrl={classTeacherSig}
         examMotto={examMotto}
+        examDateBannerBn={resolvedExamDateBannerBn}
         roomNo={roomNo}
         onPhotoUpload={handleStudentPhotoUpload}
       />

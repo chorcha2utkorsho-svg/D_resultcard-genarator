@@ -17,6 +17,7 @@ import {
   generateUniquePin6,
   isWeakOrDefaultPin,
 } from './src/utils/credentialGenerator.ts';
+import { computeExamDetailsForScan, isExamQrPayload } from './src/utils/examRoutine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1168,6 +1169,19 @@ async function startServer() {
           memoryDb?.schoolInfo?.lockUpdatedAt || incoming.schoolInfo?.lockUpdatedAt || undefined,
       };
 
+      const existingExamRoutines: any[] = Array.isArray(memoryDb?.examRoutines)
+        ? memoryDb.examRoutines
+        : [];
+      const incomingExamRoutines: any[] | null = Array.isArray(incoming.examRoutines)
+        ? incoming.examRoutines
+        : null;
+      const mergedExamRoutines =
+        incomingExamRoutines === null
+          ? existingExamRoutines
+          : incomingExamRoutines.length === 0 && existingExamRoutines.length > 0 && !incoming.isExplicitClearExamRoutines
+          ? existingExamRoutines
+          : incomingExamRoutines;
+
       const payload = {
         ...incoming,
         schoolInfo: resolvedSchoolInfo,
@@ -1177,6 +1191,7 @@ async function startServer() {
         scannerAuditLogs: incoming.isExplicitClearScannerAudit
           ? []
           : existingScannerAuditLogs,
+        examRoutines: mergedExamRoutines,
         libraryMaterials:
           incomingLib.length === 0 && serverLib.length > 0 && !incoming.isExplicitClearLibrary
             ? serverLib
@@ -1626,8 +1641,26 @@ async function startServer() {
       }
 
       const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const rawExamPortalExtract = (() => {
+        const rawCandidates = [log.rawQrPayload, log.securityQrCode, log.studentId]
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+        for (const candidate of rawCandidates) {
+          const m = candidate.trim().match(/^DLIKON-EXAM\|([^|\s]+)/i);
+          if (m && m[1]) return m[1].trim().toUpperCase();
+        }
+        return '';
+      })();
+
       const matchedStudent =
         studentsList.find((s) => s && s.id === log.studentId) ||
+        (rawExamPortalExtract
+          ? studentsList.find(
+              (s) =>
+                s &&
+                (s.id === rawExamPortalExtract ||
+                  computePortalIdQuick(s) === rawExamPortalExtract)
+            )
+          : undefined) ||
         (log.portalUserId
           ? studentsList.find(
               (s) => s && computePortalIdQuick(s) === String(log.portalUserId).trim().toUpperCase()
@@ -1663,10 +1696,43 @@ async function startServer() {
           : log.studentRoll;
 
       const scanIso = log.timestamp || new Date().toISOString();
+      const isExamAttendanceScan =
+        log.scanPurpose === 'exam_attendance' ||
+        Boolean(rawExamPortalExtract) ||
+        isExamQrPayload(String(log.rawQrPayload || log.securityQrCode || ''));
+
+      const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const classObj = classesList.find((c) => c && c.id === resolvedClassId);
+      const resolvedClassNameBn = log.classNameBn || classObj?.nameBn || 'শ্রেণি';
+      const resolvedStudentNameBn = matchedStudent?.nameBn || log.studentNameBn || 'শিক্ষার্থী';
+
+      let resolvedExamDetails = log.examDetails || undefined;
+      if (isExamAttendanceScan && !resolvedExamDetails) {
+        const routines: any[] = Array.isArray(memoryDb?.examRoutines) ? memoryDb.examRoutines : [];
+        resolvedExamDetails = computeExamDetailsForScan(
+          {
+            id: resolvedStudentId,
+            nameBn: resolvedStudentNameBn,
+            classId: resolvedClassId,
+            roll: Number.isFinite(resolvedRollNum) ? Number(resolvedRollNum) : 1,
+          },
+          routines,
+          {
+            classes: classesList,
+            classNameBn: resolvedClassNameBn,
+            scanIso,
+          }
+        ) || undefined;
+      }
+
       const savedLog = {
         ...log,
         studentId: resolvedStudentId,
+        studentNameBn: resolvedStudentNameBn,
+        classNameBn: resolvedClassNameBn,
         portalUserId: resolvedPortalId,
+        ...(isExamAttendanceScan ? { scanPurpose: 'exam_attendance' } : {}),
+        ...(resolvedExamDetails ? { examDetails: resolvedExamDetails } : {}),
         ...(Number.isFinite(resolvedRollNum) ? { studentRoll: resolvedRollNum } : {}),
         ...(resolvedClassId ? { classId: resolvedClassId } : {}),
         ...(resolvedSection ? { section: resolvedSection } : {}),
@@ -1688,7 +1754,11 @@ async function startServer() {
       if (resolvedClassId) {
         const todayDate = getSchoolTodayDateStr(scanIso);
         const timeLabel = getSchoolTimeLabelBn(scanIso);
-        const actionTag = savedLog.action === 'exit' ? 'প্রস্থান স্ক্যান' : 'ডিজিটাল গেটপাস স্ক্যান';
+        const actionTag = isExamAttendanceScan
+          ? `পরীক্ষা উপস্থিতি QR স্ক্যান${resolvedExamDetails?.subjectNameBn ? ` (${resolvedExamDetails.subjectNameBn})` : ''}`
+          : savedLog.action === 'exit'
+          ? 'প্রস্থান স্ক্যান'
+          : 'ডিজিটাল গেটপাস স্ক্যান';
         const candidateKeys = [
           `${resolvedClassId}_${resolvedSection || 'all'}_${todayDate}`,
           `${resolvedClassId}_${resolvedSection}_${todayDate}`,

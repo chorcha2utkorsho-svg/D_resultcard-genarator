@@ -37,6 +37,7 @@ import {
   StaffAttendanceRealtimeEvent,
   StaffLeaveRequest,
   StaffLeaveType,
+  ExamRoutine,
 } from '../types';
 import { idbSet, idbGet } from '../utils/indexedDbStorage';
 import { compressImageBase64 } from '../utils/imageCompressor';
@@ -334,6 +335,10 @@ interface SchoolContextType {
   updateCalendarEvent: (event: AcademicCalendarEvent) => void;
   deleteCalendarEvent: (eventId: string) => void;
   resetCalendarEvents: () => void;
+  // Exam Routines Module (for Admit Card QR Attendance & Guardian Schedule Alerts)
+  examRoutines: ExamRoutine[];
+  upsertExamRoutine: (routine: Omit<ExamRoutine, 'updatedAt'> & { updatedAt?: string }) => ExamRoutine;
+  deleteExamRoutine: (routineId: string) => void;
   // Student Fees, Dues & Receipts Module
   feeHeads: FeeHead[];
   updateFeeHeads: (heads: FeeHead[]) => void;
@@ -678,6 +683,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
+  const [examRoutines, setExamRoutines] = useState<ExamRoutine[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_exam_routines`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Student Fees, Invoices & Receipts State
   const [feeHeads, setFeeHeads] = useState<FeeHead[]>(() => {
     try {
@@ -777,6 +791,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save calendar events', e);
     }
   }, [calendarEvents]);
+
+  useEffect(() => {
+    idbSet(`${STORAGE_KEY}_exam_routines`, examRoutines);
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_exam_routines`, JSON.stringify(examRoutines));
+    } catch (e) {
+      console.error('Failed to save exam routines', e);
+    }
+  }, [examRoutines]);
 
   useEffect(() => {
     try {
@@ -2597,6 +2620,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     smsGatewayConfig,
     attendanceRecords,
     calendarEvents,
+    examRoutines,
     feeHeads,
     feeInvoices,
     feeReceipts,
@@ -2617,6 +2641,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       smsGatewayConfig,
       attendanceRecords,
       calendarEvents,
+      examRoutines,
       feeHeads,
       feeInvoices,
       feeReceipts,
@@ -3085,6 +3110,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setLibraryMaterials(db.libraryMaterials as LibraryMaterial[]);
               }
             }
+            if (Array.isArray(db.examRoutines)) {
+              if (JSON.stringify(latestStateRef.current.examRoutines) !== JSON.stringify(db.examRoutines)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setExamRoutines(db.examRoutines as ExamRoutine[]);
+              }
+            }
 
             // Keep anySliceChanged visible cleanly without synchronously clearing suppressNextAutoPushRef when state changed
             void anySliceChanged;
@@ -3295,6 +3327,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     feeReceipts,
     securityLogs,
     calendarEvents,
+    examRoutines,
     libraryMaterials,
     pushToServer,
   ]);
@@ -4812,6 +4845,29 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCalendarEvents(INITIAL_CALENDAR_EVENTS);
   };
 
+  const upsertExamRoutine = (
+    routineData: Omit<ExamRoutine, 'updatedAt'> & { updatedAt?: string }
+  ): ExamRoutine => {
+    const saved: ExamRoutine = {
+      ...routineData,
+      updatedAt: routineData.updatedAt || new Date().toISOString(),
+    };
+    setExamRoutines((prev) => {
+      const idx = prev.findIndex((r) => r.id === saved.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = saved;
+        return next;
+      }
+      return [...prev, saved];
+    });
+    return saved;
+  };
+
+  const deleteExamRoutine = (routineId: string) => {
+    setExamRoutines((prev) => prev.filter((r) => r.id !== routineId));
+  };
+
   // ==================== STUDENT FEES & DUES IMPLEMENTATION ====================
   const updateFeeHeads = (heads: FeeHead[]) => {
     setFeeHeads(heads);
@@ -6131,6 +6187,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateCalendarEvent,
         deleteCalendarEvent,
         resetCalendarEvents,
+        examRoutines,
+        upsertExamRoutine,
+        deleteExamRoutine,
         feeHeads,
         updateFeeHeads,
         feeInvoices,

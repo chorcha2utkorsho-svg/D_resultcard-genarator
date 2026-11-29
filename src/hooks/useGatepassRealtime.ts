@@ -437,7 +437,8 @@ export function useGatepassRealtime({
 
       const action: 'entry' | 'exit' = log.action === 'exit' ? 'exit' : 'entry';
       const currentSchedule = scheduleRef.current;
-      const message = buildGuardianVoiceMessage(targetStudent, action, currentSchedule);
+      const examDetails = log.examDetails || null;
+      const message = buildGuardianVoiceMessage(targetStudent, action, currentSchedule, examDetails);
 
       setLiveRingingAlert({ log, message });
       if (ringClearTimerRef.current) clearTimeout(ringClearTimerRef.current);
@@ -466,6 +467,7 @@ export function useGatepassRealtime({
           studentNameBn: targetStudent.nameBn,
           action,
           dailySchedule: currentSchedule,
+          examDetails,
         });
         return;
       }
@@ -473,19 +475,20 @@ export function useGatepassRealtime({
       appendDiagnosticLog(
         'TRIGGER',
         'ok',
-        `${targetStudent.nameBn}-এর জন্য গেটপাস ভয়েস এলার্ম ট্রিগার হয়েছে`,
+        `${targetStudent.nameBn}-এর জন্য ${examDetails ? 'পরীক্ষা উপস্থিতি' : 'গেটপাস'} ভয়েস এলার্ম ট্রিগার হয়েছে`,
         { detail: `action=${action}, via=${viaTransport || 'realtime'}, logId=${log.id}` }
       );
 
       playGuardianAttentionBell();
       showGuardianSystemNotification(
-        `${schoolNameRef.current || 'ডি-লিকন একাডেমী'} • ${targetStudent.nameBn}`,
+        `${schoolNameRef.current || 'ডি-লিকন একাডেমী'} • ${targetStudent.nameBn}${examDetails ? ' (পরীক্ষার উপস্থিতি)' : ''}`,
         message
       );
 
       speakRepeatedGuardianAlert(targetStudent, action, currentSchedule, {
         repeatCount: 6,
         delayMs: 180,
+        examDetails,
         onBlocked: () => {
           const hw = getGuardianAudioStatus();
           if (hw.audioContextState === 'running') {
@@ -503,6 +506,7 @@ export function useGatepassRealtime({
             studentNameBn: targetStudent.nameBn,
             action,
             dailySchedule: currentSchedule,
+            examDetails,
           });
         },
       });

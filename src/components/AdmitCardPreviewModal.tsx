@@ -28,6 +28,7 @@ interface AdmitCardPreviewModalProps {
   principalSignatureUrl?: string;
   classTeacherSignatureUrl?: string;
   examMotto?: string;
+  examDateBannerBn?: string;
   roomNo?: string;
   onPhotoUpload?: (studentId: string, base64: string) => void;
 }
@@ -45,6 +46,7 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
   principalSignatureUrl,
   classTeacherSignatureUrl,
   examMotto,
+  examDateBannerBn,
   roomNo = '১০১',
   onPhotoUpload,
 }) => {
@@ -293,6 +295,7 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
                       principalSignatureUrl={principalSignatureUrl}
                       classTeacherSignatureUrl={classTeacherSignatureUrl}
                       examMotto={examMotto}
+                      examDateBannerBn={examDateBannerBn}
                       roomNo={roomNo}
                       onPhotoUpload={onPhotoUpload}
                     />

@@ -1,5 +1,5 @@
-import { ScannerVoiceSettings, Student } from '../types';
-import { toBengaliRoll } from './bengali';
+import { ExamAttendanceScanDetails, ScannerVoiceSettings, Student } from '../types';
+import { toBengaliNumber, toBengaliOrdinal, toBengaliRoll } from './bengali';
 
 export interface DailyScheduleConfig {
   ptStartTimeBn: string;
@@ -56,8 +56,12 @@ export function buildScannerVoiceMessage(
 export function buildGuardianVoiceMessage(
   student: Pick<Student, 'nameBn'>,
   action: 'entry' | 'exit',
-  dailySchedule?: Partial<DailyScheduleConfig> | null
+  dailySchedule?: Partial<DailyScheduleConfig> | null,
+  examDetails?: ExamAttendanceScanDetails | null
 ): string {
+  if (examDetails && examDetails.guardianSummaryBn) {
+    return examDetails.guardianSummaryBn;
+  }
   const schedule = {
     ptStartTimeBn: dailySchedule?.ptStartTimeBn || DEFAULT_DAILY_SCHEDULE.ptStartTimeBn,
     classStartTimeBn: dailySchedule?.classStartTimeBn || DEFAULT_DAILY_SCHEDULE.classStartTimeBn,
@@ -76,14 +80,20 @@ export function buildGuardianRepeatedAlertPhrases(
   student: Pick<Student, 'nameBn'>,
   action: 'entry' | 'exit',
   dailySchedule?: Partial<DailyScheduleConfig> | null,
-  repeatCount = 3
+  repeatCount = 3,
+  examDetails?: ExamAttendanceScanDetails | null
 ): string[] {
   const studentName = student.nameBn || 'আপনার সন্তান';
-  const primary = buildGuardianVoiceMessage(student, action, dailySchedule);
-  const shortRepeat =
-    action === 'entry'
-      ? `প্রিয় অভিভাবক, ${studentName} বিদ্যালয়ে প্রবেশ করেছে! ${studentName}-এর উপস্থিতি নিশ্চিত হয়েছে।`
-      : `প্রিয় অভিভাবক, ${studentName} বিদ্যালয় থেকে নিরাপদে প্রস্থান করেছে!`;
+  const primary = buildGuardianVoiceMessage(student, action, dailySchedule, examDetails);
+  const shortRepeat = examDetails
+    ? `প্রিয় অভিভাবক, ${studentName}-এর ${examDetails.examName}-এ উপস্থিতি নিশ্চিত হয়েছে। আজ ${toBengaliOrdinal(examDetails.todayOrder)} পরীক্ষা, বিষয় ${examDetails.subjectNameBn}। পরীক্ষা শেষ হবে ${examDetails.endTimeBn}। ${
+        examDetails.remainingCount > 0
+          ? `আরও ${toBengaliNumber(examDetails.remainingCount)}টি পরীক্ষা বাকি আছে।`
+          : 'সকল পরীক্ষা সম্পন্ন হচ্ছে।'
+      }`
+    : action === 'entry'
+    ? `প্রিয় অভিভাবক, ${studentName} বিদ্যালয়ে প্রবেশ করেছে! ${studentName}-এর উপস্থিতি নিশ্চিত হয়েছে।`
+    : `প্রিয় অভিভাবক, ${studentName} বিদ্যালয় থেকে নিরাপদে প্রস্থান করেছে!`;
 
   const phrases: string[] = [primary];
   const extraCycles = Math.max(0, Math.min(7, repeatCount - 1));
@@ -158,6 +168,7 @@ export interface PendingBlockedSpeechAlert {
   studentNameBn?: string;
   action?: 'entry' | 'exit';
   dailySchedule?: Partial<DailyScheduleConfig> | null;
+  examDetails?: ExamAttendanceScanDetails | null;
 }
 
 let pendingBlockedAlert: PendingBlockedSpeechAlert | null = null;
@@ -744,7 +755,7 @@ export function unlockMobileAudioAndSpeech(skipSpeechPrime = false): boolean {
         { nameBn: queued.studentNameBn },
         queued.action,
         queued.dailySchedule ?? null,
-        { delayMs: 220, repeatCount: 6 }
+        { delayMs: 220, repeatCount: 6, examDetails: queued.examDetails ?? null }
       );
     } else {
       speakBengaliSpeech(queued.message, { delayMs: 220 });
@@ -2072,16 +2083,16 @@ export function speakRepeatedGuardianAlert(
   student: Pick<Student, 'nameBn'>,
   action: 'entry' | 'exit',
   dailySchedule?: Partial<DailyScheduleConfig> | null,
-  options: SpeakBengaliOptions & { repeatCount?: number } = {}
+  options: SpeakBengaliOptions & { repeatCount?: number; examDetails?: ExamAttendanceScanDetails | null } = {}
 ): void {
-  const { delayMs = 0, repeatCount = 3, onStart, onEnd, onBlocked } = options;
+  const { delayMs = 0, repeatCount = 3, examDetails = null, onStart, onEnd, onBlocked } = options;
   if (typeof window === 'undefined') {
     onBlocked?.();
     onEnd?.();
     return;
   }
 
-  const phrases = buildGuardianRepeatedAlertPhrases(student, action, dailySchedule, repeatCount);
+  const phrases = buildGuardianRepeatedAlertPhrases(student, action, dailySchedule, repeatCount, examDetails);
   const runToken = ++currentSpeechRunToken;
   haltCurrentPlaybackPreserveToken();
 

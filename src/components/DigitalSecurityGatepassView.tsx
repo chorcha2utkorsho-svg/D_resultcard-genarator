@@ -64,9 +64,11 @@ import {
   ScannerAuditEvent,
   ScannerAuditSource,
   ScannerAuditOutcome,
+  ExamAttendanceScanDetails,
 } from '../types';
-import { toBengaliNumber, toBengaliRoll, formatBengaliDate, getStudentPortalId } from '../utils/bengali';
+import { toBengaliNumber, toBengaliRoll, toBengaliOrdinal, formatBengaliDate, getStudentPortalId } from '../utils/bengali';
 import { matchStudentByQrOrQuery, describeMatchRuleBn } from '../utils/gatepassQrMatcher';
+import { computeExamDetailsForScan } from '../utils/examRoutine';
 import { SchoolLogo } from './SchoolLogo';
 import { StudentIDCardSlip } from './StudentIDCardSlip';
 import { compressImageBase64 } from '../utils/imageCompressor';
@@ -186,6 +188,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     connectCloudSync,
     authorizeScannerUid,
     broadcastSecurityLogToCloud,
+    examRoutines,
   } = useSchool();
   const [scannerCloudConnecting, setScannerCloudConnecting] = useState(false);
   const [copiedScannerUid, setCopiedScannerUid] = useState(false);
@@ -252,6 +255,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     portalId: string;
     avatarUrl?: string;
     action: 'entry' | 'exit';
+    isExamAttendance?: boolean;
+    examSubjectBn?: string;
+    examEndTimeBn?: string;
     dispatchPhase: 'starting' | 'delivered' | 'saved_no_online' | 'error';
     deliveredCount: number;
     recognizedAt: string;
@@ -313,6 +319,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     matchedBy: string;
     source: ScannerAuditSource;
     rawPayload: string;
+    isExamAttendance?: boolean;
   } | null>(null);
   const pendingScanConfirmationRef = useRef<{
     student: Student;
@@ -320,6 +327,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     matchedBy: string;
     source: ScannerAuditSource;
     rawPayload: string;
+    isExamAttendance?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -592,8 +600,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     });
   }, [activeScannerVoiceSettings]);
 
-  const buildGuardianVoiceMessage = (student: Student, action: 'entry' | 'exit') =>
-    buildGuardianVoiceMsgShared(student, action, activeDailySchedule);
+  const buildGuardianVoiceMessage = (
+    student: Student,
+    action: 'entry' | 'exit',
+    examDetails?: ExamAttendanceScanDetails | null
+  ) => buildGuardianVoiceMsgShared(student, action, activeDailySchedule, examDetails);
 
   // Android/iOS-safe Bengali Voice Synthesis helper (forceSpeak=true allows guardian phone playback independent of gate mute)
   const speakBengali = (
@@ -625,21 +636,43 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   // Perform Gate Verification, Main-DB Attendance Sync, Warm Salam Greeting, and Guardian Push
   const handleVerifyStudent = (
     student: Student,
-    options: { skipBeep?: boolean; forceVoice?: boolean } = {}
+    options: {
+      skipBeep?: boolean;
+      forceVoice?: boolean;
+      isExamAttendance?: boolean;
+      rawQrPayload?: string;
+    } = {}
   ) => {
     unlockMobileAudioAndSpeech(true);
     const studentClass = classes.find((c) => c.id === student.classId);
     const classNameBn = studentClass?.nameBn || 'শ্রেণি';
-    const actionLabel = gateAction === 'entry' ? 'বিদ্যালয়ে প্রবেশ' : 'বিদ্যালয় থেকে প্রস্থান';
+    const isExamMode = Boolean(options.isExamAttendance);
+    const actionLabel = isExamMode
+      ? 'পরীক্ষায় উপস্থিতি নিশ্চিত'
+      : gateAction === 'entry'
+      ? 'বিদ্যালয়ে প্রবেশ'
+      : 'বিদ্যালয় থেকে প্রস্থান';
     const nowIso = new Date().toISOString();
     const portalIdCode = getStudentPortalId(student);
 
-    const voiceMsg = buildScannerVoiceMessage(
-      student,
-      classNameBn,
-      gateAction,
-      activeScannerVoiceSettings
-    );
+    const computedExamDetails = isExamMode
+      ? computeExamDetailsForScan(student, examRoutines, {
+          classes,
+          classNameBn,
+          scanIso: nowIso,
+        }) || undefined
+      : undefined;
+
+    const voiceMsg = isExamMode
+      ? computedExamDetails
+        ? `${student.nameBn}, ${computedExamDetails.subjectNameBn} (${computedExamDetails.todayOrder}ম পরীক্ষা)-এ তোমার উপস্থিতি নিশ্চিত হয়েছে। পরীক্ষার জন্য শুভকামনা!`
+        : `${student.nameBn}, তোমার পরীক্ষায় উপস্থিতি নিশ্চিত হয়েছে। মনোযোগ দিয়ে পরীক্ষা দাও, শুভকামনা!`
+      : buildScannerVoiceMessage(
+          student,
+          classNameBn,
+          gateAction,
+          activeScannerVoiceSettings
+        );
     const guardianPhone =
       student.guardianPhone || student.fatherPhone || student.motherPhone || '০১৭০০-০০০০০০';
 
@@ -648,7 +681,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       playScannerBeep();
     }
 
-    const newLogRecord: SecurityGatepassLog = {
+    const newLogRecord: SecurityGatepassLog & { rawQrPayload?: string } = {
       id: `sec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       studentId: student.id,
       portalUserId: portalIdCode,
@@ -657,13 +690,18 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       studentNameBn: student.nameBn,
       studentRoll: student.roll,
       classNameBn,
-      action: gateAction,
+      action: isExamMode ? 'entry' : gateAction,
+      ...(isExamMode ? { scanPurpose: 'exam_attendance' as const } : {}),
+      ...(computedExamDetails ? { examDetails: computedExamDetails } : {}),
+      ...(options.rawQrPayload ? { rawQrPayload: options.rawQrPayload } : {}),
       timestamp: nowIso,
       guardianPhone,
       voiceDispatched: Boolean(voiceEnabled || options.forceVoice),
       smsDispatched: smsSimulationEnabled,
       status: 'verified',
-      operatorNote: `${actionLabel} সফল হয়েছে · দৈনিক হাজিরা সংরক্ষিত`,
+      operatorNote: computedExamDetails
+        ? `পরীক্ষায় উপস্থিতি নিশ্চিত · ${computedExamDetails.subjectNameBn} · শেষ ${computedExamDetails.endTimeBn}`
+        : `${actionLabel} সফল হয়েছে · দৈনিক হাজিরা সংরক্ষিত`,
     };
 
     // 2. Immediately surface floating visual toast confirming ID recognition + alert start
@@ -685,6 +723,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       portalId: portalIdCode,
       avatarUrl: student.avatarUrl,
       action: gateAction,
+      isExamAttendance: isExamMode,
+      examSubjectBn: computedExamDetails?.subjectNameBn,
+      examEndTimeBn: computedExamDetails?.endTimeBn,
       dispatchPhase: 'starting',
       deliveredCount: 0,
       recognizedAt: recognizedTimeLabel,
@@ -1023,7 +1064,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     student: Student,
     matchedBy: string,
     source: ScannerAuditSource,
-    rawPayload: string
+    rawPayload: string,
+    isExamAttendance = false
   ) => {
     const classNameBn = classes.find((c) => c.id === student.classId)?.nameBn || 'শ্রেণি';
     if (soundBeepEnabled) {
@@ -1034,7 +1076,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       lastScannedTimeRef.current = Date.now();
       pendingScanConfirmationRef.current = null;
       setPendingScanConfirmation(null);
-      handleVerifyStudent(student, { skipBeep: true, forceVoice: true });
+      handleVerifyStudent(student, {
+        skipBeep: true,
+        forceVoice: true,
+        isExamAttendance,
+        rawQrPayload: rawPayload,
+      });
       return;
     }
     const nextPending = {
@@ -1043,6 +1090,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       matchedBy,
       source,
       rawPayload,
+      isExamAttendance,
     };
     pendingScanConfirmationRef.current = nextPending;
     setPendingScanConfirmation(nextPending);
@@ -1057,7 +1105,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     lastScannedTimeRef.current = Date.now();
     pendingScanConfirmationRef.current = null;
     setPendingScanConfirmation(null);
-    handleVerifyStudent(pending.student, { skipBeep: true, forceVoice: true });
+    handleVerifyStudent(pending.student, {
+      skipBeep: true,
+      forceVoice: true,
+      isExamAttendance: pending.isExamAttendance,
+      rawQrPayload: pending.rawPayload,
+    });
   };
 
   const handleCancelPendingScan = () => {
@@ -1175,7 +1228,13 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         resolvedRoll: result.student.roll,
       });
       lastAmbiguousQueryRef.current = '';
-      openScanConfirmationModal(result.student, ruleCode, source, trimmedQuery);
+      openScanConfirmationModal(
+        result.student,
+        ruleCode,
+        source,
+        trimmedQuery,
+        Boolean(result.isExamAttendanceQr)
+      );
     } else {
       const candidates = result.ambiguousMatches ? result.ambiguousMatches.slice(0, 8) : [];
       const isAmbiguous = candidates.length > 0;
@@ -1931,10 +1990,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         setIsGuardianAlarmRinging(true);
         playAlarmChime();
         const act: 'entry' | 'exit' = recentLog.action === 'exit' ? 'exit' : 'entry';
-        const announcement = buildGuardianVoiceMessage(signedStudent, act);
+        const recentExamDetails = recentLog.examDetails || null;
+        const announcement = buildGuardianVoiceMessage(signedStudent, act, recentExamDetails);
         speakRepeatedGuardianAlert(signedStudent, act, activeDailySchedule, {
           repeatCount: 3,
           delayMs: 240,
+          examDetails: recentExamDetails,
           onBlocked: () => {
             setPendingBlockedSpeech({
               message: announcement,
@@ -1942,6 +2003,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               studentNameBn: signedStudent.nameBn,
               action: act,
               dailySchedule: activeDailySchedule,
+              examDetails: recentExamDetails,
             });
           },
         });
@@ -1964,14 +2026,16 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       setIsGuardianAlarmRinging(true);
       playAlarmChime();
       const act: 'entry' | 'exit' = freshCloudLog.action === 'exit' ? 'exit' : 'entry';
-      const announcement = buildGuardianVoiceMessage(signedStudent, act);
+      const freshExamDetails = freshCloudLog.examDetails || null;
+      const announcement = buildGuardianVoiceMessage(signedStudent, act, freshExamDetails);
       showGuardianSystemNotification(
-        `${schoolInfo.name} • লাইভ গেটপাস`,
+        `${schoolInfo.name} • ${freshExamDetails ? 'পরীক্ষার উপস্থিতি' : 'লাইভ গেটপাস'}`,
         announcement
       );
       speakRepeatedGuardianAlert(signedStudent, act, activeDailySchedule, {
         repeatCount: 3,
         delayMs: 240,
+        examDetails: freshExamDetails,
         onBlocked: () => {
           setPendingBlockedSpeech({
             message: announcement,
@@ -1979,6 +2043,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             studentNameBn: signedStudent.nameBn,
             action: act,
             dailySchedule: activeDailySchedule,
+            examDetails: freshExamDetails,
           });
         },
       });
@@ -2378,7 +2443,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>আইডি শনাক্ত সম্পন্ন ✓</span>
+                <span>
+                  {scanSuccessToast.isExamAttendance
+                    ? 'পরীক্ষার উপস্থিতি QR শনাক্ত ✓'
+                    : 'আইডি শনাক্ত সম্পন্ন ✓'}
+                </span>
               </span>
               <span className="text-[10px] font-mono tabular-nums text-slate-400">
                 {scanSuccessToast.recognizedAt}
@@ -2392,6 +2461,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               {scanSuccessToast.classNameBn} · রোল {toBengaliRoll(scanSuccessToast.roll)} ·{' '}
               <span className="font-mono text-amber-300">{scanSuccessToast.portalId}</span>
             </div>
+            {scanSuccessToast.isExamAttendance && scanSuccessToast.examSubjectBn && (
+              <div className="text-[11px] font-bold text-amber-300">
+                বিষয়: {scanSuccessToast.examSubjectBn}
+                {scanSuccessToast.examEndTimeBn ? ` · শেষ: ${scanSuccessToast.examEndTimeBn}` : ''}
+              </div>
+            )}
 
             <div
               className={`pt-1 text-[11px] font-medium flex items-center gap-1.5 ${
@@ -4201,7 +4276,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                   activeSignedInStudent,
                   log.action === 'exit' ? 'exit' : 'entry',
                   activeDailySchedule,
-                  { repeatCount: 6, delayMs: 0 }
+                  { repeatCount: 6, delayMs: 0, examDetails: log.examDetails || null }
                 );
               }}
               onAcknowledgeAlarm={handleGuardianAcknowledge}
@@ -5013,8 +5088,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             onClick={() => {
                               const targetStd = students.find((s) => s.id === log.studentId);
                               const replayMsg = targetStd
-                                ? buildGuardianVoiceMessage(targetStd, log.action)
-                                : `শিক্ষার্থী ${log.studentNameBn}, ${log.classNameBn}, রোল নম্বর ${toBengaliNumber(log.studentRoll)}, ${log.action === 'entry' ? 'নিরাপদে বিদ্যালয়ে প্রবেশ করেছে' : 'বিদ্যালয় থেকে সফলভাবে প্রস্থান করেছে'}।`;
+                                ? buildGuardianVoiceMessage(targetStd, log.action, log.examDetails || null)
+                                : log.examDetails?.guardianSummaryBn ||
+                                  `শিক্ষার্থী ${log.studentNameBn}, ${log.classNameBn}, রোল নম্বর ${toBengaliNumber(log.studentRoll)}, ${log.action === 'entry' ? 'নিরাপদে বিদ্যালয়ে প্রবেশ করেছে' : 'বিদ্যালয় থেকে সফলভাবে প্রস্থান করেছে'}।`;
                               speakBengali(replayMsg, true);
                             }}
                             className="p-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition cursor-pointer"
@@ -5894,12 +5970,21 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       {/* ========================================================================= */}
       {pendingScanConfirmation && (() => {
         const pendingStd = pendingScanConfirmation.student;
-        const previewAudioText = buildScannerVoiceMessage(
-          pendingStd,
-          pendingScanConfirmation.classNameBn,
-          gateAction,
-          activeScannerVoiceSettings
-        );
+        const isPendingExam = Boolean(pendingScanConfirmation.isExamAttendance);
+        const pendingExamDetails = isPendingExam
+          ? computeExamDetailsForScan(pendingStd, examRoutines, {
+              classes,
+              classNameBn: pendingScanConfirmation.classNameBn,
+            })
+          : null;
+        const previewAudioText = isPendingExam
+          ? buildGuardianVoiceMessage(pendingStd, 'entry', pendingExamDetails)
+          : buildScannerVoiceMessage(
+              pendingStd,
+              pendingScanConfirmation.classNameBn,
+              gateAction,
+              activeScannerVoiceSettings
+            );
         const guardianPhoneDisplay =
           pendingStd.guardianPhone || pendingStd.fatherPhone || pendingStd.motherPhone || '-';
 
@@ -5914,16 +5999,22 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               {/* Top Bar */}
               <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-emerald-500 text-slate-950 shrink-0">
+                  <div className={`p-2 rounded-xl text-slate-950 shrink-0 ${isPendingExam ? 'bg-amber-400' : 'bg-emerald-500'}`}>
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
                     <h3 id="scan-confirm-modal-title" className="text-base font-bold text-white font-serif">
-                      কিউআর স্ক্যান সফল — শিক্ষার্থী নিশ্চিত করুন
+                      {isPendingExam
+                        ? 'পরীক্ষার উপস্থিতি QR স্ক্যান — নিশ্চিত করুন'
+                        : 'কিউআর স্ক্যান সফল — শিক্ষার্থী নিশ্চিত করুন'}
                     </h3>
                     <div className="text-[11px] text-slate-300 mt-0.5">
-                      {gateAction === 'entry' ? 'প্রবেশ যাচাই (Entry Gate)' : 'প্রস্থান যাচাই (Exit Gate)'} ·{' '}
-                      {describeMatchRuleBn(pendingScanConfirmation.matchedBy)}
+                      {isPendingExam
+                        ? 'এডমিট কার্ড পরীক্ষা উপস্থিতি যাচাই'
+                        : gateAction === 'entry'
+                        ? 'প্রবেশ যাচাই (Entry Gate)'
+                        : 'প্রস্থান যাচাই (Exit Gate)'}{' '}
+                      · {describeMatchRuleBn(pendingScanConfirmation.matchedBy)}
                     </div>
                   </div>
                 </div>
@@ -5982,18 +6073,34 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                   </div>
                 </div>
 
+                {isPendingExam && pendingExamDetails && (
+                  <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 space-y-1">
+                    <div className="font-bold">
+                      {pendingExamDetails.examName} · {toBengaliOrdinal(pendingExamDetails.todayOrder)}/
+                      {toBengaliNumber(pendingExamDetails.totalPapers)} পরীক্ষা
+                    </div>
+                    <div>
+                      আজকের বিষয়: <strong>{pendingExamDetails.subjectNameBn}</strong> · শেষ হবে{' '}
+                      <strong>{pendingExamDetails.endTimeBn}</strong> · বাকি{' '}
+                      <strong>{toBengaliNumber(pendingExamDetails.remainingCount)}টি</strong>
+                    </div>
+                  </div>
+                )}
+
                 {/* Audio Announcement Preview */}
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
                     <Volume2 className="w-4 h-4 text-emerald-700 shrink-0" />
                     <span>
-                      {gateAction === 'entry'
-                        ? "নিশ্চিত করলে সালাম বাজবে, হাজিরা সেভ হবে এবং অভিভাবক ফোনে লাইভ ভয়েস এলার্ম যাবে:"
-                        : "নিশ্চিত করলে বিদায় সালাম বাজবে এবং অভিভাবক ফোনে লাইভ ভয়েস এলার্ম যাবে:"}
+                      {isPendingExam
+                        ? 'নিশ্চিত করলে অভিভাবকের ফোনে এই পরীক্ষার উপস্থিতি ও সময়সূচি এলার্ম যাবে:'
+                        : gateAction === 'entry'
+                        ? 'নিশ্চিত করলে সালাম বাজবে, হাজিরা সেভ হবে এবং অভিভাবক ফোনে লাইভ ভয়েস এলার্ম যাবে:'
+                        : 'নিশ্চিত করলে বিদায় সালাম বাজবে এবং অভিভাবক ফোনে লাইভ ভয়েস এলার্ম যাবে:'}
                     </span>
                   </div>
                   <p className="text-xs text-emerald-950 leading-relaxed font-medium">
-                    "{previewAudioText}"
+                    &quot;{previewAudioText}&quot;
                   </p>
                 </div>
 

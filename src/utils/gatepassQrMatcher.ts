@@ -4,7 +4,9 @@ import { getStudentPortalId, normalizeBengaliDigits, toBengaliRoll } from './ben
 export interface GatepassMatchResult {
   student: Student | null;
   extractedToken?: string;
+  isExamAttendanceQr?: boolean;
   matchedBy?:
+    | 'exam_qr'
     | 'security_qr'
     | 'default_sec_qr'
     | 'legacy_qr'
@@ -28,6 +30,8 @@ export interface GatepassMatchResult {
 
 export function describeMatchRuleBn(ruleOrReason?: string): string {
   switch (ruleOrReason) {
+    case 'exam_qr':
+      return 'এডমিট কার্ড বিশেষ পরীক্ষা উপস্থিতি QR কোড মিল';
     case 'security_qr':
       return 'সিকিউরিটি QR কোড (সরাসরি ইউনিক মিল)';
     case 'default_sec_qr':
@@ -87,29 +91,36 @@ function cleanZeroWidthAndTrim(val: string): string {
   return (val || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
 }
 
-function extractEmbeddedToken(rawTrimmed: string): string {
+function extractEmbeddedToken(rawTrimmed: string): { token: string; isExamQr: boolean } {
+  const examQrMatch = rawTrimmed.match(/DLIKON-EXAM\|([^|\s]+)/i);
+  if (examQrMatch && examQrMatch[1]) {
+    return {
+      token: cleanZeroWidthAndTrim(examQrMatch[1]),
+      isExamQr: true,
+    };
+  }
   // Handle full URL QR payloads such as https://.../?guardian=std_...
   const guardianMatch = rawTrimmed.match(/[?&]guardian=([^&#\s]+)/i);
   if (guardianMatch && guardianMatch[1]) {
     try {
-      return cleanZeroWidthAndTrim(decodeURIComponent(guardianMatch[1]));
+      return { token: cleanZeroWidthAndTrim(decodeURIComponent(guardianMatch[1])), isExamQr: false };
     } catch {
-      return cleanZeroWidthAndTrim(guardianMatch[1]);
+      return { token: cleanZeroWidthAndTrim(guardianMatch[1]), isExamQr: false };
     }
   }
   const dlikonMatch = rawTrimmed.match(/(DLIKON-(?:SEC-)?[A-Z0-9_]+-\d+-[A-Z0-9]+)/i);
   if (dlikonMatch && dlikonMatch[1]) {
-    return dlikonMatch[1].trim();
+    return { token: dlikonMatch[1].trim(), isExamQr: false };
   }
   const stdMatch = rawTrimmed.match(/(std_[a-z0-9_]+)/i);
   if (stdMatch && stdMatch[1]) {
-    return stdMatch[1].trim();
+    return { token: stdMatch[1].trim(), isExamQr: false };
   }
   const portalMatch = rawTrimmed.match(/\b(DL-[A-Z0-9]+-\d{1,3})\b/i);
   if (portalMatch && portalMatch[1]) {
-    return portalMatch[1].trim();
+    return { token: portalMatch[1].trim(), isExamQr: false };
   }
-  return rawTrimmed;
+  return { token: rawTrimmed, isExamQr: false };
 }
 
 function formatAmbiguousList(matches: Student[], classes: SchoolClass[]): string {
@@ -141,13 +152,15 @@ export function matchStudentByQrOrQuery(
     return { student: null, extractedToken: rawTrimmed, reason: 'not_found' };
   }
 
-  const candidateRaw = extractEmbeddedToken(rawTrimmed);
+  const { token: candidateRaw, isExamQr } = extractEmbeddedToken(rawTrimmed);
   const q = normalizeBengaliDigits(candidateRaw).toLowerCase().trim();
   const rawQ = normalizeBengaliDigits(rawTrimmed).toLowerCase().trim();
   const cleanDigitsQ = q.replace(/\D/g, '');
   const withToken = (res: GatepassMatchResult): GatepassMatchResult => ({
     ...res,
     extractedToken: candidateRaw,
+    ...(isExamQr ? { isExamAttendanceQr: true } : {}),
+    ...(isExamQr && res.student ? { matchedBy: 'exam_qr' } : {}),
   });
 
   // Pass 1: Strict uniqueness-checked exact identifiers (QR -> canonical QR -> ID -> portal ID -> birthReg)
@@ -270,7 +283,7 @@ export function matchStudentByQrOrQuery(
 
   // Never allow structured tokens (DLIKON-*, std_*, DL-*) to fall back to bare rolls/names
   const isStructuredToken =
-    q.startsWith('dlikon-') || q.startsWith('std_') || /^dl-[a-z0-9]+-\d+$/i.test(q);
+    isExamQr || q.startsWith('dlikon-') || q.startsWith('std_') || /^dl-[a-z0-9]+-\d+$/i.test(q);
   if (isStructuredToken) {
     const portalMatch = q.match(/^dl-([a-z0-9]+)-(\d+)$/i);
     if (portalMatch) {

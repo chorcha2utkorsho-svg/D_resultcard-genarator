@@ -239,6 +239,49 @@ export interface StudentAchievement {
   createdAt: string;
 }
 
+export interface ExamRoutineEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  subjectNameBn: string;
+  startTime: string; // HH:MM (24h)
+  endTime: string; // HH:MM (24h)
+  roomNo?: string;
+}
+
+export interface ExamRoutine {
+  id: string; // `${classId}__${normalizedExamKey}` or unique id
+  classId: string;
+  examName: string;
+  examDateBannerBn?: string;
+  entries: ExamRoutineEntry[];
+  updatedAt: string;
+}
+
+export interface ExamAttendanceRemainingPaper {
+  order: number;
+  date: string;
+  dateBn: string;
+  subjectNameBn: string;
+  startTimeBn: string;
+  endTimeBn: string;
+}
+
+export interface ExamAttendanceScanDetails {
+  examName: string;
+  classNameBn: string;
+  todayOrder: number;
+  totalPapers: number;
+  subjectNameBn: string;
+  examDate: string;
+  examDateBn: string;
+  startTimeBn: string;
+  endTimeBn: string;
+  remainingCount: number;
+  remainingPapers: ExamAttendanceRemainingPaper[];
+  guardianSummaryBn: string;
+  matchedExactDate?: boolean;
+}
+
 export interface SecurityGatepassLog {
   id: string;
   studentId: string;
@@ -249,6 +292,8 @@ export interface SecurityGatepassLog {
   studentRoll: number;
   classNameBn: string;
   action: 'entry' | 'exit';
+  scanPurpose?: 'gatepass' | 'exam_attendance';
+  examDetails?: ExamAttendanceScanDetails;
   timestamp: string; // ISO string
   serverTimestamp?: number;
   guardianPhone: string;

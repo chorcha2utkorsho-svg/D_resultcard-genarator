@@ -56,6 +56,7 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import {
   CalculatedStudentResult,
+  ExamAttendanceScanDetails,
   SecurityGatepassLog,
   Student,
   StudentAchievement,
@@ -136,7 +137,11 @@ interface StudentPersonalDashboardProps {
   onStopAudio?: () => void;
   onReplayAlarm: (log: SecurityGatepassLog) => void;
   onAcknowledgeAlarm: (log: SecurityGatepassLog, customText?: string) => void;
-  buildGuardianVoiceMessage: (student: Student, action: 'entry' | 'exit') => string;
+  buildGuardianVoiceMessage: (
+    student: Student,
+    action: 'entry' | 'exit',
+    examDetails?: ExamAttendanceScanDetails | null
+  ) => string;
   onLogout: () => void;
   isDeviceLocked?: boolean;
   onInstallLockedDashboard?: () => Promise<void> | void;
@@ -1164,18 +1169,48 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         (externalLiveRingingAlert?.log || latestChildAlarm) &&
         !pendingBlockedAlert && (() => {
           const activeLog = externalLiveRingingAlert?.log || latestChildAlarm!;
+          const examInfo = activeLog.examDetails || null;
           const activeMsg =
-            externalLiveRingingAlert?.message || buildGuardianVoiceMessage(student, activeLog.action);
+            externalLiveRingingAlert?.message ||
+            buildGuardianVoiceMessage(student, activeLog.action, examInfo);
           return (
-            <div className="bg-emerald-950 text-white rounded-2xl p-4 sm:p-5 shadow-lg border-2 border-emerald-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
+            <div className="bg-emerald-950 text-white rounded-2xl p-4 sm:p-5 shadow-lg border-2 border-emerald-400 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="space-y-2 flex-1">
                 <div className="text-sm sm:text-base font-bold text-emerald-300 flex items-center gap-2">
                   <Volume2 className="w-5 h-5 text-amber-300 shrink-0 animate-pulse" />
-                  <span>লাইভ ভয়েস এলার্ম বাজছে — {student.nameBn}</span>
+                  <span>
+                    {activeLog.scanPurpose === 'exam_attendance'
+                      ? `পরীক্ষায় উপস্থিতি নিশ্চিত — ${student.nameBn}`
+                      : `লাইভ ভয়েস এলার্ম বাজছে — ${student.nameBn}`}
+                  </span>
                 </div>
                 <p className="text-xs sm:text-sm text-emerald-50 leading-relaxed">
                   {activeMsg}
                 </p>
+                {examInfo && (
+                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-900/80 border border-emerald-500/40 rounded-xl p-2.5">
+                    <div>
+                      <div className="text-emerald-300/80">আজকের বিষয়</div>
+                      <div className="font-bold text-white">{examInfo.subjectNameBn}</div>
+                    </div>
+                    <div>
+                      <div className="text-emerald-300/80">চলমান ক্রম</div>
+                      <div className="font-bold text-amber-300 tabular-nums">
+                        {toBengaliOrdinal(examInfo.todayOrder)} (মোট {toBengaliNumber(examInfo.totalPapers)}টি)
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-emerald-300/80">পরীক্ষা শেষ হবে</div>
+                      <div className="font-bold text-white">{examInfo.endTimeBn}</div>
+                    </div>
+                    <div>
+                      <div className="text-emerald-300/80">বাকি পরীক্ষা</div>
+                      <div className="font-bold text-emerald-300 tabular-nums">
+                        {toBengaliNumber(examInfo.remainingCount)}টি বাকি
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
@@ -1458,10 +1493,18 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                   <div className="flex items-center gap-3 text-xs">
                     <span
                       className={`font-bold ${
-                        latestChildAlarm.action === 'entry' ? 'text-emerald-400' : 'text-amber-300'
+                        latestChildAlarm.scanPurpose === 'exam_attendance'
+                          ? 'text-emerald-300'
+                          : latestChildAlarm.action === 'entry'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
                       }`}
                     >
-                      {latestChildAlarm.action === 'entry' ? 'বিদ্যালয়ে প্রবেশ সম্পন্ন' : 'বিদ্যালয় থেকে প্রস্থান সম্পন্ন'}
+                      {latestChildAlarm.scanPurpose === 'exam_attendance'
+                        ? 'পরীক্ষায় উপস্থিতি নিশ্চিত হয়েছে'
+                        : latestChildAlarm.action === 'entry'
+                        ? 'বিদ্যালয়ে প্রবেশ সম্পন্ন'
+                        : 'বিদ্যালয় থেকে প্রস্থান সম্পন্ন'}
                     </span>
                     <span aria-hidden="true" className="text-slate-600">·</span>
                     <span className="text-slate-300 font-mono tabular-nums">
@@ -1495,8 +1538,83 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 </div>
 
                 <p className="text-sm sm:text-base text-slate-100 leading-relaxed bg-slate-900 p-4 rounded-xl border border-slate-800">
-                  {buildGuardianVoiceMessage(student, latestChildAlarm.action)}
+                  {buildGuardianVoiceMessage(
+                    student,
+                    latestChildAlarm.action,
+                    latestChildAlarm.examDetails || null
+                  )}
                 </p>
+
+                {latestChildAlarm.examDetails && (
+                  <div className="bg-slate-900/90 border border-emerald-500/40 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                      <div className="text-xs sm:text-sm font-bold text-emerald-300 flex items-center gap-2">
+                        <GraduationCap className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>{latestChildAlarm.examDetails.examName} — পরীক্ষার উপস্থিতি ও সময়সূচি</span>
+                      </div>
+                      <span className="text-xs font-bold text-amber-300 tabular-nums">
+                        {toBengaliOrdinal(latestChildAlarm.examDetails.todayOrder)} / মোট{' '}
+                        {toBengaliNumber(latestChildAlarm.examDetails.totalPapers)}টি পরীক্ষা
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800">
+                        <div className="text-slate-400">আজকের বিষয়</div>
+                        <div className="font-bold text-white text-sm mt-0.5">
+                          {latestChildAlarm.examDetails.subjectNameBn}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          {latestChildAlarm.examDetails.examDateBn}
+                        </div>
+                      </div>
+                      <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800">
+                        <div className="text-slate-400">পরীক্ষা শেষ হওয়ার সময়</div>
+                        <div className="font-bold text-amber-300 text-sm mt-0.5">
+                          {latestChildAlarm.examDetails.endTimeBn}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          শুরু: {latestChildAlarm.examDetails.startTimeBn}
+                        </div>
+                      </div>
+                      <div className="bg-slate-950/70 rounded-lg p-2.5 border border-slate-800">
+                        <div className="text-slate-400">অবশিষ্ট পরীক্ষা</div>
+                        <div className="font-bold text-emerald-300 text-sm mt-0.5 tabular-nums">
+                          {latestChildAlarm.examDetails.remainingCount > 0
+                            ? `আর ${toBengaliNumber(latestChildAlarm.examDetails.remainingCount)}টি পরীক্ষা বাকি`
+                            : 'সব পরীক্ষা সম্পন্ন হচ্ছে'}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          উপস্থিতি নিশ্চিত হয়েছে ✓
+                        </div>
+                      </div>
+                    </div>
+
+                    {latestChildAlarm.examDetails.remainingPapers.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-slate-300">
+                          পরবর্তী বাকি পরীক্ষাগুলোর বিস্তারিত সময়সূচি:
+                        </div>
+                        <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/50">
+                          {latestChildAlarm.examDetails.remainingPapers.map((paper) => (
+                            <div
+                              key={`${paper.order}_${paper.date}_${paper.subjectNameBn}`}
+                              className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="font-semibold text-white">
+                                {toBengaliOrdinal(paper.order)} পরীক্ষা:{' '}
+                                <span className="text-amber-300">{paper.subjectNameBn}</span>
+                              </div>
+                              <div className="text-slate-300 text-[11px] tabular-nums">
+                                {paper.dateBn} • শেষ {paper.endTimeBn}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {latestChildAlarm.studentEtiquetteReply && (
                   <div className="px-3.5 py-2 bg-emerald-950/50 border border-emerald-600/40 rounded-lg text-xs text-emerald-200 flex items-center gap-2">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { ExamRoutineEntry, SchoolInfo, Student } from '../types';
 import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
@@ -40,6 +40,8 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
   roomNo,
   onPhotoUpload,
 }) => {
+  const uid = useId().replace(/:/g, '');
+  const waveGradId = `goldWaveGrad-${uid}`;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [examQrDataUrl, setExamQrDataUrl] = useState<string>('');
 
@@ -479,12 +481,12 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         boxShadow: '0 2px 8px rgba(6, 28, 82, 0.08)',
       }}
     >
-      {/* 1. TOP CURVED ROYAL NAVY HEADER WITH SWEEPING GOLD WAVE */}
+      {/* 1. TOP CURVED ROYAL NAVY HEADER WITH LARGE SWEEPING GOLD WAVE */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #031542 0%, #0b2c7a 60%, #051c57 100%)',
+          background: 'linear-gradient(135deg, #021444 0%, #0a2d82 55%, #041b58 100%)',
           color: '#ffffff',
-          padding: '8px 10px 16px 10px',
+          padding: '6px 10px 21px 7px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -493,12 +495,12 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           flexShrink: 0,
         }}
       >
-        {/* Left: Circular School Crest */}
+        {/* Left: Crisp Circular School Crest */}
         <div
           style={{
-            width: '52px',
-            minWidth: '52px',
-            height: '52px',
+            width: '78px',
+            minWidth: '78px',
+            height: '78px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -508,46 +510,45 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           }}
         >
           {activeLogo ? (
-            <img
-              src={activeLogo}
-              alt="School Logo"
-              style={{
-                width: '48px',
-                height: '48px',
-                objectFit: 'contain',
-                borderRadius: '50%',
-                backgroundColor: '#ffffff',
-                border: '2px solid #f59e0b',
-                padding: '1.5px',
-                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.4)',
-              }}
-            />
-          ) : (
             <div
               style={{
-                width: '48px',
-                height: '48px',
+                width: '72px',
+                height: '72px',
                 borderRadius: '50%',
                 backgroundColor: '#ffffff',
-                border: '2px solid #f59e0b',
+                border: '2.5px solid #facc15',
+                padding: '2px',
+                overflow: 'hidden',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.4)',
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.45)',
               }}
             >
-              <SchoolLogo size={42} />
+              <img
+                src={activeLogo}
+                alt="School Logo"
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  borderRadius: '50%',
+                  display: 'block',
+                }}
+              />
             </div>
+          ) : (
+            <SchoolLogo size={78} variant="dark-header" />
           )}
         </div>
 
-        {/* Center/Right: School Titles, Diamond Divider & Motto */}
+        {/* Center/Right: Large Bold School Titles, Diamond Divider & Motto */}
         <div
           style={{
             flex: '1 1 auto',
             minWidth: 0,
             textAlign: 'center',
-            padding: '0 4px 0 8px',
+            padding: '0 2px 2px 6px',
             position: 'relative',
             zIndex: 2,
           }}
@@ -555,14 +556,15 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           <h2
             style={{
               margin: 0,
-              fontSize: '16px',
+              fontSize: '18.5px',
               fontWeight: 900,
               color: '#ffffff',
               lineHeight: 1.15,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              textShadow: '0 1px 2px rgba(0, 0, 0, 0.45)',
+              textShadow: '0 1.5px 3px rgba(0, 0, 0, 0.5)',
+              letterSpacing: '0.1px',
             }}
           >
             {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
@@ -570,7 +572,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
 
           <div
             style={{
-              fontSize: '11.5px',
+              fontSize: '12.5px',
               fontWeight: 800,
               color: '#facc15',
               fontFamily: "'Times New Roman', Georgia, serif",
@@ -579,54 +581,77 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              letterSpacing: '0.35px',
+              letterSpacing: '0.4px',
+              textShadow: '0 1px 2px rgba(0, 0, 0, 0.4)',
             }}
           >
             D-Likon Model Academy
           </div>
 
-          {/* Gold Line with Centered Diamond */}
+          {/* Crisp Gold Line with Centered Diamond */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '4px',
-              margin: '2px 14px',
+              gap: '5px',
+              margin: '3px 10px 3px 10px',
             }}
           >
-            <div style={{ flex: 1, height: '0.8px', backgroundColor: '#f59e0b' }} />
+            <div style={{ flex: 1, height: '1px', backgroundColor: '#eab308' }} />
             <div
               style={{
-                width: '4.5px',
-                height: '4.5px',
+                width: '5px',
+                height: '5px',
                 backgroundColor: '#fde047',
                 transform: 'rotate(45deg)',
                 flexShrink: 0,
               }}
             />
-            <div style={{ flex: 1, height: '0.8px', backgroundColor: '#f59e0b' }} />
+            <div style={{ flex: 1, height: '1px', backgroundColor: '#eab308' }} />
           </div>
 
           <div
             style={{
-              fontSize: '8px',
-              color: '#f8fafc',
-              fontWeight: 600,
-              lineHeight: 1.15,
+              fontSize: '9.2px',
+              color: '#ffffff',
+              fontWeight: 700,
+              lineHeight: 1.2,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              letterSpacing: '0.4px',
+              letterSpacing: '0.45px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
             }}
           >
-            {examMotto}
+            {examMotto.includes('•')
+              ? examMotto.split('•').map((part, idx, arr) => (
+                  <React.Fragment key={idx}>
+                    <span>{part.trim()}</span>
+                    {idx < arr.length - 1 && (
+                      <span
+                        style={{
+                          color: '#facc15',
+                          fontSize: '7.5px',
+                          lineHeight: 1,
+                        }}
+                        aria-hidden="true"
+                      >
+                        ◆
+                      </span>
+                    )}
+                  </React.Fragment>
+                ))
+              : examMotto}
           </div>
         </div>
 
-        {/* Sweeping Golden Wave & White Transition at Header Bottom */}
+        {/* Large Sweeping Golden Wave & White Transition at Header Bottom */}
         <svg
-          viewBox="0 0 400 26"
+          viewBox="0 0 400 34"
           preserveAspectRatio="none"
           aria-hidden="true"
           style={{
@@ -634,17 +659,25 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             bottom: '-1px',
             left: 0,
             width: '100%',
-            height: '15px',
+            height: '24px',
             display: 'block',
             zIndex: 1,
           }}
         >
+          <defs>
+            <linearGradient id={waveGradId} x1="0%" y1="50%" x2="100%" y2="20%">
+              <stop offset="0%" stopColor="#ca8a04" />
+              <stop offset="45%" stopColor="#eab308" />
+              <stop offset="78%" stopColor="#fde047" />
+              <stop offset="100%" stopColor="#ca8a04" />
+            </linearGradient>
+          </defs>
           <path
-            d="M0,12 Q180,22 400,2 L400,26 L0,26 Z"
-            fill="#eab308"
+            d="M0,22 Q185,32 400,1 L400,34 L0,34 Z"
+            fill={`url(#${waveGradId})`}
           />
           <path
-            d="M0,16 Q185,25 400,7 L400,26 L0,26 Z"
+            d="M0,27 Q200,34 400,15 L400,34 L0,34 Z"
             fill="#ffffff"
           />
         </svg>
@@ -656,30 +689,33 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '2px 12px 2px 12px',
+          padding: '1px 12px 3px 12px',
+          marginTop: '-2px',
           flexShrink: 0,
+          position: 'relative',
+          zIndex: 2,
         }}
       >
         <div
           style={{
-            backgroundColor: '#d97706',
-            padding: '1.5px',
+            background: 'linear-gradient(90deg, #b45309 0%, #facc15 50%, #b45309 100%)',
+            padding: '1.8px',
             clipPath:
-              'polygon(12px 0%, calc(100% - 12px) 0%, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0% 50%)',
-            boxShadow: '0 2px 5px rgba(6, 28, 82, 0.25)',
+              'polygon(13px 0%, calc(100% - 13px) 0%, 100% 50%, calc(100% - 13px) 100%, 13px 100%, 0% 50%)',
+            boxShadow: '0 2px 6px rgba(6, 28, 82, 0.25)',
           }}
         >
           <div
             style={{
-              background: 'linear-gradient(180deg, #0b2c7a 0%, #041747 100%)',
+              background: 'linear-gradient(180deg, #0b2f87 0%, #031747 100%)',
               color: '#ffffff',
-              padding: '3px 26px',
-              fontSize: '10.5px',
+              padding: '3.5px 30px',
+              fontSize: '11.5px',
               fontWeight: 800,
               letterSpacing: '0.5px',
               lineHeight: 1.2,
               clipPath:
-                'polygon(11px 0%, calc(100% - 11px) 0%, 100% 50%, calc(100% - 11px) 100%, 11px 100%, 0% 50%)',
+                'polygon(12px 0%, calc(100% - 12px) 0%, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0% 50%)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -688,29 +724,31 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         </div>
       </div>
 
-      {/* 3. MIDDLE SECTION: 4-ROW IDENTITY TABLE + PHOTO & SPECIAL EXAM QR UNDERNEATH */}
+      {/* 3. MIDDLE SECTION: STRETCH-ALIGNED 4-ROW IDENTITY TABLE + PHOTO & SPECIAL EXAM QR */}
       <div
         style={{
           padding: '0 10px',
           display: 'flex',
           gap: '10px',
-          alignItems: 'flex-start',
+          alignItems: 'stretch',
           justifyContent: 'space-between',
           boxSizing: 'border-box',
           flexShrink: 0,
         }}
       >
-        {/* Left Column: Crisp 4-Row Table */}
+        {/* Left Column: Crisp 4-Row Table Stretched to Exact Height of Photo + QR */}
         <div
           style={{
             flex: '1 1 auto',
             minWidth: 0,
-            border: '1px solid #0b2c7a',
-            borderRadius: '4px',
+            border: '1.2px solid #2563eb',
+            borderRadius: '5px',
             overflow: 'hidden',
             backgroundColor: '#ffffff',
             position: 'relative',
             boxSizing: 'border-box',
+            display: 'flex',
+            flexDirection: 'column',
           }}
         >
           {/* Subtle Crest Watermark */}
@@ -737,10 +775,19 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             )}
           </div>
 
-          <div style={{ position: 'relative', zIndex: 1 }}>
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 1,
+              flex: '1 1 auto',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
             {/* Row 1: Student's Name */}
             <div
               style={{
+                flex: '1 1 0%',
                 display: 'flex',
                 alignItems: 'stretch',
                 borderBottom: '1px solid #93c5fd',
@@ -751,15 +798,18 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   width: '76px',
                   minWidth: '76px',
                   borderRight: '1px solid #93c5fd',
-                  padding: '4px 6px',
+                  padding: '3px 6px',
                   lineHeight: 1.15,
                   boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
                 }}
               >
                 <div style={{ fontSize: '9px', fontWeight: 700, color: '#041747' }}>
                   শিক্ষার্থীর নাম:
                 </div>
-                <div style={{ fontSize: '7px', color: '#475569', fontFamily: 'sans-serif' }}>
+                <div style={{ fontSize: '7px', color: '#334155', fontFamily: 'sans-serif' }}>
                   Student&apos;s Name
                 </div>
               </div>
@@ -767,13 +817,13 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 style={{
                   flex: '1 1 auto',
                   minWidth: 0,
-                  padding: '4px 7px',
+                  padding: '3px 7px',
                   display: 'flex',
                   alignItems: 'center',
                   fontSize: '10.5px',
                   fontWeight: 800,
                   color: '#0f172a',
-                  lineHeight: 1.2,
+                  lineHeight: 1.18,
                   wordBreak: 'break-word',
                 }}
               >
@@ -785,6 +835,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             {/* Row 2: Class */}
             <div
               style={{
+                flex: '1 1 0%',
                 display: 'flex',
                 alignItems: 'stretch',
                 borderBottom: '1px solid #93c5fd',
@@ -795,15 +846,18 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   width: '76px',
                   minWidth: '76px',
                   borderRight: '1px solid #93c5fd',
-                  padding: '4px 6px',
+                  padding: '3px 6px',
                   lineHeight: 1.15,
                   boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
                 }}
               >
                 <div style={{ fontSize: '9px', fontWeight: 700, color: '#041747' }}>
                   শ্রেণি:
                 </div>
-                <div style={{ fontSize: '7px', color: '#475569', fontFamily: 'sans-serif' }}>
+                <div style={{ fontSize: '7px', color: '#334155', fontFamily: 'sans-serif' }}>
                   Class
                 </div>
               </div>
@@ -811,7 +865,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 style={{
                   flex: '1 1 auto',
                   minWidth: 0,
-                  padding: '4px 7px',
+                  padding: '3px 7px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -819,7 +873,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   fontSize: '10.5px',
                   fontWeight: 700,
                   color: '#0f172a',
-                  lineHeight: 1.2,
+                  lineHeight: 1.18,
                 }}
               >
                 <span>
@@ -827,7 +881,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   {classNameBn}
                 </span>
                 {trimmedRoom && (
-                  <span style={{ fontSize: '8.2px', color: '#475569', fontWeight: 600 }}>
+                  <span style={{ fontSize: '8px', color: '#475569', fontWeight: 600 }}>
                     কক্ষ: <strong style={{ color: '#041747' }}>{trimmedRoom}</strong>
                   </span>
                 )}
@@ -837,6 +891,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             {/* Row 3: Roll No. */}
             <div
               style={{
+                flex: '1 1 0%',
                 display: 'flex',
                 alignItems: 'stretch',
                 borderBottom: '1px solid #93c5fd',
@@ -847,15 +902,18 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   width: '76px',
                   minWidth: '76px',
                   borderRight: '1px solid #93c5fd',
-                  padding: '4px 6px',
+                  padding: '3px 6px',
                   lineHeight: 1.15,
                   boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
                 }}
               >
                 <div style={{ fontSize: '9px', fontWeight: 700, color: '#041747' }}>
                   রোল নং:
                 </div>
-                <div style={{ fontSize: '7px', color: '#475569', fontFamily: 'sans-serif' }}>
+                <div style={{ fontSize: '7px', color: '#334155', fontFamily: 'sans-serif' }}>
                   Roll No.
                 </div>
               </div>
@@ -863,14 +921,14 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 style={{
                   flex: '1 1 auto',
                   minWidth: 0,
-                  padding: '4px 7px',
+                  padding: '3px 7px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   fontSize: '11px',
                   fontWeight: 800,
                   color: '#041747',
-                  lineHeight: 1.2,
+                  lineHeight: 1.18,
                   fontVariantNumeric: 'tabular-nums',
                 }}
               >
@@ -887,6 +945,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             {/* Row 4: Exam Name */}
             <div
               style={{
+                flex: '1 1 0%',
                 display: 'flex',
                 alignItems: 'stretch',
               }}
@@ -896,15 +955,18 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   width: '76px',
                   minWidth: '76px',
                   borderRight: '1px solid #93c5fd',
-                  padding: '4px 6px',
+                  padding: '3px 6px',
                   lineHeight: 1.15,
                   boxSizing: 'border-box',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
                 }}
               >
                 <div style={{ fontSize: '9px', fontWeight: 700, color: '#041747' }}>
                   পরীক্ষার নাম:
                 </div>
-                <div style={{ fontSize: '7px', color: '#475569', fontFamily: 'sans-serif' }}>
+                <div style={{ fontSize: '7px', color: '#334155', fontFamily: 'sans-serif' }}>
                   Exam Name
                 </div>
               </div>
@@ -912,13 +974,13 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 style={{
                   flex: '1 1 auto',
                   minWidth: 0,
-                  padding: '4px 7px',
+                  padding: '3px 7px',
                   display: 'flex',
                   alignItems: 'center',
                   fontSize: '9.5px',
                   fontWeight: 700,
                   color: '#0f172a',
-                  lineHeight: 1.2,
+                  lineHeight: 1.18,
                 }}
               >
                 <span style={{ color: '#0b2c7a', marginRight: '5px', fontWeight: 700 }}>:</span>
@@ -928,15 +990,16 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Student Portrait + Special Exam Attendance QR Underneath */}
+        {/* Right Column: Student Portrait + Special Exam Attendance QR Matched to Table Height */}
         <div
           style={{
             width: '72px',
             minWidth: '72px',
             display: 'flex',
             flexDirection: 'column',
+            justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '4px',
+            gap: '5px',
             flexShrink: 0,
             boxSizing: 'border-box',
           }}
@@ -946,11 +1009,11 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             onClick={() => fileInputRef.current?.click()}
             title="ছবি পরিবর্তন বা আপলোড করতে ক্লিক করুন"
             style={{
-              width: '66px',
-              height: '72px',
-              border: '1.2px solid #0b2c7a',
-              borderRadius: '3px',
-              backgroundColor: '#f8fafc',
+              width: '72px',
+              height: '74px',
+              border: '1.2px solid #2563eb',
+              borderRadius: '4px',
+              backgroundColor: '#dbeafe',
               overflow: 'hidden',
               display: 'flex',
               flexDirection: 'column',
@@ -960,6 +1023,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
               boxSizing: 'border-box',
               cursor: onPhotoUpload ? 'pointer' : 'default',
               boxShadow: '0 1px 3px rgba(6, 28, 82, 0.14)',
+              flexShrink: 0,
             }}
           >
             {student.avatarUrl ? (
@@ -1018,15 +1082,16 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             )}
           </div>
 
-          {/* Special Exam Attendance QR Code directly underneath photo */}
+          {/* Special Exam Attendance QR Code aligned flush with Table Bottom */}
           <div
             title={`পরীক্ষা উপস্থিতি বিশেষ QR: ${examQrPayload}`}
             style={{
-              width: '66px',
-              border: '1.2px solid #0b2c7a',
-              borderRadius: '3px',
+              width: '72px',
+              flex: '1 1 auto',
+              border: '1.2px solid #1e3a8a',
+              borderRadius: '4px',
               backgroundColor: '#ffffff',
-              padding: '2px 2px 1.5px 2px',
+              padding: '2.5px 2px 2px 2px',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
@@ -1039,8 +1104,8 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 src={examQrDataUrl}
                 alt={`Exam Attendance QR ${examQrPayload}`}
                 style={{
-                  width: '50px',
-                  height: '50px',
+                  width: '48px',
+                  height: '48px',
                   display: 'block',
                   imageRendering: 'pixelated',
                 }}
@@ -1048,8 +1113,8 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             ) : (
               <div
                 style={{
-                  width: '50px',
-                  height: '50px',
+                  width: '48px',
+                  height: '48px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1066,7 +1131,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 fontWeight: 700,
                 color: '#061c52',
                 lineHeight: 1.05,
-                marginTop: '1px',
+                marginTop: '1.5px',
                 whiteSpace: 'nowrap',
               }}
             >

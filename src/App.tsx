@@ -27,6 +27,7 @@ import { SeatPlanView } from './components/SeatPlanView';
 import { AdmitCardView } from './components/AdmitCardView';
 import { DigitalSecurityGatepassView } from './components/DigitalSecurityGatepassView';
 import { DigitalLibraryView } from './components/DigitalLibraryView';
+import { ClassPartyBadgeView } from './components/ClassPartyBadgeView';
 import { PortalAuthSession, Student } from './types';
 import { getStudentPortalId, normalizeBengaliDigits } from './utils/bengali';
 import {
@@ -696,6 +697,7 @@ function MainContent() {
                 uploaderRole="employee"
               />
             )}
+            {currentTab === 'party_badge' && <ClassPartyBadgeView />}
             {currentTab === 'calendar' && <AcademicCalendarView />}
           </>
         )}
@@ -732,6 +734,7 @@ function MainContent() {
             {currentTab === 'results' && <ResultsView />}
             {currentTab === 'admit_card' && <AdmitCardView />}
             {currentTab === 'seat_plan' && <SeatPlanView />}
+            {currentTab === 'party_badge' && <ClassPartyBadgeView />}
             {currentTab === 'digital_security' && <DigitalSecurityGatepassView />}
             {currentTab === 'student_portal' && (
               <DigitalSecurityGatepassView initialTab="guardian_portal" />

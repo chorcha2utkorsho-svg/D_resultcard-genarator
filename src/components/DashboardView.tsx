@@ -673,6 +673,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const quickActions = [
     {
+      id: 'party_badge',
+      title: 'ক্লাস পার্টি ব্যাজ জেনারেটর (১২টি/A4 PDF)',
+      desc: 'মাঝে শিক্ষার্থীর ছবি ও পাশে QR কোড বসিয়ে প্রতি A4 পাতায় ৩×৪ = ১২টি প্রিন্টযোগ্য ব্যাজ পিডিএফ ডাউনলোড ও ফ্রেম পরিবর্তন',
+      icon: Award,
+      color: 'bg-amber-600 text-white',
+      badge: 'ক্লাস পার্টি ১২টি/A4',
+    },
+    {
       id: 'staff_management',
       title: 'অফিসিয়াল, এমপ্লয়ী ও সাইন-আপ অনুমোদন',
       desc: 'শিক্ষক ও স্টাফ অ্যাকাউন্ট তৈরি, স্টাফ হাজিরা এবং নতুন শিক্ষার্থীর সাইন-আপ আবেদন অনুমোদন',

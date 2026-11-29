@@ -165,6 +165,13 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         iconClass: 'bg-amber-700 text-white',
       },
       {
+        id: 'party_badge',
+        title: 'ক্লাস পার্টি ব্যাজ (১২টি/A4)',
+        desc: 'ছবি ও QR কোডসহ ক্লাস পার্টির প্রিন্টযোগ্য পিডিএফ ব্যাজ তৈরি',
+        icon: Award,
+        iconClass: 'bg-amber-600 text-white',
+      },
+      {
         id: 'calendar',
         title: 'একাডেমিক ক্যালেন্ডার',
         desc: 'পরীক্ষা, ছুটি ও প্রাতিষ্ঠানিক সময়সূচি',
@@ -316,6 +323,13 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         desc: 'সৃজনশীল ও বহুনির্বাচনী প্রশ্নপত্র তৈরি',
         icon: HelpCircle,
         iconClass: 'bg-amber-700 text-white',
+      },
+      {
+        id: 'party_badge',
+        title: 'ক্লাস পার্টি ব্যাজ (১২টি/A4)',
+        desc: 'শিক্ষার্থীর ছবি ও QR কোডসহ ১২টি/A4 পিডিএফ ব্যাজ ডাউনলোড',
+        icon: Award,
+        iconClass: 'bg-amber-600 text-white',
       },
       {
         id: 'calendar',

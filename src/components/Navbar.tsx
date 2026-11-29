@@ -33,6 +33,7 @@ import {
   Lock,
   Library,
   Timer,
+  Award,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
@@ -125,6 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'results', label: 'রেজাল্ট ও কার্ড', icon: Printer },
     { id: 'admit_card', label: 'এডমিট কার্ড', icon: FileBadge },
     { id: 'seat_plan', label: 'আসন বিন্যাস', icon: LayoutGrid },
+    { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
     { id: 'tabulation', label: 'ট্যাবুল্যাশন শিট', icon: TableProperties },
     { id: 'attendance', label: 'উপস্থিতি ও হাজিরা', icon: CalendarCheck },
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
@@ -169,6 +171,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
           { id: 'employee_scanner', label: 'গেটপাস স্ক্যানার', icon: QrCode },
           { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
+          { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
           { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
           { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
           { id: 'notes', label: 'ক্লাস নোট', icon: FileText },

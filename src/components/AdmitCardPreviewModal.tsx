@@ -25,8 +25,7 @@ interface AdmitCardPreviewModalProps {
   onDownloadHtml: () => void;
   onTriggerPrint: () => void;
   customLogoUrl?: string;
-  principalSignatureUrl?: string;
-  classTeacherSignatureUrl?: string;
+  examControllerSignatureUrl?: string;
   examMotto?: string;
   examDateBannerBn?: string;
   roomNo?: string;
@@ -43,8 +42,7 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
   onDownloadHtml,
   onTriggerPrint,
   customLogoUrl,
-  principalSignatureUrl,
-  classTeacherSignatureUrl,
+  examControllerSignatureUrl,
   examMotto,
   examDateBannerBn,
   roomNo = '১০১',
@@ -80,18 +78,13 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
             <FileText className="w-4 h-4" />
           </div>
           <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="font-bold text-sm sm:text-base leading-tight">
-                এডমিট কার্ড A4 প্রিভিউ (১ পাতায় ৪টি - এপিঠ ও ওপিঠ)
-              </h2>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold">
-                {examName}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 leading-tight">
-              শ্রেণি: <span className="text-amber-300 font-semibold">{classNameBn}</span> • মোড:{' '}
-              <span className="text-emerald-400 font-bold">
-                {previewSide === 'front' ? '📄 সামনের পিঠ (প্রবেশপত্র)' : '📋 পেছনের পিঠ (নিয়মাবলী)'}
+            <h2 className="font-bold text-sm sm:text-base leading-tight text-white">
+              এডমিট কার্ড A4 প্রিন্ট প্রিভিউ
+            </h2>
+            <p className="text-[11px] text-slate-300 leading-tight mt-0.5">
+              {examName} · {classNameBn} ·{' '}
+              <span className="text-amber-300 font-semibold">
+                {previewSide === 'front' ? 'সামনের পিঠ (প্রবেশপত্র)' : 'পেছনের পিঠ (নিয়মাবলী)'}
               </span>
             </p>
           </div>
@@ -104,24 +97,24 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
             <button
               type="button"
               onClick={() => setPreviewSide('front')}
-              className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer ${
+              className={`px-3 py-1 rounded-md font-bold text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
                 previewSide === 'front'
                   ? 'bg-amber-500 text-slate-950 shadow-xs'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              📄 এপিঠ (Front)
+              এপিঠ (Front)
             </button>
             <button
               type="button"
               onClick={() => setPreviewSide('back')}
-              className={`px-2.5 py-1 rounded-md font-bold text-xs transition cursor-pointer ${
+              className={`px-3 py-1 rounded-md font-bold text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
                 previewSide === 'back'
                   ? 'bg-amber-500 text-slate-950 shadow-xs'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              📋 ওপিঠ (Back)
+              ওপিঠ (Back)
             </button>
           </div>
 
@@ -292,8 +285,7 @@ export const AdmitCardPreviewModal: React.FC<AdmitCardPreviewModalProps> = ({
                       schoolInfo={schoolInfo}
                       side={previewSide}
                       customLogoUrl={customLogoUrl}
-                      principalSignatureUrl={principalSignatureUrl}
-                      classTeacherSignatureUrl={classTeacherSignatureUrl}
+                      examControllerSignatureUrl={examControllerSignatureUrl}
                       examMotto={examMotto}
                       examDateBannerBn={examDateBannerBn}
                       roomNo={roomNo}

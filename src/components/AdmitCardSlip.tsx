@@ -13,8 +13,7 @@ export interface AdmitCardSlipProps {
   schoolInfo: SchoolInfo;
   side?: 'front' | 'back';
   customLogoUrl?: string;
-  principalSignatureUrl?: string;
-  classTeacherSignatureUrl?: string;
+  examControllerSignatureUrl?: string;
   examMotto?: string;
   examDateBannerBn?: string;
   roomNo?: string;
@@ -28,17 +27,16 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
   schoolInfo,
   side = 'front',
   customLogoUrl,
-  principalSignatureUrl,
-  classTeacherSignatureUrl,
+  examControllerSignatureUrl,
   examMotto = 'শিক্ষা • মূল্যবোধ • সাফল্য',
   examDateBannerBn,
+  roomNo,
   onPhotoUpload,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [examQrDataUrl, setExamQrDataUrl] = useState<string>('');
 
   const activeLogo = customLogoUrl || schoolInfo.logoUrl;
-  const activePrincipalSig = principalSignatureUrl || schoolInfo.principalSignatureUrl;
   const studentIdDisplay = student.id.replace('std_', '').slice(0, 6);
   const examQrPayload = buildAdmitExamQrToken(student);
 
@@ -92,7 +90,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
     'পরীক্ষা চলাকালীন যেকোনো প্রকার অসদুপায় অবলম্বন, শৃঙ্খলা ভঙ্গ বা অপরের সাথে কথা বলা কঠোরভাবে নিষিদ্ধ।',
     'পরীক্ষা শেষ না হওয়া পর্যন্ত পরিদর্শকের অনুমতি ছাড়া কোনো অবস্থাতেই পরীক্ষা কক্ষ ত্যাগ করা যাবে না।',
     'ঘণ্টা পড়ার সাথে সাথে লেখা বন্ধ করে উত্তরপত্র পরিদর্শকের নিকট জমা দিয়ে সুশৃঙ্খলভাবে কক্ষ ত্যাগ করতে হবে।',
-    'প্রবেশপত্রটি যত্নসহকারে সংরক্ষণ করতে হবে; হারিয়ে গেলে অবিলম্বে কর্তৃপক্ষকে অবহিত করতে হবে।',
+    'প্রবেশপত্রটি যত্নসহকারে সংরক্ষণ করতে হবে; হারিয়ে গেলে অবিলম্বে পরীক্ষা নিয়ন্ত্রককে অবহিত করতে হবে।',
   ];
 
   // ==========================================
@@ -111,35 +109,33 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          border: '2px solid #091e42',
+          border: '1.5px solid #091e42',
           borderRadius: '6px',
           backgroundColor: '#ffffff',
           position: 'relative',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
+          boxShadow: '0 2px 8px rgba(9, 30, 66, 0.08)',
         }}
       >
         {/* Top Header */}
         <div
           style={{
-            background: 'linear-gradient(135deg, #091e42 0%, #0f2b61 100%)',
+            background: 'linear-gradient(180deg, #061638 0%, #0e2b64 100%)',
             color: '#ffffff',
             padding: '7px 10px 6px 10px',
             textAlign: 'center',
-            borderBottom: '2.5px solid #d97706',
+            borderBottom: '2px solid #d97706',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#ffffff', letterSpacing: '0.3px' }}>
-              {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
-            </span>
+          <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#ffffff', letterSpacing: '0.3px' }}>
+            {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           </div>
           <div
             style={{
-              fontSize: '10px',
+              fontSize: '9.5px',
               fontWeight: 'bold',
               color: '#fbbf24',
               marginTop: '1px',
-              letterSpacing: '0.5px',
+              letterSpacing: '0.4px',
             }}
           >
             পরীক্ষার্থীদের জন্য সাধারণ নির্দেশনাবলী (General Examination Rules)
@@ -149,22 +145,22 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         {/* Student Quick Reference Bar */}
         <div
           style={{
-            backgroundColor: '#f1f5f9',
+            backgroundColor: '#f8fafc',
             borderBottom: '1px solid #cbd5e1',
-            padding: '3px 10px',
+            padding: '3.5px 10px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            fontSize: '9px',
+            fontSize: '8.5px',
             color: '#334155',
           }}
         >
           <span>
             শিক্ষার্থী: <strong style={{ color: '#091e42', fontSize: '9.5px' }}>{student.nameBn}</strong>
           </span>
-          <span>
-            শ্রেণি: <strong style={{ color: '#091e42' }}>{classNameBn}</strong> | রোল:{' '}
-            <strong style={{ color: '#091e42' }}>{toBengaliRoll(student.roll)}</strong> | আইডি:{' '}
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+            শ্রেণি: <strong style={{ color: '#091e42' }}>{classNameBn}</strong> · রোল:{' '}
+            <strong style={{ color: '#091e42' }}>{toBengaliRoll(student.roll)}</strong> · আইডি:{' '}
             <strong style={{ fontFamily: 'monospace', color: '#091e42' }}>{studentIdDisplay}</strong>
           </span>
         </div>
@@ -187,7 +183,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 display: 'flex',
                 alignItems: 'flex-start',
                 fontSize: '8.5px',
-                lineHeight: '1.25',
+                lineHeight: '1.28',
                 color: '#1e293b',
               }}
             >
@@ -197,6 +193,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                   fontWeight: 'bold',
                   color: '#091e42',
                   flexShrink: 0,
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               >
                 {(idx + 1).toLocaleString('bn-BD')}।
@@ -206,11 +203,11 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           ))}
         </div>
 
-        {/* Emergency Notice & Authority */}
+        {/* Authority & Hotline Strip */}
         <div
           style={{
-            borderTop: '1px dashed #94a3b8',
-            padding: '4px 10px 3px 10px',
+            borderTop: '1px dashed #cbd5e1',
+            padding: '4px 10px 3.5px 10px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -221,11 +218,11 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         >
           <div>
             <span>
-              হটলাইন: <strong>{schoolInfo.phone || '01700-000000'}</strong>
+              হটলাইন: <strong style={{ color: '#0f172a' }}>{schoolInfo.phone || '01700-000000'}</strong>
             </span>
           </div>
           <div style={{ fontWeight: 'bold', color: '#091e42' }}>
-            পরীক্ষা নিয়ন্ত্রণ কমিটি • {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
+            পরীক্ষা নিয়ন্ত্রক · {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           </div>
         </div>
 
@@ -234,25 +231,26 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           style={{
             backgroundColor: '#091e42',
             color: '#ffffff',
-            padding: '3px 6px',
+            padding: '3.5px 6px',
             textAlign: 'center',
             fontSize: '7.5px',
-            fontWeight: '600',
+            fontWeight: 600,
             letterSpacing: '0.3px',
           }}
         >
-          সততা ও সুশৃঙ্খলতা সাফল্যের মূল সোপান • Discipline &amp; Honesty is the Key to Success
+          সততা ও সুশৃঙ্খলতা সাফল্যের মূল সোপান · Discipline &amp; Honesty is the Key to Success
         </div>
       </div>
     );
   }
 
   // ==========================================
-  // FRONT SIDE (এপিঠ) - EXACT REFERENCE DESIGN + PHOTO + EXAM QR
+  // FRONT SIDE (এপিঠ) - PRESTIGIOUS STANDARD DESIGN + PHOTO + EXAM QR + SINGLE EXAM CONTROLLER SIGNATURE
   // ==========================================
   const resolvedExamName = (examName || '').trim() || 'বার্ষিক পরীক্ষা - ২০২৬';
   const resolvedDateBanner =
     (examDateBannerBn || '').trim() || 'পরীক্ষার তারিখ: রুটিন অনুযায়ী';
+  const trimmedRoom = (roomNo || '').trim();
 
   return (
     <div
@@ -270,19 +268,33 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         borderRadius: '6px',
         backgroundColor: '#ffffff',
         position: 'relative',
-        boxShadow: '0 2px 6px rgba(9, 30, 66, 0.08)',
+        boxShadow: '0 2px 8px rgba(9, 30, 66, 0.08)',
       }}
     >
-      {/* 1. TOP NAVY HEADER BANNER + AMBER BOTTOM BORDER */}
+      {/* Delicate Inner Security Frame Hairline */}
       <div
         style={{
-          background: 'linear-gradient(180deg, #0b2454 0%, #07193c 100%)',
+          position: 'absolute',
+          inset: '3px',
+          border: '0.75px solid rgba(217, 119, 6, 0.35)',
+          borderRadius: '4px',
+          pointerEvents: 'none',
+          zIndex: 1,
+        }}
+      />
+
+      {/* 1. TOP NAVY HEADER BANNER + DOUBLE GOLD ACCENT */}
+      <div
+        style={{
+          background: 'linear-gradient(180deg, #061638 0%, #0d275c 100%)',
           color: '#ffffff',
-          padding: '7px 10px 6px 10px',
+          padding: '7px 11px 6px 11px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          borderBottom: '2.5px solid #d97706',
+          borderBottom: '2px solid #d97706',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       >
@@ -310,6 +322,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 backgroundColor: '#ffffff',
                 border: '1.5px solid #f59e0b',
                 padding: '1.5px',
+                boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
               }}
             />
           ) : (
@@ -323,6 +336,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
               }}
             >
               <SchoolLogo size={38} />
@@ -349,22 +363,23 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              letterSpacing: '0.2px',
+              letterSpacing: '0.25px',
             }}
           >
             {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           </h2>
           <div
             style={{
-              fontSize: '11px',
+              fontSize: '10.5px',
               fontWeight: 700,
-              color: '#fed7aa',
+              color: '#fde68a',
               fontFamily: "'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif",
               lineHeight: 1.2,
               marginTop: '1px',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
+              letterSpacing: '0.35px',
             }}
           >
             D-Likon Model Academy
@@ -372,7 +387,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           <div
             style={{
               fontSize: '7.5px',
-              color: '#e2e8f0',
+              color: '#cbd5e1',
               fontWeight: 500,
               lineHeight: 1.15,
               marginTop: '1px',
@@ -386,39 +401,56 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         </div>
 
         {/* Right spacer to visually center header typography */}
-        <div style={{ width: '24px', minWidth: '24px', flexShrink: 0 }} />
+        <div style={{ width: '32px', minWidth: '32px', flexShrink: 0 }} />
       </div>
 
-      {/* 2. CENTERED ADMIT CARD PILL */}
+      {/* 2. CENTERED ADMIT CARD EMBLEM WITH EDITORIAL RULES */}
       <div
         style={{
           display: 'flex',
-          justifyContent: 'center',
           alignItems: 'center',
-          paddingTop: '6px',
-          paddingBottom: '4px',
+          justifyContent: 'center',
+          gap: '8px',
+          padding: '5px 12px 3px 12px',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       >
+        <div
+          style={{
+            flex: '1 1 auto',
+            height: '1px',
+            background: 'linear-gradient(90deg, transparent 0%, #cbd5e1 100%)',
+          }}
+        />
         <div
           style={{
             backgroundColor: '#091e42',
             color: '#ffffff',
             border: '1.5px solid #d97706',
             borderRadius: '9999px',
-            padding: '2.5px 22px',
-            fontSize: '10.5px',
+            padding: '2.5px 20px',
+            fontSize: '10px',
             fontWeight: 800,
-            letterSpacing: '0.4px',
-            lineHeight: 1.25,
-            boxShadow: '0 2px 4px rgba(9, 30, 66, 0.22)',
+            letterSpacing: '0.5px',
+            lineHeight: 1.2,
+            boxShadow: '0 2px 4px rgba(9, 30, 66, 0.2)',
+            whiteSpace: 'nowrap',
           }}
         >
-          প্রবেশপত্র / ADMIT CARD
+          প্রবেশপত্র · ADMIT CARD
         </div>
+        <div
+          style={{
+            flex: '1 1 auto',
+            height: '1px',
+            background: 'linear-gradient(90deg, #cbd5e1 0%, transparent 100%)',
+          }}
+        />
       </div>
 
-      {/* 3. MIDDLE SECTION: 4-ROW STUDENT TABLE + PHOTO & EXAM QR CODE BELOW PHOTO */}
+      {/* 3. MIDDLE SECTION: 4-ROW STUDENT MATRIX + PHOTO & EXAM QR CODE */}
       <div
         style={{
           padding: '0 10px',
@@ -427,190 +459,236 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           alignItems: 'flex-start',
           justifyContent: 'space-between',
           boxSizing: 'border-box',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       >
-        {/* Left Column: Crisp 4-Row Bordered Table */}
+        {/* Left Column: Crisp 4-Row Institutional Table */}
         <div
           style={{
             flex: '1 1 auto',
             minWidth: 0,
-            border: '1px solid #475569',
+            border: '1px solid #334155',
+            borderRadius: '3px',
+            overflow: 'hidden',
             backgroundColor: '#ffffff',
+            position: 'relative',
             boxSizing: 'border-box',
           }}
         >
-          {/* Row 1: Student's Name */}
+          {/* Subtle Crest Watermark Behind Table */}
           <div
             style={{
+              position: 'absolute',
+              inset: 0,
               display: 'flex',
-              alignItems: 'stretch',
-              borderBottom: '1px solid #94a3b8',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: 0.045,
+              pointerEvents: 'none',
+              zIndex: 0,
             }}
           >
-            <div
-              style={{
-                width: '78px',
-                minWidth: '78px',
-                borderRight: '1px solid #94a3b8',
-                padding: '4px 6px',
-                lineHeight: 1.15,
-                boxSizing: 'border-box',
-              }}
-            >
-              <div style={{ fontSize: '9px', fontWeight: 700, color: '#0f172a' }}>
-                শিক্ষার্থীর নাম:
-              </div>
-              <div style={{ fontSize: '7.5px', color: '#475569', fontFamily: 'sans-serif' }}>
-                Student&apos;s Name
-              </div>
-            </div>
-            <div
-              style={{
-                flex: '1 1 auto',
-                minWidth: 0,
-                padding: '4px 7px',
-                display: 'flex',
-                alignItems: 'center',
-                fontSize: '10.5px',
-                fontWeight: 700,
-                color: '#0f172a',
-                lineHeight: 1.2,
-                wordBreak: 'break-word',
-              }}
-            >
-              {student.nameBn}
-            </div>
+            {activeLogo ? (
+              <img
+                src={activeLogo}
+                alt=""
+                style={{ width: '76px', height: '76px', objectFit: 'contain' }}
+              />
+            ) : (
+              <SchoolLogo size={76} />
+            )}
           </div>
 
-          {/* Row 2: Class */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'stretch',
-              borderBottom: '1px solid #94a3b8',
-            }}
-          >
+          <div style={{ position: 'relative', zIndex: 1 }}>
+            {/* Row 1: Student's Name */}
             <div
               style={{
-                width: '78px',
-                minWidth: '78px',
-                borderRight: '1px solid #94a3b8',
-                padding: '4px 6px',
-                lineHeight: 1.15,
-                boxSizing: 'border-box',
-              }}
-            >
-              <div style={{ fontSize: '9px', fontWeight: 700, color: '#0f172a' }}>
-                শ্রেণি:
-              </div>
-              <div style={{ fontSize: '7.5px', color: '#475569', fontFamily: 'sans-serif' }}>
-                Class
-              </div>
-            </div>
-            <div
-              style={{
-                flex: '1 1 auto',
-                minWidth: 0,
-                padding: '4px 7px',
                 display: 'flex',
-                alignItems: 'center',
-                fontSize: '10.5px',
-                fontWeight: 700,
-                color: '#0f172a',
-                lineHeight: 1.2,
+                alignItems: 'stretch',
+                borderBottom: '1px solid #cbd5e1',
               }}
             >
-              {classNameBn}
+              <div
+                style={{
+                  width: '78px',
+                  minWidth: '78px',
+                  borderRight: '1px solid #cbd5e1',
+                  backgroundColor: 'rgba(248, 250, 252, 0.85)',
+                  padding: '4px 6px',
+                  lineHeight: 1.15,
+                  boxSizing: 'border-box',
+                }}
+              >
+                <div style={{ fontSize: '9px', fontWeight: 700, color: '#091e42' }}>
+                  শিক্ষার্থীর নাম:
+                </div>
+                <div style={{ fontSize: '7px', color: '#64748b', fontFamily: 'sans-serif' }}>
+                  Student&apos;s Name
+                </div>
+              </div>
+              <div
+                style={{
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  padding: '4px 8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  color: '#0f172a',
+                  lineHeight: 1.2,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {student.nameBn}
+              </div>
             </div>
-          </div>
 
-          {/* Row 3: Roll No. */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'stretch',
-              borderBottom: '1px solid #94a3b8',
-            }}
-          >
+            {/* Row 2: Class */}
             <div
               style={{
-                width: '78px',
-                minWidth: '78px',
-                borderRight: '1px solid #94a3b8',
-                padding: '4px 6px',
-                lineHeight: 1.15,
-                boxSizing: 'border-box',
-              }}
-            >
-              <div style={{ fontSize: '9px', fontWeight: 700, color: '#0f172a' }}>
-                রোল নং:
-              </div>
-              <div style={{ fontSize: '7.5px', color: '#475569', fontFamily: 'sans-serif' }}>
-                Roll No.
-              </div>
-            </div>
-            <div
-              style={{
-                flex: '1 1 auto',
-                minWidth: 0,
-                padding: '4px 7px',
                 display: 'flex',
-                alignItems: 'center',
-                fontSize: '11px',
-                fontWeight: 800,
-                color: '#0f172a',
-                lineHeight: 1.2,
-                fontVariantNumeric: 'tabular-nums',
+                alignItems: 'stretch',
+                borderBottom: '1px solid #cbd5e1',
               }}
             >
-              {toBengaliRoll(student.roll)}
+              <div
+                style={{
+                  width: '78px',
+                  minWidth: '78px',
+                  borderRight: '1px solid #cbd5e1',
+                  backgroundColor: 'rgba(248, 250, 252, 0.85)',
+                  padding: '4px 6px',
+                  lineHeight: 1.15,
+                  boxSizing: 'border-box',
+                }}
+              >
+                <div style={{ fontSize: '9px', fontWeight: 700, color: '#091e42' }}>
+                  শ্রেণি:
+                </div>
+                <div style={{ fontSize: '7px', color: '#64748b', fontFamily: 'sans-serif' }}>
+                  Class
+                </div>
+              </div>
+              <div
+                style={{
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  padding: '4px 8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  color: '#0f172a',
+                  lineHeight: 1.2,
+                }}
+              >
+                <span>{classNameBn}</span>
+                {trimmedRoom && (
+                  <span style={{ fontSize: '8.5px', color: '#475569', fontWeight: 600 }}>
+                    কক্ষ: <strong style={{ color: '#091e42' }}>{trimmedRoom}</strong>
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
 
-          {/* Row 4: Exam Name */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'stretch',
-            }}
-          >
+            {/* Row 3: Roll No. */}
             <div
               style={{
-                width: '78px',
-                minWidth: '78px',
-                borderRight: '1px solid #94a3b8',
-                padding: '4px 6px',
-                lineHeight: 1.15,
-                boxSizing: 'border-box',
+                display: 'flex',
+                alignItems: 'stretch',
+                borderBottom: '1px solid #cbd5e1',
               }}
             >
-              <div style={{ fontSize: '9px', fontWeight: 700, color: '#0f172a' }}>
-                পরীক্ষার নাম:
+              <div
+                style={{
+                  width: '78px',
+                  minWidth: '78px',
+                  borderRight: '1px solid #cbd5e1',
+                  backgroundColor: 'rgba(248, 250, 252, 0.85)',
+                  padding: '4px 6px',
+                  lineHeight: 1.15,
+                  boxSizing: 'border-box',
+                }}
+              >
+                <div style={{ fontSize: '9px', fontWeight: 700, color: '#091e42' }}>
+                  রোল নং:
+                </div>
+                <div style={{ fontSize: '7px', color: '#64748b', fontFamily: 'sans-serif' }}>
+                  Roll No.
+                </div>
               </div>
-              <div style={{ fontSize: '7.5px', color: '#475569', fontFamily: 'sans-serif' }}>
-                Exam Name
+              <div
+                style={{
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  padding: '4px 8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  color: '#091e42',
+                  lineHeight: 1.2,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <span>{toBengaliRoll(student.roll)}</span>
+                <span style={{ fontSize: '8px', color: '#64748b', fontFamily: 'monospace', fontWeight: 600 }}>
+                  ID: {studentIdDisplay}
+                </span>
               </div>
             </div>
+
+            {/* Row 4: Exam Name */}
             <div
               style={{
-                flex: '1 1 auto',
-                minWidth: 0,
-                padding: '4px 7px',
                 display: 'flex',
-                alignItems: 'center',
-                fontSize: '9.5px',
-                fontWeight: 600,
-                color: '#0f172a',
-                lineHeight: 1.2,
+                alignItems: 'stretch',
               }}
             >
-              {resolvedExamName}
+              <div
+                style={{
+                  width: '78px',
+                  minWidth: '78px',
+                  borderRight: '1px solid #cbd5e1',
+                  backgroundColor: 'rgba(248, 250, 252, 0.85)',
+                  padding: '4px 6px',
+                  lineHeight: 1.15,
+                  boxSizing: 'border-box',
+                }}
+              >
+                <div style={{ fontSize: '9px', fontWeight: 700, color: '#091e42' }}>
+                  পরীক্ষার নাম:
+                </div>
+                <div style={{ fontSize: '7px', color: '#64748b', fontFamily: 'sans-serif' }}>
+                  Exam Name
+                </div>
+              </div>
+              <div
+                style={{
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  padding: '4px 8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  fontSize: '9.5px',
+                  fontWeight: 700,
+                  color: '#0f172a',
+                  lineHeight: 1.2,
+                }}
+              >
+                {resolvedExamName}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Student Photo + Special Exam QR Code Directly Underneath */}
+        {/* Right Column: Student Portrait + Special Exam Attendance QR Underneath */}
         <div
           style={{
             width: '72px',
@@ -630,8 +708,8 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             style={{
               width: '66px',
               height: '72px',
-              border: '1px solid #64748b',
-              borderRadius: '2px',
+              border: '1.2px solid #091e42',
+              borderRadius: '3px',
               backgroundColor: '#f8fafc',
               overflow: 'hidden',
               display: 'flex',
@@ -641,6 +719,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
               position: 'relative',
               boxSizing: 'border-box',
               cursor: onPhotoUpload ? 'pointer' : 'default',
+              boxShadow: '0 1px 3px rgba(9, 30, 66, 0.12)',
             }}
           >
             {student.avatarUrl ? (
@@ -704,7 +783,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             title={`পরীক্ষা উপস্থিতি বিশেষ QR: ${examQrPayload}`}
             style={{
               width: '66px',
-              border: '1px solid #091e42',
+              border: '1.2px solid #091e42',
               borderRadius: '3px',
               backgroundColor: '#ffffff',
               padding: '2px 2px 1.5px 2px',
@@ -781,13 +860,15 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
       {/* 4. FULL-WIDTH CREAM / AMBER EXAM NAME & DATE BANNER */}
       <div
         style={{
-          margin: '4px 10px 2px 10px',
-          backgroundColor: '#fefce8',
+          margin: '3px 10px 2px 10px',
+          backgroundColor: '#fffbeb',
           border: '1px solid #d97706',
           borderRadius: '5px',
           padding: '5px 10px',
           textAlign: 'center',
           boxSizing: 'border-box',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       >
@@ -795,7 +876,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           style={{
             fontSize: '10px',
             fontWeight: 800,
-            color: '#0f172a',
+            color: '#091e42',
             lineHeight: 1.25,
           }}
         >
@@ -819,77 +900,84 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
         style={{
           margin: '2px 10px 0 10px',
           borderTop: '1px dashed #cbd5e1',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       />
 
-      {/* 6. DUAL SIGNATURES ROW (PRINCIPAL & CLASS TEACHER) */}
+      {/* 6. SINGLE AUTHORIZED SIGNATURE ROW — EXAM CONTROLLER ONLY (পরীক্ষা নিয়ন্ত্রক) */}
       <div
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'flex-end',
-          padding: '2px 18px 2px 18px',
+          padding: '2px 14px 2px 14px',
           boxSizing: 'border-box',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       >
-        {/* Principal Signature */}
+        {/* Left: Official Controller Seal / Attestation Mark */}
         <div
           style={{
             display: 'flex',
-            flexDirection: 'column',
             alignItems: 'center',
-            width: '108px',
+            gap: '6px',
+            paddingBottom: '2px',
           }}
         >
           <div
             style={{
-              height: '20px',
+              width: '28px',
+              height: '28px',
+              borderRadius: '50%',
+              border: '1px solid rgba(9, 30, 66, 0.35)',
               display: 'flex',
-              alignItems: 'flex-end',
+              alignItems: 'center',
               justifyContent: 'center',
-              marginBottom: '2px',
-              width: '100%',
+              backgroundColor: '#f8fafc',
+              flexShrink: 0,
             }}
           >
-            {activePrincipalSig && (
-              <img
-                src={activePrincipalSig}
-                alt="Principal Signature"
-                style={{ maxHeight: '20px', maxWidth: '82px', objectFit: 'contain' }}
-              />
-            )}
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#091e42"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
           </div>
-          <div
-            style={{
-              width: '100%',
-              borderTop: '1px solid #334155',
-              paddingTop: '2px',
-              textAlign: 'center',
-              fontSize: '8px',
-              fontWeight: 600,
-              color: '#334155',
-              lineHeight: 1.1,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            প্রধান শিক্ষকের স্বাক্ষর
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: '7px', fontWeight: 700, color: '#091e42' }}>
+              অনুমোদিত প্রবেশপত্র
+            </div>
+            <div style={{ fontSize: '6.5px', color: '#64748b' }}>
+              পরীক্ষা নিয়ন্ত্রণ দপ্তর
+            </div>
           </div>
         </div>
 
-        {/* Class Teacher Signature */}
+        {/* Right: Single Signature — পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর */}
         <div
           style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            width: '108px',
+            width: '136px',
           }}
         >
           <div
             style={{
-              height: '20px',
+              height: '22px',
               display: 'flex',
               alignItems: 'flex-end',
               justifyContent: 'center',
@@ -897,28 +985,40 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
               width: '100%',
             }}
           >
-            {classTeacherSignatureUrl && (
+            {examControllerSignatureUrl && (
               <img
-                src={classTeacherSignatureUrl}
-                alt="Class Teacher Signature"
-                style={{ maxHeight: '20px', maxWidth: '82px', objectFit: 'contain' }}
+                src={examControllerSignatureUrl}
+                alt="পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর"
+                style={{ maxHeight: '22px', maxWidth: '96px', objectFit: 'contain' }}
               />
             )}
           </div>
           <div
             style={{
               width: '100%',
-              borderTop: '1px solid #334155',
-              paddingTop: '2px',
+              borderTop: '1px solid #091e42',
+              paddingTop: '2.5px',
               textAlign: 'center',
-              fontSize: '8px',
-              fontWeight: 600,
-              color: '#334155',
-              lineHeight: 1.1,
+              fontSize: '8.5px',
+              fontWeight: 800,
+              color: '#091e42',
+              lineHeight: 1.15,
               whiteSpace: 'nowrap',
             }}
           >
-            শ্রেণি শিক্ষকের স্বাক্ষর
+            পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর
+          </div>
+          <div
+            style={{
+              fontSize: '6.5px',
+              color: '#475569',
+              fontWeight: 600,
+              lineHeight: 1.1,
+              marginTop: '1px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           </div>
         </div>
       </div>
@@ -935,6 +1035,8 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
           alignItems: 'center',
           gap: '6px',
           boxSizing: 'border-box',
+          position: 'relative',
+          zIndex: 2,
           flexShrink: 0,
         }}
       >
@@ -964,7 +1066,7 @@ export const AdmitCardSlip: React.FC<AdmitCardSlipProps> = ({
             lineHeight: 1.25,
           }}
         >
-          পরীক্ষার্থীকে অবশ্যই এই কার্ড সাথে আনতে হবে / Students must bring this card
+          পরীক্ষার্থীকে অবশ্যই এই কার্ড সাথে আনতে হবে · Students must bring this card
         </span>
       </div>
     </div>

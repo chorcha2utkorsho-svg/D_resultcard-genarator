@@ -85,16 +85,14 @@ export const AdmitCardView: React.FC = () => {
   const [printMode, setPrintMode] = useState<PrintMode>('duplex');
   const [screenSide, setScreenSide] = useState<'front' | 'back'>('front');
 
-  // 5. Custom Logo & Signatures
+  // 5. Custom Logo & Single Exam Controller Signature (পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর)
   const [customLogo, setCustomLogo] = useState<string>(schoolInfo.logoUrl || '');
-  const [principalSig, setPrincipalSig] = useState<string>(
+  const [examControllerSig, setExamControllerSig] = useState<string>(
     schoolInfo.principalSignatureUrl || ''
   );
-  const [classTeacherSig, setClassTeacherSig] = useState<string>('');
 
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const prinSigInputRef = useRef<HTMLInputElement>(null);
-  const teacherSigInputRef = useRef<HTMLInputElement>(null);
+  const controllerSigInputRef = useRef<HTMLInputElement>(null);
 
   // 6. Preview Modal
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState<boolean>(false);
@@ -324,6 +322,7 @@ export const AdmitCardView: React.FC = () => {
   // Logo Upload
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -333,26 +332,15 @@ export const AdmitCardView: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  // Principal Signature Upload
-  const handlePrinSigUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Exam Controller Signature Upload (একক পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর)
+  const handleControllerSigUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
       const base64 = event.target?.result as string;
-      setPrincipalSig(base64);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // Class Teacher Signature Upload
-  const handleTeacherSigUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target?.result as string;
-      setClassTeacherSig(base64);
+      setExamControllerSig(base64);
     };
     reader.readAsDataURL(file);
   };
@@ -492,55 +480,52 @@ export const AdmitCardView: React.FC = () => {
 
       {/* Main Top Control Center */}
       <div className="control-bar-section bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        {/* Banner Header */}
-        <div className="bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-950 p-4 sm:p-5 text-white flex flex-wrap items-center justify-between gap-4 border-b border-indigo-900">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-amber-400 text-slate-950 rounded-xl shadow-md font-bold">
+        {/* Institutional Navy Studio Header */}
+        <div className="bg-gradient-to-r from-[#061638] via-[#0c2352] to-[#0f172a] p-5 text-white flex flex-wrap items-center justify-between gap-4 border-b-2 border-amber-500">
+          <div className="flex items-center gap-3.5">
+            <div className="p-2.5 bg-amber-400 text-slate-950 rounded-xl shadow-sm shrink-0">
               <FileBadge className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-bold flex items-center gap-2">
-                <span>পরীক্ষার এপিঠ-ওপিঠ এডমিট কার্ড প্রস্তুতকারক</span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 font-sans font-bold">
-                  ১ পাতায় ৪টি কার্ড (A4 Portrait)
-                </span>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+                এডমিট কার্ড প্রস্তুতকারক ও পরীক্ষা নিয়ন্ত্রণ প্যানেল
               </h1>
-              <p className="text-xs text-indigo-200 mt-0.5">
-                একই ডেটাবেজ থেকে স্বয়ংক্রিয়ভাবে প্রবেশপত্র তৈরি। সামনের পৃষ্ঠায় শিক্ষার্থীর তথ্য ও প্রবেশপত্র এবং অপর পৃষ্ঠায় পরীক্ষার সাধারণ নিয়মাবলী।
+              <p className="text-xs text-slate-300 mt-0.5">
+                ১ পাতায় ৪টি কার্ড (A4 Portrait) · এপিঠ ও ওপিঠ প্রিন্ট · পরীক্ষা নিয়ন্ত্রকের একক স্বাক্ষর ও উপস্থিতি QR
               </p>
             </div>
           </div>
 
-          {/* Main Action Buttons */}
-          <div className="flex items-center gap-2.5">
+          {/* Primary Studio Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setIsPreviewModalOpen(true)}
-              className="px-4 py-2.5 bg-indigo-700 hover:bg-indigo-600 active:scale-95 text-white rounded-xl font-bold text-xs sm:text-sm flex items-center space-x-1.5 shadow-md cursor-pointer transition border border-indigo-400"
+              className="px-4 py-2 bg-slate-800/90 hover:bg-slate-700 active:scale-95 text-white rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition border border-slate-600 whitespace-nowrap shrink-0"
               title="A4 পেপারের বাস্তব প্রিভিউ দেখুন"
             >
               <Eye className="w-4 h-4 text-amber-300" />
-              <span>👁️ প্রিন্ট প্রিভিউ দেখুন</span>
+              <span>প্রিন্ট প্রিভিউ</span>
             </button>
 
             <button
               type="button"
               onClick={handleDownloadHtml}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-xl font-bold text-xs sm:text-sm flex items-center space-x-1.5 shadow-md cursor-pointer transition ring-2 ring-blue-300"
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition border border-blue-400/50 whitespace-nowrap shrink-0"
               title="অফলাইন প্রিন্ট ফাইল ডাউনলোড করুন (HTML)"
             >
-              <FileDown className="w-4 h-4 text-amber-300" />
-              <span>📥 প্রিন্ট ফাইল ডাউনলোড</span>
+              <FileDown className="w-4 h-4 text-amber-200" />
+              <span>ফাইল ডাউনলোড</span>
             </button>
 
             <button
               type="button"
               onClick={handleTriggerPrint}
-              className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 rounded-xl font-bold text-xs sm:text-sm flex items-center space-x-1.5 shadow-md cursor-pointer transition ring-2 ring-amber-300"
+              className="px-5 py-2 bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 rounded-xl font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition whitespace-nowrap shrink-0"
               title="সরাসরি প্রিন্ট ডায়ালগ ওপেন করুন (নতুন ট্যাব)"
             >
               <Printer className="w-4 h-4 text-slate-950" />
-              <span>🖨️ প্রিন্ট করুন (Ctrl + P)</span>
+              <span>প্রিন্ট করুন</span>
             </button>
           </div>
         </div>
@@ -927,109 +912,125 @@ export const AdmitCardView: React.FC = () => {
             )}
           </div>
 
-          {/* Section 3: Signatures & Logo Upload Strip */}
-          <div className="bg-slate-900 text-white p-3 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-4">
-              {/* Logo */}
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-amber-300 flex items-center gap-1">
-                  <ImageIcon className="w-3.5 h-3.5" /> লোগো:
-                </span>
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                  onChange={handleLogoUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-bold border border-slate-600 flex items-center space-x-1 cursor-pointer transition"
-                >
-                  <Upload className="w-3 h-3 text-amber-400" />
-                  <span>লোগো ব্রাউজ</span>
-                </button>
-                {customLogo && (
-                  <span className="text-[10px] text-emerald-400 font-semibold">✓ সেট করা</span>
-                )}
+          {/* Section 3: Logo & Single Exam Controller Signature Studio Strip */}
+          <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-5">
+              {/* School Logo Upload + Preview */}
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                  {customLogo ? (
+                    <img src={customLogo} alt="লোগো" className="w-8 h-8 object-contain" />
+                  ) : (
+                    <ImageIcon className="w-4 h-4 text-slate-400" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <div className="font-bold text-slate-800">প্রতিষ্ঠানের লোগো</div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      onChange={handleLogoUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => logoInputRef.current?.click()}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold border border-slate-300 flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap shrink-0"
+                    >
+                      <Upload className="w-3 h-3 text-indigo-600" />
+                      <span>লোগো ব্রাউজ</span>
+                    </button>
+                    {customLogo && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomLogo('')}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                      >
+                        রিসেট
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* Principal Signature */}
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-indigo-300 flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5" /> প্রধান শিক্ষকের স্বাক্ষর:
-                </span>
-                <input
-                  ref={prinSigInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handlePrinSigUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => prinSigInputRef.current?.click()}
-                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-bold border border-slate-600 flex items-center space-x-1 cursor-pointer transition"
-                >
-                  <Upload className="w-3 h-3 text-indigo-400" />
-                  <span>স্বাক্ষর ব্রাউজ</span>
-                </button>
-                {principalSig && (
-                  <span className="text-[10px] text-emerald-400 font-semibold">✓ সেট করা</span>
-                )}
-              </div>
+              <div className="hidden sm:block h-8 w-px bg-slate-200" />
 
-              {/* Class Teacher Signature */}
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-emerald-300 flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5" /> শ্রেণি শিক্ষকের স্বাক্ষর:
-                </span>
-                <input
-                  ref={teacherSigInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleTeacherSigUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => teacherSigInputRef.current?.click()}
-                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-bold border border-slate-600 flex items-center space-x-1 cursor-pointer transition"
-                >
-                  <Upload className="w-3 h-3 text-emerald-400" />
-                  <span>স্বাক্ষর ব্রাউজ</span>
-                </button>
-                {classTeacherSig && (
-                  <span className="text-[10px] text-emerald-400 font-semibold">✓ সেট করা</span>
-                )}
+              {/* Single Exam Controller Signature Upload + Preview */}
+              <div className="flex items-center gap-3">
+                <div className="w-24 h-10 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden px-1.5 shrink-0">
+                  {examControllerSig ? (
+                    <img
+                      src={examControllerSig}
+                      alt="পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর"
+                      className="max-h-8 max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[10px] text-slate-400 font-medium">স্বাক্ষর নেই</span>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-indigo-700" />
+                    <span>পরীক্ষা নিয়ন্ত্রকের স্বাক্ষর (একক অনুমোদিত স্বাক্ষর)</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={controllerSigInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleControllerSigUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => controllerSigInputRef.current?.click()}
+                      className="px-2.5 py-1 bg-[#091e42] hover:bg-indigo-950 text-white rounded-lg font-bold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap shrink-0"
+                    >
+                      <Upload className="w-3 h-3 text-amber-300" />
+                      <span>স্বাক্ষর আপলোড</span>
+                    </button>
+                    {examControllerSig && (
+                      <button
+                        type="button"
+                        onClick={() => setExamControllerSig('')}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                      >
+                        মুছুন
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
             {/* Screen Side Preview Toggle */}
-            <div className="flex items-center space-x-1.5 bg-slate-800 px-2 py-1 rounded-lg border border-slate-700">
-              <span className="text-[11px] text-slate-300 mr-1 font-semibold">স্ক্রিনে দেখুন:</span>
+            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <span className="text-[11px] text-slate-600 px-2 font-semibold whitespace-nowrap">
+                স্ক্রিনে দেখুন:
+              </span>
               <button
                 type="button"
                 onClick={() => setScreenSide('front')}
-                className={`px-2.5 py-1 rounded text-xs font-bold transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   screenSide === 'front'
-                    ? 'bg-amber-400 text-slate-950 shadow-xs'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-[#091e42] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                📄 এপিঠ (Front)
+                এপিঠ (Front)
               </button>
               <button
                 type="button"
                 onClick={() => setScreenSide('back')}
-                className={`px-2.5 py-1 rounded text-xs font-bold transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   screenSide === 'back'
-                    ? 'bg-amber-400 text-slate-950 shadow-xs'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-[#091e42] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                📋 ওপিঠ (Back)
+                ওপিঠ (Back)
               </button>
             </div>
           </div>
@@ -1167,8 +1168,7 @@ export const AdmitCardView: React.FC = () => {
                             schoolInfo={schoolInfo}
                             side={sideToRender}
                             customLogoUrl={customLogo}
-                            principalSignatureUrl={principalSig}
-                            classTeacherSignatureUrl={classTeacherSig}
+                            examControllerSignatureUrl={examControllerSig}
                             examMotto={examMotto}
                             examDateBannerBn={resolvedExamDateBannerBn}
                             roomNo={roomNo}
@@ -1219,8 +1219,7 @@ export const AdmitCardView: React.FC = () => {
           handleTriggerPrint();
         }}
         customLogoUrl={customLogo}
-        principalSignatureUrl={principalSig}
-        classTeacherSignatureUrl={classTeacherSig}
+        examControllerSignatureUrl={examControllerSig}
         examMotto={examMotto}
         examDateBannerBn={resolvedExamDateBannerBn}
         roomNo={roomNo}

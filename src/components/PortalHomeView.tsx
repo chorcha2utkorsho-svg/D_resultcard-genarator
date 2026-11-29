@@ -24,12 +24,9 @@ import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliR
 import { INITIAL_STUDENTS } from '../data/defaultData';
 import {
   authenticateLocally,
-  getLocalStaffAccounts,
   safeFetchJson,
-  saveLocalStaffAccounts,
 } from '../utils/portalAuthFallback';
 import { setGuardianLiveWatchActive, unlockMobileAudioAndSpeech } from '../utils/gatepassAudio';
-import { STAFF_DESIGNATIONS } from '../utils/staffDesignations';
 
 interface PortalHomeViewProps {
   onLoginSuccess: (
@@ -44,7 +41,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
   onLoginSuccess,
   initialPortal = 'student',
 }) => {
-  const { schoolInfo, classes, students, staffAccounts, updateStudent, setStaffAccountsList } = useSchool();
+  const { schoolInfo, classes, students, staffAccounts, updateStudent } = useSchool();
 
   const [selectedPortal, setSelectedPortal] = useState<PortalRole>(initialPortal);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -61,14 +58,8 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
   const [password, setPassword] = useState('');
   const [studentLoginClassId, setStudentLoginClassId] = useState('all');
 
-  // Official / Employee Sign-Up States
-  const [staffNameBn, setStaffNameBn] = useState('');
-  const [staffDesignationBn, setStaffDesignationBn] = useState('শিক্ষক');
-  const [staffPhone, setStaffPhone] = useState('');
-  const [staffEmail, setStaffEmail] = useState('');
-  const [staffPassword, setStaffPassword] = useState('');
-  const [officialVerifyCode, setOfficialVerifyCode] = useState('');
-  const [assignedClassIds, setAssignedClassIds] = useState<string[]>(['class_4', 'class_5']);
+  // Invite Link Paste / Launcher State
+  const [pastedInviteInput, setPastedInviteInput] = useState('');
 
   // Student Sign-Up / Activation States
   const [studentSignupMode, setStudentSignupMode] = useState<'activate' | 'new_admission'>('activate');
@@ -86,22 +77,12 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
     setIdentifier('');
     setPassword('');
     setShowPassword(false);
-    if (portal === 'official') {
-      setStaffDesignationBn('প্রিন্সিপাল');
-    } else if (portal === 'employee') {
-      setStaffDesignationBn('শিক্ষক');
-    }
   };
 
   const switchPortalKeepingInputs = (portal: PortalRole) => {
     setSelectedPortal(portal);
     setAuthMode('signin');
     setFeedback(null);
-    if (portal === 'official') {
-      setStaffDesignationBn('প্রিন্সিপাল');
-    } else if (portal === 'employee') {
-      setStaffDesignationBn('শিক্ষক');
-    }
   };
 
   const handleSignInSubmit = async (e: React.FormEvent) => {
@@ -182,96 +163,29 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
     }
   };
 
-  const handleStaffSignUpSubmit = async (e: React.FormEvent) => {
+  const handleOpenInviteFromInput = (e: React.FormEvent) => {
     e.preventDefault();
-    setFeedback(null);
-    setIsLoading(true);
-    try {
-      const serverRes = await safeFetchJson('/api/auth/register-staff', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: selectedPortal === 'official' ? 'official' : 'employee',
-          nameBn: staffNameBn,
-          designationBn: staffDesignationBn,
-          phone: staffPhone,
-          email: staffEmail,
-          password: staffPassword,
-          assignedClassIds,
-          officialInviteCode: officialVerifyCode,
-        }),
-      });
-
-      if (serverRes.reachable) {
-        if (serverRes.ok && serverRes.data?.success) {
-          onLoginSuccess(
-            serverRes.data.session,
-            null,
-            typeof serverRes.data.alwaysLockDevices === 'boolean'
-              ? serverRes.data.alwaysLockDevices
-              : undefined
-          );
-          return;
-        }
-        if (serverRes.status >= 400 && serverRes.status < 500 && serverRes.data?.message) {
-          setFeedback({ type: 'error', text: serverRes.data.message });
-          return;
-        }
-      }
-
-      // Offline / PWA / Static fallback staff registration
-      if (staffPassword.trim().length < 4) {
-        setFeedback({ type: 'error', text: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
-        return;
-      }
-      const roleVal = selectedPortal === 'official' ? 'official' : 'employee';
-      const existingAccounts = getLocalStaffAccounts();
-      if (roleVal === 'official') {
-        const inviteNorm = normalizeBengaliDigits(officialVerifyCode).trim();
-        const valid =
-          inviteNorm.toUpperCase() === 'DL-ADMIN' ||
-          existingAccounts.some((a) => a.role === 'official' && normalizeBengaliDigits(a.password) === inviteNorm);
-        if (!valid) {
-          setFeedback({
-            type: 'error',
-            text: 'অফিসিয়াল সাইন আপের জন্য সঠিক প্রতিষ্ঠানের ভেরিফিকেশন কোড (ডিফল্ট: DL-ADMIN) প্রয়োজন।',
-          });
-          return;
-        }
-      }
-
-      const countForRole = existingAccounts.filter((a) => a.role === roleVal).length + 1;
-      const staffCode = `${roleVal === 'official' ? 'DL-OFF' : 'DL-EMP'}-${String(countForRole).padStart(2, '0')}`;
-      const newStaff = {
-        id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        staffCode,
-        role: roleVal as 'official' | 'employee',
-        nameBn: staffNameBn.trim(),
-        designationBn: staffDesignationBn.trim(),
-        phone: staffPhone.trim(),
-        email: staffEmail.trim(),
-        password: staffPassword.trim(),
-        department: (roleVal === 'official' ? 'administration' : 'academic') as 'administration' | 'academic',
-        assignedClassIds,
-        status: 'active' as const,
-        createdAt: new Date().toISOString(),
-      };
-      const nextAccounts = [...existingAccounts, newStaff];
-      saveLocalStaffAccounts(nextAccounts);
-      setStaffAccountsList(nextAccounts);
-      onLoginSuccess(
-        {
-          role: newStaff.role,
-          accountId: newStaff.id,
-          displayName: newStaff.nameBn,
-          subLabel: newStaff.designationBn,
-          staffCode: newStaff.staffCode,
-        },
-        null
-      );
-    } finally {
-      setIsLoading(false);
+    const raw = pastedInviteInput.trim();
+    if (!raw) {
+      setFeedback({ type: 'error', text: 'অফিস থেকে প্রেরিত ব্যক্তিগত আমন্ত্রণ লিংক বা টোকেন পেস্ট করুন।' });
+      return;
     }
+    let extractedToken = raw;
+    try {
+      if (raw.includes('invite=')) {
+        const parsed = new URL(raw.startsWith('http') ? raw : `${window.location.origin}${raw.startsWith('/') ? raw : `/${raw}`}`);
+        extractedToken = parsed.searchParams.get('invite') || raw;
+      }
+    } catch {
+      const m = raw.match(/invite=([^&\s]+)/);
+      if (m?.[1]) extractedToken = decodeURIComponent(m[1]);
+    }
+    extractedToken = extractedToken.trim();
+    if (extractedToken.length < 16) {
+      setFeedback({ type: 'error', text: 'সঠিক ব্যক্তিগত আমন্ত্রণ লিংক বা টোকেন দিন।' });
+      return;
+    }
+    window.location.search = `?invite=${encodeURIComponent(extractedToken)}`;
   };
 
   const handleStudentSignUpSubmit = async (e: React.FormEvent) => {
@@ -323,6 +237,18 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
           setFeedback({
             type: 'error',
             text: 'উক্ত শ্রেণি ও রোলের কোনো নিবন্ধিত শিক্ষার্থী পাওয়া যায়নি। নতুন শিক্ষার্থী হলে "নতুন শিক্ষার্থী আবেদন" ব্যবহার করুন।',
+          });
+          return;
+        }
+        const knownPhones = [target.guardianPhone, target.fatherPhone, target.motherPhone, target.emergencyPhone]
+          .filter(Boolean)
+          .map((p) => normalizeBengaliDigits(p!).replace(/\D/g, ''))
+          .filter((d) => d.length >= 6);
+        const cleanActPhone = normalizeBengaliDigits(actPhone).replace(/\D/g, '');
+        if (knownPhones.length === 0 || cleanActPhone.length < 8 || !knownPhones.some((kp) => kp.endsWith(cleanActPhone.slice(-8)))) {
+          setFeedback({
+            type: 'error',
+            text: 'নিবন্ধিত অভিভাবকের মোবাইল নম্বর মেলেনি। অনুগ্রহ করে স্কুল অফিস থেকে আপনার ব্যক্তিগত ইনভাইট লিংক ব্যবহার করুন।',
           });
           return;
         }
@@ -382,21 +308,6 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
     }
   };
 
-  const fillQuickDemo = () => {
-    setAuthMode('signin');
-    setFeedback(null);
-    if (selectedPortal === 'official') {
-      setIdentifier('DL-PRN-01');
-      setPassword('admin123');
-    }
-  };
-
-  const toggleClassAssignment = (cid: string) => {
-    setAssignedClassIds((prev) =>
-      prev.includes(cid) ? prev.filter((c) => c !== cid) : [...prev, cid]
-    );
-  };
-
   const portalMeta: Record<
     PortalRole,
     {
@@ -416,9 +327,9 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
       accentBg: 'bg-[#0F1E3D]',
       accentText: 'text-[#0F1E3D]',
       buttonClass: 'bg-[#0F1E3D] hover:bg-[#172C57] text-white',
-      idLabel: 'অফিসিয়াল আইডি / নাম / মোবাইল',
-      idPlaceholder: 'যেমন: DL-PRN-01, DL-DIR-01, DL-VP-01 অথবা নাম',
-      demoHint: 'প্রিন্সিপাল আইডি: DL-PRN-01 (বা DL-ADMIN) · পাসওয়ার্ড: admin123',
+      idLabel: 'অফিসিয়াল আইডি / ইনডেক্স / নাম / মোবাইল',
+      idPlaceholder: 'যেমন: DL-PRN-01, DL-DIR-01 অথবা ইনডেক্স নম্বর',
+      demoHint: 'অফিসিয়াল আইডি বা ইনডেক্স নম্বর এবং আপনার ব্যক্তিগত পাসওয়ার্ড দিন।',
     },
     student: {
       title: 'শিক্ষার্থী ও অভিভাবক সাইন ইন',
@@ -741,158 +652,46 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                       <ArrowRight className="w-4 h-4" />
                     </button>
 
-                    {/* Helpful Starter Info (Auto-fill only for Official demo) */}
-                    <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2 text-[11px] text-stone-500">
+                    {/* Helpful Security Info */}
+                    <div className="pt-2 border-t border-stone-100 text-[11px] text-stone-500">
                       <span>{activeMeta.demoHint}</span>
-                      {selectedPortal === 'official' && (
-                        <button
-                          type="button"
-                          onClick={fillQuickDemo}
-                          className="text-[#0F1E3D] font-bold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          অটো-ফিল
-                        </button>
-                      )}
                     </div>
                   </form>
                 )}
 
-                {/* ---------------- SIGN UP: OFFICIAL OR EMPLOYEE ---------------- */}
+                {/* ---------------- SIGN UP: OFFICIAL OR EMPLOYEE (INVITE-ONLY) ---------------- */}
                 {authMode === 'signup' && (selectedPortal === 'official' || selectedPortal === 'employee') && (
-                  <form onSubmit={handleStaffSignUpSubmit} className="space-y-3.5">
+                  <form onSubmit={handleOpenInviteFromInput} className="space-y-4">
+                    <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/70 space-y-2 text-xs text-amber-950">
+                      <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                        <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>নিরাপদ ব্যক্তিগত আমন্ত্রণ লিংক আবশ্যক</span>
+                      </div>
+                      <p className="leading-relaxed text-amber-900/90">
+                        প্রতিষ্ঠানের নিরাপত্তার স্বার্থে উন্মুক্ত স্টাফ সাইন-আপ বন্ধ রাখা হয়েছে। বিদ্যালয়ে রেজিস্টর্ডকৃত আপনার নাম, ভূমিকা ও ইনডেক্স নম্বর দিয়ে অফিস থেকে প্রেরিত ব্যক্তিগত লিংকে ক্লিক করে নিজের পাসওয়ার্ড তৈরি করুন।
+                      </p>
+                    </div>
+
                     <div>
-                      <label className="block text-xs font-semibold text-stone-700 mb-1">
-                        পূর্ণ নাম *
+                      <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                        আমন্ত্রণ লিংক বা টোকেন পেয়ে থাকলে এখানে পেস্ট করুন
                       </label>
                       <input
                         type="text"
-                        value={staffNameBn}
-                        onChange={(e) => setStaffNameBn(e.target.value)}
-                        placeholder={selectedPortal === 'official' ? 'যেমন: মোঃ কামরুল ইসলাম' : 'যেমন: নুসরাত জাহান'}
-                        required
-                        className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
+                        value={pastedInviteInput}
+                        onChange={(e) => setPastedInviteInput(e.target.value)}
+                        placeholder="https://.../?invite=..."
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-stone-700 mb-1">
-                          পদবি *
-                        </label>
-                        <select
-                          value={staffDesignationBn}
-                          onChange={(e) => setStaffDesignationBn(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white"
-                        >
-                          {STAFF_DESIGNATIONS.filter((d) =>
-                            selectedPortal === 'official'
-                              ? d.defaultRole === 'official'
-                              : d.defaultRole === 'employee'
-                          ).map((d) => (
-                            <option key={d.key} value={d.labelBn}>
-                              {toBengaliNumber(d.order)}। {d.labelBn}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-stone-700 mb-1">
-                          মোবাইল নম্বর *
-                        </label>
-                        <input
-                          type="tel"
-                          value={staffPhone}
-                          onChange={(e) => setStaffPhone(e.target.value)}
-                          placeholder="01XXXXXXXXX"
-                          required
-                          className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-stone-700 mb-1">
-                          ই-মেইল (ঐচ্ছিক)
-                        </label>
-                        <input
-                          type="email"
-                          value={staffEmail}
-                          onChange={(e) => setStaffEmail(e.target.value)}
-                          placeholder="name@school.com"
-                          className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-stone-700 mb-1">
-                          নতুন পাসওয়ার্ড *
-                        </label>
-                        <input
-                          type="password"
-                          value={staffPassword}
-                          onChange={(e) => setStaffPassword(e.target.value)}
-                          placeholder="কমপক্ষে ৪ অক্ষর"
-                          required
-                          className="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    {selectedPortal === 'official' ? (
-                      <div>
-                        <label className="block text-xs font-semibold text-stone-700 mb-1">
-                          প্রতিষ্ঠানের অফিসিয়াল ভেরিফিকেশন কোড *
-                        </label>
-                        <input
-                          type="text"
-                          value={officialVerifyCode}
-                          onChange={(e) => setOfficialVerifyCode(e.target.value)}
-                          placeholder="কোড দিন (প্রথমবার: DL-ADMIN)"
-                          required
-                          className="w-full px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-sm"
-                        />
-                      </div>
-                    ) : (
-                      <div>
-                        <label className="block text-xs font-semibold text-stone-700 mb-1.5">
-                          দায়িত্বপ্রাপ্ত শ্রেণিসমূহ
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {classes.map((c) => {
-                            const active = assignedClassIds.includes(c.id);
-                            return (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => toggleClassAssignment(c.id)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                                  active
-                                    ? 'bg-teal-800 text-white border-teal-800'
-                                    : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
-                                }`}
-                              >
-                                {c.nameBn}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
                     <button
                       type="submit"
-                      disabled={isLoading}
-                      className={`w-full py-2.5 px-4 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ${activeMeta.buttonClass}`}
+                      className={`w-full py-2.5 px-4 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer ${activeMeta.buttonClass}`}
                     >
                       <UserPlus className="w-4 h-4" />
-                      <span>
-                        {isLoading
-                          ? 'সংরক্ষণ হচ্ছে...'
-                          : selectedPortal === 'official'
-                          ? 'অফিসিয়াল অ্যাকাউন্ট তৈরি ও প্রবেশ'
-                          : 'এমপ্লয়ী নিবন্ধন ও ড্যাশবোর্ডে প্রবেশ'}
-                      </span>
+                      <span>ব্যক্তিগত সাইন-আপ পেজ খুলুন</span>
+                      <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>
                 )}

@@ -140,6 +140,26 @@ export async function safeFetchJson(
   }
 }
 
+export function getOfficialAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (
+        parsed?.role === 'official' &&
+        typeof parsed?.sessionToken === 'string' &&
+        parsed.sessionToken
+      ) {
+        headers.Authorization = `Bearer ${parsed.sessionToken}`;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return headers;
+}
+
 const collapseSpaces = (val: string): string =>
   val.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -165,6 +185,10 @@ function findStaffAccountMatch(
   const direct = scoped.find((acc) => {
     const codeMatch = acc.staffCode.toLowerCase() === collapsedId;
     const compactCodeMatch = compactId.length >= 4 && stripNonAlnumUpper(acc.staffCode) === compactId;
+    const indexMatch =
+      Boolean(acc.indexNo) &&
+      (acc.indexNo!.trim().toLowerCase() === collapsedId ||
+        (compactId.length >= 2 && stripNonAlnumUpper(acc.indexNo!) === compactId));
     const emailMatch = acc.email && acc.email.trim().toLowerCase() === collapsedId;
     const nameMatch = acc.nameBn && collapseSpaces(acc.nameBn) === collapsedId;
     const cleanAccDigits = normalizeBengaliDigits(acc.phone || '').replace(/\D/g, '');
@@ -183,6 +207,7 @@ function findStaffAccountMatch(
     return (
       codeMatch ||
       compactCodeMatch ||
+      indexMatch ||
       emailMatch ||
       phoneMatch ||
       nameMatch ||

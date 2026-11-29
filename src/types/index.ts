@@ -83,6 +83,7 @@ export interface Student {
 
   // পোর্টালে নিজস্ব ড্যাশবোর্ড লগইন ও ব্যক্তিগত প্রগ্রেস ডেটা
   portalUserId?: string; // ইউনিক লগইন আইডি (যেমন: DL-4-01)
+  indexNo?: string; // বিদ্যালয়ে রেজিস্টর্ডকৃত ইনডেক্স নম্বর (ঐচ্ছিক)
   futurePlan?: StudentFuturePlan;
   achievements?: StudentAchievement[];
   dreamGallery?: DreamGalleryPhoto[];
@@ -674,6 +675,7 @@ export type StaffCategoryKey =
 export interface StaffAccount {
   id: string;
   staffCode: string; // e.g. 'DL-PRN-01' or 'DL-TCH-01'
+  indexNo?: string; // বিদ্যালয়ে রেজিস্টর্ডকৃত ইনডেক্স নম্বর (যেমন: IND-1042)
   role: 'official' | 'employee';
   categoryKey?: StaffCategoryKey;
   nameBn: string;
@@ -772,10 +774,32 @@ export interface PortalAuthSession {
   displayName: string;
   subLabel: string;
   staffCode?: string;
+  indexNo?: string;
   designationBn?: string;
   categoryKey?: StaffCategoryKey;
   lockVersion?: number;
   sessionToken?: string;
+}
+
+export interface SignupInvite {
+  id: string;
+  token: string;
+  role: PortalRole;
+  targetAccountId: string;
+  registeredNameBn: string;
+  designationBn?: string;
+  indexNo: string;
+  accountCode: string;
+  classId?: string;
+  classNameBn?: string;
+  roll?: number;
+  recipientPhone?: string;
+  recipientEmail?: string;
+  status: 'pending' | 'used' | 'revoked';
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string;
+  createdByName?: string;
 }
 
 // ==================== DIGITAL LIBRARY MODULE TYPES ====================

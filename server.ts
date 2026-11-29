@@ -948,10 +948,11 @@ async function startServer() {
     }
     if (memoryDb) {
       memoryDb = normalizeServerDb(memoryDb);
+      const { signupInvites: _omittedInvites, ...publicDbSnapshot } = memoryDb;
       return res.json({
         success: true,
         exists: true,
-        data: memoryDb,
+        data: publicDbSnapshot,
         lastUpdated: memoryDb._lastUpdated || null,
       });
     }
@@ -1201,6 +1202,7 @@ async function startServer() {
         staffLeaves: incomingStaffLeaves.length > 0 ? incomingStaffLeaves : existingStaffLeaves,
         staffActivities: incomingStaffActivities.length > 0 ? incomingStaffActivities : existingStaffActivities,
         admissionRequests: incomingAdmissionReqs.length > 0 ? incomingAdmissionReqs : existingAdmissionReqs,
+        signupInvites: Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [],
         _lastUpdated: new Date().toISOString(),
       };
 
@@ -2473,6 +2475,10 @@ async function startServer() {
       const codeMatch = String(acc.staffCode || '').toLowerCase() === collapsedId;
       const compactCodeMatch =
         compactId.length >= 4 && stripNonAlnumUpperServer(acc.staffCode) === compactId;
+      const indexMatch =
+        Boolean(acc.indexNo) &&
+        (String(acc.indexNo).trim().toLowerCase() === collapsedId ||
+          (compactId.length >= 2 && stripNonAlnumUpperServer(acc.indexNo) === compactId));
       const emailMatch = acc.email && String(acc.email).trim().toLowerCase() === collapsedId;
       const nameMatch = acc.nameBn && collapseSpacesServer(String(acc.nameBn)) === collapsedId;
       const cleanAccDigits = normalizeDigitsServer(acc.phone || '').replace(/\D/g, '');
@@ -2491,6 +2497,7 @@ async function startServer() {
       return (
         codeMatch ||
         compactCodeMatch ||
+        indexMatch ||
         emailMatch ||
         phoneMatch ||
         nameMatch ||
@@ -2614,9 +2621,14 @@ async function startServer() {
 
         let matchedStudent = studentsList.find((s) => {
           const pCode = getStudentPortalIdServer(s);
+          const idxMatch =
+            Boolean(s.indexNo) &&
+            (String(s.indexNo).trim().toLowerCase() === normId ||
+              (compactQuery.length >= 2 && stripNonAlnumUpperServer(s.indexNo) === compactQuery));
           return (
             stripNonAlnumUpperServer(pCode) === compactQuery ||
             normalizeStudentCodeUnpaddedServer(pCode) === unpaddedQuery ||
+            idxMatch ||
             String(s.id).toLowerCase() === normId ||
             (s.securityQrCode && String(s.securityQrCode).toLowerCase() === normId)
           );
@@ -2719,33 +2731,28 @@ async function startServer() {
     }
   });
 
-  // POST Sign Up new Official or Employee account
+  // POST Sign Up / Create Official or Employee account (Official Admin Only — prevents open unauthorized registration)
   app.post('/api/auth/register-staff', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
-      const { role, nameBn, designationBn, phone, email, password, department, assignedClassIds, officialInviteCode } = req.body || {};
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(403).json({
+          success: false,
+          code: 'INVITE_REQUIRED',
+          message:
+            'নিরাপত্তার স্বার্থে উন্মুক্ত স্টাফ সাইন আপ বন্ধ রাখা হয়েছে। অনুগ্রহ করে স্কুল অফিস থেকে আপনার নাম ও ইনডেক্স নম্বর অনুযায়ী প্রেরিত ব্যক্তিগত ইনভাইট লিংক ব্যবহার করুন।',
+        });
+      }
+
+      const { role, nameBn, designationBn, phone, email, password, department, assignedClassIds, indexNo } = req.body || {};
 
       if (!nameBn || !phone || !password) {
         return res.status(400).json({ success: false, message: 'নাম, মোবাইল নম্বর ও পাসওয়ার্ড আবশ্যক।' });
       }
       if (String(password).trim().length < 4) {
         return res.status(400).json({ success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
-      }
-
-      const accounts = ensureStarterStaffAccounts(memoryDb);
-
-      if (role === 'official') {
-        const officialAdmins = accounts.filter((a: any) => a.role === 'official');
-        const inviteNorm = normalizeDigitsServer(officialInviteCode || '');
-        const validCode =
-          inviteNorm.toUpperCase() === 'DL-ADMIN' ||
-          officialAdmins.some((adm: any) => normalizeDigitsServer(adm.password) === inviteNorm);
-        if (!validCode) {
-          return res.status(403).json({
-            success: false,
-            message: 'অফিসিয়াল সাইন আপের জন্য সঠিক প্রতিষ্ঠানের ভেরিফিকেশন কোড (ডিফল্ট: DL-ADMIN) প্রয়োজন।',
-          });
-        }
       }
 
       const cleanPhone = normalizeDigitsServer(phone).replace(/\D/g, '');
@@ -2773,6 +2780,7 @@ async function startServer() {
       const newStaff = {
         id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         staffCode,
+        ...(indexNo ? { indexNo: String(indexNo).trim() } : {}),
         role: role === 'official' ? 'official' : 'employee',
         categoryKey: desMeta.key,
         nameBn: String(nameBn).trim(),
@@ -2860,16 +2868,30 @@ async function startServer() {
       const cleanInputPhone = normalizeDigitsServer(guardianPhone || '').replace(/\D/g, '');
       const knownPhones = [student.guardianPhone, student.fatherPhone, student.motherPhone, student.emergencyPhone]
         .filter(Boolean)
-        .map((p: string) => normalizeDigitsServer(p).replace(/\D/g, ''));
+        .map((p: string) => normalizeDigitsServer(p).replace(/\D/g, ''))
+        .filter((digits: string) => digits.length >= 6);
 
-      if (knownPhones.length > 0 && cleanInputPhone.length >= 6) {
-        const phoneMatched = knownPhones.some((kp: string) => kp.endsWith(cleanInputPhone.slice(-8)));
-        if (!phoneMatched) {
-          return res.status(403).json({
-            success: false,
-            message: 'অভিভাবকের মোবাইল নম্বর শিক্ষার্থীর রেকর্ডের সাথে মেলেনি! সঠিক নম্বর দিন অথবা অফিস থেকে যাচাই করুন।',
-          });
-        }
+      if (knownPhones.length === 0) {
+        return res.status(403).json({
+          success: false,
+          message:
+            'নিরাপত্তার স্বার্থে নিবন্ধিত মোবাইল নম্বর না থাকলে সরাসরি পাসওয়ার্ড সেট করা যাবে না। অনুগ্রহ করে স্কুল অফিস থেকে আপনার ব্যক্তিগত ইনভাইট লিংক নিন।',
+        });
+      }
+
+      if (cleanInputPhone.length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: 'অভিভাবকের সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন।',
+        });
+      }
+
+      const phoneMatched = knownPhones.some((kp: string) => kp.endsWith(cleanInputPhone.slice(-8)));
+      if (!phoneMatched) {
+        return res.status(403).json({
+          success: false,
+          message: 'অভিভাবকের মোবাইল নম্বর শিক্ষার্থীর রেকর্ডের সাথে মেলেনি! সঠিক নম্বর দিন অথবা অফিস থেকে ব্যক্তিগত ইনভাইট লিংক নিন।',
+        });
       }
 
       const portalCode = getStudentPortalIdServer(student);
@@ -2949,6 +2971,520 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Signup request error' });
+    }
+  });
+
+  // ==================== INVITE-ONLY ISOLATED SIGNUP SYSTEM ====================
+  // 1) Admin List Invites
+  app.get('/api/auth/invites', (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+      const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      return res.json({ success: true, invites });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error loading invites' });
+    }
+  });
+
+  // 2) Admin Create Personal Invite Link (Role + Registered Name + Index Number)
+  app.post('/api/auth/invites/create', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+
+      const {
+        role: rawRole,
+        targetAccountId,
+        registeredNameBn,
+        indexNo: rawIndexNo,
+        classId,
+        roll,
+        recipientPhone,
+        recipientEmail,
+        expiresInDays,
+      } = req.body || {};
+
+      const role = rawRole === 'official' || rawRole === 'student' ? rawRole : 'employee';
+      const cleanName = String(registeredNameBn || '').trim();
+      const cleanIndex = String(rawIndexNo || '').trim();
+      const nowIso = new Date().toISOString();
+
+      let matchedId = '';
+      let finalName = cleanName;
+      let finalDesignation = '';
+      let finalAccountCode = '';
+      let finalIndexNo = cleanIndex;
+      let finalClassId: string | undefined = undefined;
+      let finalClassNameBn: string | undefined = undefined;
+      let finalRoll: number | undefined = undefined;
+      let finalPhone = String(recipientPhone || '').trim();
+      let finalEmail = String(recipientEmail || '').trim();
+
+      if (role === 'official' || role === 'employee') {
+        const matchedStaff =
+          (targetAccountId
+            ? staffPool.find((a: any) => a && a.id === String(targetAccountId).trim() && a.role === role)
+            : undefined) ||
+          staffPool.find((a: any) => {
+            if (!a || a.role !== role) return false;
+            const byIndex =
+              cleanIndex &&
+              (String(a.indexNo || '').trim().toLowerCase() === cleanIndex.toLowerCase() ||
+                String(a.staffCode || '').trim().toLowerCase() === cleanIndex.toLowerCase());
+            const byName =
+              cleanName && collapseSpacesServer(String(a.nameBn || '')) === collapseSpacesServer(cleanName);
+            return Boolean((byIndex && (!cleanName || byName)) || (!cleanIndex && byName));
+          });
+
+        if (!matchedStaff) {
+          return res.status(404).json({
+            success: false,
+            message:
+              'বিদ্যালয়ে রেজিস্টর্ডকৃত এই ভূমিকা, নাম ও ইনডেক্স নম্বরের কোনো কর্মকর্তা বা শিক্ষক পাওয়া যায়নি। প্রথমে তালিকা থেকে সঠিক ব্যক্তি নির্বাচন করুন বা স্টাফ তালিকায় নিবন্ধন করুন।',
+          });
+        }
+
+        matchedId = matchedStaff.id;
+        finalName = matchedStaff.nameBn || cleanName;
+        finalDesignation = normalizeStaffDesignation(matchedStaff.designationBn);
+        finalAccountCode = matchedStaff.staffCode;
+        finalIndexNo = cleanIndex || String(matchedStaff.indexNo || '').trim() || matchedStaff.staffCode;
+        finalPhone = finalPhone || matchedStaff.phone || '';
+        finalEmail = finalEmail || matchedStaff.email || '';
+
+        // Persist updated indexNo on staff record if newly provided
+        if (cleanIndex && cleanIndex !== matchedStaff.indexNo) {
+          const nextAccounts = staffPool.map((a: any) =>
+            a && a.id === matchedStaff.id ? { ...a, indexNo: cleanIndex } : a
+          );
+          memoryDb = { ...(memoryDb || {}), staffAccounts: nextAccounts };
+        }
+      } else {
+        const studentsList: any[] = ensureUniqueStudentCredentials(
+          Array.isArray(memoryDb?.students) ? memoryDb.students : []
+        );
+        const rollNum = roll !== undefined && roll !== '' ? Number(normalizeDigitsServer(roll)) : NaN;
+        const matchedStudent =
+          (targetAccountId
+            ? studentsList.find((s: any) => s && s.id === String(targetAccountId).trim())
+            : undefined) ||
+          studentsList.find((s: any) => {
+            if (!s) return false;
+            const pCode = getStudentPortalIdServer(s);
+            const byIndex =
+              cleanIndex &&
+              (String(s.indexNo || '').trim().toLowerCase() === cleanIndex.toLowerCase() ||
+                pCode.toLowerCase() === cleanIndex.toLowerCase());
+            const byClassRoll =
+              classId && Number.isFinite(rollNum) && s.classId === classId && Number(s.roll) === rollNum;
+            const byName =
+              cleanName && collapseSpacesServer(String(s.nameBn || '')) === collapseSpacesServer(cleanName);
+            return Boolean(byIndex || byClassRoll || (byName && (!classId || s.classId === classId)));
+          });
+
+        if (!matchedStudent) {
+          return res.status(404).json({
+            success: false,
+            message:
+              'বিদ্যালয়ে রেজিস্টর্ডকৃত এই নাম, শ্রেণি বা ইনডেক্স নম্বরের কোনো শিক্ষার্থী পাওয়া যায়নি।',
+          });
+        }
+
+        const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+        const clsObj = classesList.find((c: any) => c.id === matchedStudent.classId);
+        const portalCode = getStudentPortalIdServer(matchedStudent);
+
+        matchedId = matchedStudent.id;
+        finalName = matchedStudent.nameBn || cleanName;
+        finalClassId = matchedStudent.classId;
+        finalClassNameBn = clsObj?.nameBn || matchedStudent.classId;
+        finalRoll = Number(matchedStudent.roll);
+        finalDesignation = `${finalClassNameBn} · রোল ${finalRoll}`;
+        finalAccountCode = portalCode;
+        finalIndexNo = cleanIndex || String(matchedStudent.indexNo || '').trim() || portalCode;
+        finalPhone =
+          finalPhone || matchedStudent.guardianPhone || matchedStudent.fatherPhone || matchedStudent.motherPhone || '';
+
+        if (cleanIndex && cleanIndex !== matchedStudent.indexNo) {
+          const nextStudents = studentsList.map((s: any) =>
+            s && s.id === matchedStudent.id ? { ...s, indexNo: cleanIndex } : s
+          );
+          memoryDb = { ...(memoryDb || {}), students: nextStudents };
+        }
+      }
+
+      const token = crypto.randomBytes(24).toString('base64url');
+      const days = Math.min(90, Math.max(1, Number(expiresInDays) || 14));
+      const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+      const creatorStaff = staffPool.find((a: any) => a.id === authCheck.accountId);
+
+      const newInvite = {
+        id: `inv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        token,
+        role,
+        targetAccountId: matchedId,
+        registeredNameBn: finalName,
+        designationBn: finalDesignation,
+        indexNo: finalIndexNo,
+        accountCode: finalAccountCode,
+        ...(finalClassId ? { classId: finalClassId } : {}),
+        ...(finalClassNameBn ? { classNameBn: finalClassNameBn } : {}),
+        ...(typeof finalRoll === 'number' ? { roll: finalRoll } : {}),
+        ...(finalPhone ? { recipientPhone: finalPhone } : {}),
+        ...(finalEmail ? { recipientEmail: finalEmail } : {}),
+        status: 'pending',
+        createdAt: nowIso,
+        expiresAt,
+        createdByName: creatorStaff?.nameBn || 'অফিস অ্যাডমিন',
+      };
+
+      const existingInvites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const nextInvites = [newInvite, ...existingInvites].slice(0, 500);
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        signupInvites: nextInvites,
+        _lastUpdated: nowIso,
+      });
+
+      return res.json({
+        success: true,
+        invite: newInvite,
+        invites: nextInvites,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error creating invite link' });
+    }
+  });
+
+  // 3) Admin Revoke Pending Invite Link
+  app.post('/api/auth/invites/revoke', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+      const inviteId = String(req.body?.inviteId || '').trim();
+      if (!inviteId) {
+        return res.status(400).json({ success: false, message: 'inviteId required' });
+      }
+      const existingInvites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const nextInvites = existingInvites.map((inv: any) =>
+        inv && inv.id === inviteId ? { ...inv, status: 'revoked' } : inv
+      );
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        signupInvites: nextInvites,
+        _lastUpdated: new Date().toISOString(),
+      });
+      return res.json({ success: true, invites: nextInvites });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error revoking invite' });
+    }
+  });
+
+  // 4) Public Isolated Verification of a Single Invite Token (Zero leak of other users/boards)
+  app.get('/api/auth/invites/verify', (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      if (!memoryDb) loadDatabaseFromFile();
+      const rawToken = String(req.query.token || '').trim();
+      if (!rawToken || rawToken.length < 16) {
+        return res.status(400).json({
+          success: false,
+          status: 'invalid',
+          message: 'অবৈধ বা অসম্পূর্ণ সাইন-আপ লিংক। অনুগ্রহ করে স্কুল অফিস থেকে সঠিক লিংক সংগ্রহ করুন।',
+        });
+      }
+
+      const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const matched = invites.find((inv: any) => inv && typeof inv.token === 'string' && inv.token === rawToken);
+      if (!matched) {
+        return res.status(404).json({
+          success: false,
+          status: 'invalid',
+          message: 'এই সাইন-আপ লিংকটি সঠিক নয় অথবা বাতিল হয়েছে।',
+        });
+      }
+      if (matched.status === 'revoked') {
+        return res.status(403).json({
+          success: false,
+          status: 'revoked',
+          message: 'স্কুল অফিস কর্তৃক এই আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।',
+        });
+      }
+      if (matched.status !== 'used' && matched.expiresAt && Date.now() > Date.parse(matched.expiresAt)) {
+        return res.status(410).json({
+          success: false,
+          status: 'expired',
+          message: 'এই সাইন-আপ লিংকের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে অফিস থেকে নতুন লিংক নিন।',
+        });
+      }
+
+      return res.json({
+        success: true,
+        invite: {
+          status: matched.status,
+          role: matched.role,
+          registeredNameBn: matched.registeredNameBn,
+          designationBn: matched.designationBn || '',
+          indexNo: matched.indexNo,
+          accountCode: matched.accountCode,
+          classNameBn: matched.classNameBn || '',
+          roll: matched.roll,
+          schoolName: memoryDb?.schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+          usedAt: matched.usedAt || null,
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Invite verification error' });
+    }
+  });
+
+  // 5) Public Isolated Password Creation Completion (Binds ONLY password to pre-registered ID, marks invite used)
+  app.post('/api/auth/invites/complete', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const rawToken = String(req.body?.token || '').trim();
+      const rawPass = normalizeDigitsServer(String(req.body?.newPassword || '')).trim();
+
+      if (!rawToken || rawToken.length < 16) {
+        return res.status(400).json({ success: false, message: 'অবৈধ আমন্ত্রণ টোকেন।' });
+      }
+      if (rawPass.length < 4) {
+        return res.status(400).json({ success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+      }
+      if (isWeakOrDefaultPin(rawPass)) {
+        return res.status(400).json({
+          success: false,
+          message: 'অতিরিক্ত সহজ পাসওয়ার্ড (যেমন 1234 বা 123456) ব্যবহার করা যাবে না। অন্য একটি নিরাপদ পাসওয়ার্ড দিন।',
+        });
+      }
+
+      const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const invIdx = invites.findIndex((inv: any) => inv && inv.token === rawToken);
+      if (invIdx === -1) {
+        return res.status(404).json({ success: false, message: 'আমন্ত্রণ লিংকটি পাওয়া যায়নি।' });
+      }
+      const invite = invites[invIdx];
+      if (invite.status === 'revoked') {
+        return res.status(403).json({ success: false, message: 'এই আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।' });
+      }
+      if (invite.status === 'used') {
+        return res.status(409).json({
+          success: false,
+          code: 'INVITE_ALREADY_USED',
+          message: 'এই আমন্ত্রণ লিংকটি ইতিমধ্যেই ব্যবহৃত হয়েছে! আপনি আপনার তৈরিকৃত পাসওয়ার্ড দিয়ে নিচে থেকে সরাসরি সাইন ইন করতে পারেন।',
+        });
+      }
+      if (invite.expiresAt && Date.now() > Date.parse(invite.expiresAt)) {
+        return res.status(410).json({ success: false, message: 'এই লিংকের মেয়াদ শেষ হয়েছে।' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
+
+      if (invite.role === 'official' || invite.role === 'employee') {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const stIdx = accounts.findIndex(
+          (a: any) => a && (a.id === invite.targetAccountId || a.staffCode === invite.accountCode)
+        );
+        if (stIdx === -1) {
+          return res.status(404).json({ success: false, message: 'নিবন্ধিত স্টাফ অ্যাকাউন্টটি আর সক্রিয় নেই।' });
+        }
+        const targetStaff = accounts[stIdx];
+        const updatedStaff = {
+          ...targetStaff,
+          password: rawPass,
+          indexNo: invite.indexNo || targetStaff.indexNo || targetStaff.staffCode,
+          status: 'active',
+        };
+        const nextAccounts = [...accounts];
+        nextAccounts[stIdx] = updatedStaff;
+
+        const nextInvites = [...invites];
+        nextInvites[invIdx] = { ...invite, status: 'used', usedAt: nowIso };
+
+        saveDatabaseToFile({
+          ...(memoryDb || {}),
+          staffAccounts: nextAccounts,
+          signupInvites: nextInvites,
+          _lastUpdated: nowIso,
+        });
+
+        const safeStaff = { ...updatedStaff };
+        delete (safeStaff as any).password;
+        const normalizedDes = normalizeStaffDesignation(updatedStaff.designationBn);
+        const categoryKey = resolveStaffCategoryKey(updatedStaff, normalizedDes);
+        const officialToken =
+          updatedStaff.role === 'official' ? issueOfficialSessionToken(updatedStaff.id) : undefined;
+
+        return res.json({
+          success: true,
+          alwaysLockDevices,
+          message: 'পাসওয়ার্ড সফলভাবে সেট হয়েছে! আপনার ব্যক্তিগত ড্যাশবোর্ডে প্রবেশ করছেন।',
+          session: {
+            role: updatedStaff.role,
+            accountId: updatedStaff.id,
+            displayName: updatedStaff.nameBn,
+            subLabel: normalizedDes,
+            staffCode: updatedStaff.staffCode,
+            indexNo: updatedStaff.indexNo,
+            designationBn: normalizedDes,
+            categoryKey,
+            lockVersion: Number.isFinite(Number(updatedStaff.unlockEpoch)) ? Number(updatedStaff.unlockEpoch) : 0,
+            ...(officialToken ? { sessionToken: officialToken } : {}),
+          },
+          staff: safeStaff,
+        });
+      }
+
+      // Student invite completion
+      const studentsList: any[] = ensureUniqueStudentCredentials(
+        Array.isArray(memoryDb?.students) ? memoryDb.students : []
+      );
+      const stdIdx = studentsList.findIndex((s: any) => s && s.id === invite.targetAccountId);
+      if (stdIdx === -1) {
+        return res.status(404).json({ success: false, message: 'নিবন্ধিত শিক্ষার্থী রেকর্ডটি পাওয়া যায়নি।' });
+      }
+      const targetStd = studentsList[stdIdx];
+      const portalCode = getStudentPortalIdServer(targetStd);
+      const updatedStd = {
+        ...targetStd,
+        portalUserId: portalCode,
+        indexNo: invite.indexNo || targetStd.indexNo || portalCode,
+        guardianPin: rawPass,
+      };
+      const nextStudents = [...studentsList];
+      nextStudents[stdIdx] = updatedStd;
+
+      const nextInvites = [...invites];
+      nextInvites[invIdx] = { ...invite, status: 'used', usedAt: nowIso };
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        students: nextStudents,
+        signupInvites: nextInvites,
+        _lastUpdated: nowIso,
+      });
+
+      const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const clsObj = classesList.find((c: any) => c.id === updatedStd.classId);
+
+      return res.json({
+        success: true,
+        alwaysLockDevices,
+        message: 'পাসওয়ার্ড সফলভাবে সেট হয়েছে! আপনার ড্যাশবোর্ডে প্রবেশ করছেন।',
+        session: {
+          role: 'student',
+          accountId: updatedStd.id,
+          displayName: updatedStd.nameBn,
+          subLabel: `${clsObj?.nameBn || updatedStd.classId} • রোল ${updatedStd.roll}`,
+          staffCode: portalCode,
+          indexNo: updatedStd.indexNo,
+          lockVersion: Number.isFinite(Number(updatedStd.unlockEpoch)) ? Number(updatedStd.unlockEpoch) : 0,
+        },
+        student: updatedStd,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Invite completion error' });
+    }
+  });
+
+  // 6) Isolated Single-Account Sign-In via already-used Invite Link (Never exposes other accounts or main board)
+  app.post('/api/auth/invites/signin-locked', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const rawToken = String(req.body?.token || '').trim();
+      const rawPass = normalizeDigitsServer(String(req.body?.password || '')).trim();
+      if (!rawToken || !rawPass) {
+        return res.status(400).json({ success: false, message: 'পাসওয়ার্ড দিন।' });
+      }
+
+      const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const invite = invites.find((inv: any) => inv && inv.token === rawToken);
+      if (!invite || invite.status === 'revoked') {
+        return res.status(403).json({ success: false, message: 'অবৈধ বা বাতিলকৃত লিংক।' });
+      }
+
+      const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
+
+      if (invite.role === 'official' || invite.role === 'employee') {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const matched = accounts.find(
+          (a: any) => a && (a.id === invite.targetAccountId || a.staffCode === invite.accountCode)
+        );
+        if (!matched) {
+          return res.status(404).json({ success: false, message: 'অ্যাকাউন্ট পাওয়া যায়নি।' });
+        }
+        const expected = normalizeDigitsServer(matched.password || '').trim();
+        if (rawPass !== expected && rawPass.toLowerCase() !== expected.toLowerCase()) {
+          return res.status(401).json({ success: false, message: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড দিন।' });
+        }
+        const safeStaff = { ...matched };
+        delete (safeStaff as any).password;
+        const normalizedDes = normalizeStaffDesignation(matched.designationBn);
+        const categoryKey = resolveStaffCategoryKey(matched, normalizedDes);
+        const officialToken =
+          matched.role === 'official' ? issueOfficialSessionToken(matched.id) : undefined;
+        return res.json({
+          success: true,
+          alwaysLockDevices,
+          session: {
+            role: matched.role,
+            accountId: matched.id,
+            displayName: matched.nameBn,
+            subLabel: normalizedDes,
+            staffCode: matched.staffCode,
+            indexNo: matched.indexNo || invite.indexNo,
+            designationBn: normalizedDes,
+            categoryKey,
+            lockVersion: Number.isFinite(Number(matched.unlockEpoch)) ? Number(matched.unlockEpoch) : 0,
+            ...(officialToken ? { sessionToken: officialToken } : {}),
+          },
+          staff: safeStaff,
+        });
+      }
+
+      const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const matchedStudent = studentsList.find((s: any) => s && s.id === invite.targetAccountId);
+      if (!matchedStudent) {
+        return res.status(404).json({ success: false, message: 'শিক্ষার্থী অ্যাকাউন্ট পাওয়া যায়নি।' });
+      }
+      const expectedPin = normalizeDigitsServer(matchedStudent.guardianPin || '').trim();
+      if (rawPass.toLowerCase() !== expectedPin.toLowerCase()) {
+        return res.status(401).json({ success: false, message: 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।' });
+      }
+      const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const clsObj = classesList.find((c: any) => c.id === matchedStudent.classId);
+      return res.json({
+        success: true,
+        alwaysLockDevices,
+        session: {
+          role: 'student',
+          accountId: matchedStudent.id,
+          displayName: matchedStudent.nameBn,
+          subLabel: `${clsObj?.nameBn || matchedStudent.classId} • রোল ${matchedStudent.roll}`,
+          staffCode: getStudentPortalIdServer(matchedStudent),
+          indexNo: matchedStudent.indexNo || invite.indexNo,
+          lockVersion: Number.isFinite(Number(matchedStudent.unlockEpoch)) ? Number(matchedStudent.unlockEpoch) : 0,
+        },
+        student: matchedStudent,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Sign in error' });
     }
   });
 
@@ -3323,6 +3859,10 @@ async function startServer() {
       if (!memoryDb) loadDatabaseFromFile();
       const { type, payload } = req.body || {};
       const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
       const requests: any[] = Array.isArray(memoryDb?.admissionRequests) ? memoryDb.admissionRequests : [];
 
       if (type === 'upsert_staff') {

@@ -118,6 +118,7 @@ import {
   getLocalStaffActivities,
   getLocalStaffAttendance,
   getLocalStaffLeaves,
+  getOfficialAuthHeaders,
   safeFetchJson,
   saveLocalStaffAccounts,
   saveLocalStaffActivities,
@@ -1764,7 +1765,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const res = await safeFetchJson('/api/staff/manage', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getOfficialAuthHeaders(),
         body: JSON.stringify({ type: 'upsert_staff', payload: updatedStaff }),
       });
 

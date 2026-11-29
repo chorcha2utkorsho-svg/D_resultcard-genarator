@@ -28,6 +28,7 @@ import { AdmitCardView } from './components/AdmitCardView';
 import { DigitalSecurityGatepassView } from './components/DigitalSecurityGatepassView';
 import { DigitalLibraryView } from './components/DigitalLibraryView';
 import { ClassPartyBadgeView } from './components/ClassPartyBadgeView';
+import { InviteSignupView } from './components/InviteSignupView';
 import { PortalAuthSession, Student } from './types';
 import { getStudentPortalId, normalizeBengaliDigits } from './utils/bengali';
 import {
@@ -71,6 +72,9 @@ function MainContent() {
   const { schoolInfo, updateSchoolInfo, students, classes, staffAccounts } = useSchool();
   const alwaysLockDevices = schoolInfo.alwaysLockDevices !== false;
   const urlGuardianParam = urlParams.get('guardian') || '';
+  const [activeInviteToken, setActiveInviteToken] = useState<string>(() =>
+    (urlParams.get('invite') || '').trim()
+  );
   const isSavedGuardianMode =
     typeof window !== 'undefined' &&
     localStorage.getItem('dlikon_pwa_guardian_mode') === 'true' &&
@@ -409,7 +413,12 @@ function MainContent() {
     setAuthSession(sessionWithVersion);
     setCurrentTab('dashboard');
     if (typeof window !== 'undefined') {
-      if (window.location.search.includes('guardian=') || window.location.search.includes('locked=') || window.location.search.includes('unlock=')) {
+      if (
+        window.location.search.includes('guardian=') ||
+        window.location.search.includes('locked=') ||
+        window.location.search.includes('unlock=') ||
+        window.location.search.includes('invite=')
+      ) {
         window.history.replaceState({}, '', window.location.pathname);
       }
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithVersion));
@@ -499,6 +508,19 @@ function MainContent() {
       }
     }
   };
+
+  // STRICT ISOLATION: Invite-only signup links show ONLY the target person's password creation page (never any board)
+  if (activeInviteToken) {
+    return (
+      <InviteSignupView
+        inviteToken={activeInviteToken}
+        onSignupComplete={(session, matchedStudent, serverAlwaysLock) => {
+          setActiveInviteToken('');
+          handleLoginSuccess(session, matchedStudent, serverAlwaysLock);
+        }}
+      />
+    );
+  }
 
   // PUBLIC GATEWAY: Clean aesthetic Home Page with 3 Portal Sign-In & Sign-Up options
   if (!authSession) {

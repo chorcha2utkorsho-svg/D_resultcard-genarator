@@ -476,13 +476,13 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                 <div>
                   <h4 className="font-bold text-xs sm:text-sm">
                     {schoolInfo.alwaysLockDevices !== false
-                      ? 'প্রোডাকশন ডিভাইস লক চালু (লক্ড মোড)'
-                      : 'ডেভেলপার টেস্ট মোড (লক সাময়িক খোলা)'}
+                      ? 'কঠোর ডিভাইস লক চালু (লক্ড মোড)'
+                      : 'ইনভাইট-সুরক্ষিত স্বাভাবিক মোড (লক মুক্ত)'}
                   </h4>
                   <p className="text-[11px] opacity-85 mt-0.5 leading-relaxed">
                     {schoolInfo.alwaysLockDevices !== false
-                      ? 'শিক্ষার্থী ও কর্মচারী সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে। টেস্ট করতে চাইলে লক খুলুন।'
-                      : 'সব রোলে সাইন আউট চালু আছে। একই ফোনে সব ড্যাশবোর্ড টেস্ট শেষে পুনরায় লক চালু করুন।'}
+                      ? 'শিক্ষার্থী ও কর্মচারী সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে। ব্যক্তিগত ইনভাইট লিংক চালু থাকায় চাইলে লক বন্ধ রাখতে পারেন।'
+                      : 'ডিভাইস লক ছাড়াই প্রত্যেকে নিজের ব্যক্তিগত রেফারেল লিংক ও পাসওয়ার্ড দিয়ে নিরাপদে আলাদা ড্যাশবোর্ড ব্যবহার করতে পারবেন।'}
                   </p>
                 </div>
               </div>
@@ -501,7 +501,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                           ? 'সার্ভার অনুমোদন পাওয়া যায়নি—অনুগ্রহ করে পুনরায় অফিসিয়াল সাইন ইন করুন।'
                           : result
                           ? 'সকল শিক্ষার্থী ও স্টাফের ডিভাইসে স্থায়ী লক চালু হয়েছে।'
-                          : 'ডেভেলপার টেস্ট মোড চালু হয়েছে — এখন সব রোলে সাইন আউট করা যাবে।',
+                          : 'স্বাভাবিক ইনভাইট-সুরক্ষিত মোড চালু হয়েছে — সব রোলে স্বাভাবিকভাবে সাইন আউট করা যাবে।',
                     });
                   } finally {
                     setIsTogglingLock(false);
@@ -510,18 +510,18 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                 className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
                   schoolInfo.alwaysLockDevices !== false
                     ? 'bg-amber-700 hover:bg-amber-800 text-white'
-                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                    : 'bg-slate-700 hover:bg-slate-800 text-white'
                 }`}
               >
                 {schoolInfo.alwaysLockDevices !== false ? (
                   <>
                     <Unlock className="w-3.5 h-3.5" />
-                    <span>টেস্টের জন্য লক খুলুন</span>
+                    <span>ডিভাইস লক বন্ধ করুন</span>
                   </>
                 ) : (
                   <>
                     <Lock className="w-3.5 h-3.5" />
-                    <span>সব ডিভাইস লক করুন</span>
+                    <span>প্রয়োজনে ডিভাইস লক চালু করুন</span>
                   </>
                 )}
               </button>

@@ -43,10 +43,12 @@ import {
   RefreshCw,
   Lock,
   Unlock,
+  Link2,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
 import { DashboardWidget } from './DashboardWidget';
+import { InviteLinkManager } from './InviteLinkManager';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -656,8 +658,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       } else {
         setLockControlFeedback(
           result
-            ? '✓ প্রোডাকশন লক চালু হয়েছে — এখন থেকে শিক্ষার্থী ও স্টাফরা সাইন ইন করলেই ড্যাশবোর্ড লক্ড থাকবে এবং সাইন-আউট করতে পারবে না।'
-            : '✓ ডেভেলপার টেস্ট মোড চালু হয়েছে — এখন আপনি সাইন আউট করে একই স্মার্টফোনে শিক্ষার্থী, শিক্ষক ও সব কর্মচারীর আইডি দিয়ে টেস্ট করতে পারবেন।'
+            ? '✓ কঠোর ডিভাইস লক চালু হয়েছে — এখন থেকে শিক্ষার্থী ও স্টাফরা সাইন ইন করলেই ড্যাশবোর্ড লক্ড থাকবে এবং সাইন-আউট করতে পারবে না।'
+            : '✓ ইনভাইট-সুরক্ষিত স্বাভাবিক মোড চালু হয়েছে — লগইন করা ডিভাইসগুলোতে অযথা লক থাকবে না, এবং প্রত্যেকে নিজের আলাদা ব্যক্তিগত লিংক ও পাসওয়ার্ড দিয়ে নিরাপদে ব্যবহার করতে পারবেন।'
         );
       }
       setTimeout(() => setLockControlFeedback(null), 6500);
@@ -672,6 +674,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalQuestionPapers = questionPapers.length;
 
   const quickActions = [
+    {
+      id: 'invite_links',
+      title: 'ব্যক্তিগত রেফারেল / সাইন-আপ লিংক জেনারেটর',
+      desc: 'ভূমিকা (রোল), বিদ্যালয়ে রেজিস্টর্ডকৃত নাম ও ইনডেক্স নম্বর দিয়ে নিরাপদ ব্যক্তিগত সাইন-আপ লিংক তৈরি ও WhatsApp/মেইল/Messenger-এ পাঠান',
+      icon: Link2,
+      color: 'bg-indigo-700 text-white',
+      badge: 'ইনভাইট সিস্টেম',
+    },
     {
       id: 'party_badge',
       title: 'ক্লাস পার্টি ব্যাজ জেনারেটর (১২টি/A4 PDF)',
@@ -845,6 +855,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="pt-4 flex flex-wrap gap-2.5 justify-center sm:justify-start">
               <button
+                type="button"
+                onClick={() =>
+                  document.getElementById('invite-link-generator')?.scrollIntoView({ behavior: 'smooth' })
+                }
+                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md transition cursor-pointer"
+              >
+                <Link2 className="w-4 h-4 mr-1.5" />
+                রেফারেল / সাইন-আপ লিংক তৈরি
+              </button>
+              <button
                 onClick={() => onNavigate('my_dashboard')}
                 className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-white text-[#0F1E3D] hover:bg-amber-100 shadow-md transition cursor-pointer"
               >
@@ -902,46 +922,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-500/20 rounded-full blur-2xl pointer-events-none"></div>
       </div>
 
-      {/* Developer / Official Device Lock & Multi-Role Test Mode Control */}
+      {/* Invite-Only Access Security Policy & Identity Attribution */}
       <div
         data-testid="developer-device-lock-panel"
         className={`rounded-2xl border p-4 sm:p-5 transition ${
           isGlobalLockOn
             ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
-            : 'bg-amber-50 border-amber-300 text-amber-950'
+            : 'bg-sky-50/80 border-sky-200 text-slate-900'
         }`}
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
-                isGlobalLockOn ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'
+                isGlobalLockOn ? 'bg-emerald-700 text-white' : 'bg-[#0F1E3D] text-amber-300'
               }`}
             >
-              {isGlobalLockOn ? <Lock className="w-5 h-5" /> : <Unlock className="w-5 h-5" />}
+              {isGlobalLockOn ? <Lock className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
             </div>
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold font-serif">
                   {isGlobalLockOn
-                    ? 'প্রোডাকশন লক চালু (সব ইউজার ডিভাইস লক্ড)'
-                    : 'ডেভেলপার টেস্ট মোড (সাময়িক লক খোলা)'}
+                    ? 'কঠোর ডিভাইস লক চালু (সব ইউজার ডিভাইস লক্ড)'
+                    : 'ইনভাইট-ভিত্তিক নিরাপদ প্রবেশাধিকার (ডিভাইস লক ছাড়াই নিরাপদ)'}
                 </h2>
                 <span
                   data-testid="developer-device-lock-status"
                   className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
                     isGlobalLockOn
                       ? 'bg-emerald-700 text-white border-emerald-800'
-                      : 'bg-amber-700 text-white border-amber-800'
+                      : 'bg-emerald-700 text-white border-emerald-800'
                   }`}
                 >
-                  {isGlobalLockOn ? 'LOCKED' : 'TEST MODE'}
+                  {isGlobalLockOn ? 'LOCKED' : 'INVITE SECURED'}
+                </span>
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-white border border-slate-200 text-slate-700">
+                  ডেভেলপার: প্রিন্স_আকাশমেলা
                 </span>
               </div>
               <p className="text-xs opacity-90 leading-relaxed max-w-3xl">
                 {isGlobalLockOn
-                  ? 'বর্তমানে শিক্ষার্থী ও এমপ্লয়ীরা সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে—তারা সাইন আউট বা কমন লগিন পেজে ফিরতে পারবে না। (কোনো লক্ড ফোনে জরুরি আনলক করতে উপরের "লক্ড" ব্যাজে অথবা ড্যাশবোর্ডের নিচে "অফিস পাসওয়ার্ডে আনলক" বোতামে ট্যাপ করে অফিস পাসওয়ার্ড দিন, অথবা এখান থেকে টেস্ট মোড চালু করুন।)'
-                  : 'বর্তমানে লক সাময়িকভাবে খোলা আছে। এখন আপনি সাইন আউট করে এই একই স্মার্টফোনে শিক্ষার্থী, শিক্ষক, একাউন্টেন্ট, দপ্তরী, আয়া ও নৈশ প্রহরীর আইডি-পাসওয়ার্ড দিয়ে সব ড্যাশবোর্ড চেক করতে পারবেন। টেস্ট শেষ হলে "সব ডিভাইস লক করুন" চাপুন।'}
+                  ? 'বর্তমানে শিক্ষার্থী ও এমপ্লয়ীরা সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে—তারা সাইন আউট বা কমন লগিন পেজে ফিরতে পারবে না। (ইনভাইট লিংক চালু থাকায় চাইলে লক খুলে রাখতে পারেন।)'
+                  : 'বর্তমানে জোরপূর্বক স্মার্টফোন লক বন্ধ রয়েছে। নিচের রেফারেল লিংক জেনারেটর থেকে প্রত্যেকের নাম, রোল ও ইনডেক্স নম্বর দিয়ে আলাদা লিংক পাঠান—তিনি শুধু নিজের পাসওয়ার্ড সেট করে নিজ ড্যাশবোর্ডে কাজ করতে পারবেন।'}
               </p>
             </div>
           </div>
@@ -950,10 +973,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('staff_management')}
-              className="px-3.5 py-2 rounded-xl border border-current/25 bg-white/80 hover:bg-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
             >
-              <Briefcase className="w-3.5 h-3.5" />
-              <span>আইডি ও পাসওয়ার্ড তালিকা</span>
+              <Briefcase className="w-3.5 h-3.5 text-indigo-700" />
+              <span>স্টাফ ও আইডি তালিকা</span>
             </button>
             <button
               type="button"
@@ -963,18 +986,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs transition ${
                 isGlobalLockOn
                   ? 'bg-amber-700 hover:bg-amber-800 text-white'
-                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  : 'bg-slate-700 hover:bg-slate-800 text-white'
               }`}
             >
               {isGlobalLockOn ? (
                 <>
                   <Unlock className="w-3.5 h-3.5" />
-                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'টেস্টের জন্য লক খুলুন'}</span>
+                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'ডিভাইস লক বন্ধ করুন'}</span>
                 </>
               ) : (
                 <>
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'সব ডিভাইস লক করুন'}</span>
+                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'প্রয়োজনে ডিভাইস লক চালু করুন'}</span>
                 </>
               )}
             </button>
@@ -986,6 +1009,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Directly Accessible Referral / Personal Invite Signup Link Generator on Signed-In Official Dashboard */}
+      <InviteLinkManager staffAccountsOverride={staffAccounts} />
 
       {/* Live Real-Time Operations Dashboard: Student Attendance by Class + 9-Designation Staff Tracking */}
       <section

@@ -58,6 +58,8 @@ import {
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
+import { resolveLinkedChildrenForAccount } from '../utils/linkedChildren';
+import { Heart } from 'lucide-react';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
@@ -515,6 +517,29 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
   const designationMeta = getDesignationMeta(staffProfile.designationBn);
   const visualMeta = CATEGORY_VISUALS[categoryKey];
   const RoleBadgeIcon = visualMeta.roleBadgeIcon;
+  const isDualTeacher = Boolean(
+    (staffProfile.isAlsoTeacher || session.isAlsoTeacher) && categoryKey !== 'teacher'
+  );
+
+  const effectiveModules = useMemo(() => {
+    if (!isDualTeacher) return visualMeta.modules;
+    const map = new Map<string, CategoryModuleItem>();
+    for (const m of visualMeta.modules) map.set(m.id, m);
+    for (const tm of CATEGORY_VISUALS.teacher.modules) {
+      if (!map.has(tm.id)) map.set(tm.id, tm);
+    }
+    return Array.from(map.values());
+  }, [isDualTeacher, visualMeta.modules]);
+
+  const linkedChildren = useMemo(() => {
+    const resolved = resolveLinkedChildrenForAccount({
+      students,
+      classes,
+      staffAccount: staffProfile,
+    });
+    if (resolved.length > 0) return resolved;
+    return Array.isArray(session.linkedChildren) ? session.linkedChildren : [];
+  }, [students, classes, staffProfile, session.linkedChildren]);
 
   // Match open attendance record (today, or overnight unclosed record within last 18h for নৈশ প্রহরী)
   const myActiveAttendance = useMemo(() => {
@@ -772,10 +797,22 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
               <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white text-balance">
                 {staffProfile.nameBn}
               </h1>
-              <p className="text-sm text-slate-200">{designationMeta.dashboardTitleBn}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-slate-200">{designationMeta.dashboardTitleBn}</p>
+                {isDualTeacher && (
+                  <span className="px-2 py-0.5 rounded-md bg-teal-500/25 border border-teal-300/40 text-teal-100 text-[11px] font-bold">
+                    {designationMeta.labelBn} + শিক্ষক (দ্বৈত ভূমিকা)
+                  </span>
+                )}
+                {linkedChildren.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-bold">
+                    অভিভাবক ({toBengaliNumber(linkedChildren.length)} সন্তান)
+                  </span>
+                )}
+              </div>
               <div className="text-xs text-slate-300 pt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>{visualMeta.workspaceSubtitle}</span>
-                {categoryKey === 'teacher' && assignedClasses.length > 0 && (
+                {(categoryKey === 'teacher' || isDualTeacher) && assignedClasses.length > 0 && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span>
@@ -786,6 +823,16 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                 )}
               </div>
               <div className="pt-2 flex flex-wrap items-center gap-2">
+                {linkedChildren.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('my_children')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 transition cursor-pointer tabular-nums shadow-xs"
+                  >
+                    <Heart className="w-3.5 h-3.5 text-rose-700" />
+                    <span>আমার সন্তান পোর্টাল ({toBengaliNumber(linkedChildren.length)})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1172,13 +1219,15 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-serif font-bold text-slate-900">
-            {designationMeta.labelBn}-এর নির্ধারিত কার্যাবলি ও টুলস
+            {isDualTeacher
+              ? `${designationMeta.labelBn} ও শিক্ষক (দ্বৈত ভূমিকা) কার্যাবলি ও টুলস`
+              : `${designationMeta.labelBn}-এর নির্ধারিত কার্যাবলি ও টুলস`}
           </h2>
-          <span className="text-xs text-slate-500">{visualMeta.modules.length}টি মডিউল সক্রিয়</span>
+          <span className="text-xs text-slate-500">{toBengaliNumber(effectiveModules.length)}টি মডিউল সক্রিয়</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {visualMeta.modules.map((mod) => {
+          {effectiveModules.map((mod) => {
             const Icon = mod.icon;
             return (
               <button

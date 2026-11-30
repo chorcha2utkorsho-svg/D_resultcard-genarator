@@ -138,6 +138,7 @@ interface UseGatepassRealtimeParams {
   portalId?: string | null;
   classId?: string | null;
   roll?: number | null;
+  linkedStudentIds?: string[];
   enabled?: boolean;
 }
 
@@ -214,6 +215,7 @@ export function useGatepassRealtime({
   portalId,
   classId,
   roll,
+  linkedStudentIds,
   enabled = true,
 }: UseGatepassRealtimeParams) {
   const {
@@ -378,6 +380,16 @@ export function useGatepassRealtime({
     }
   }, [enabled, role, effectiveStudentId, effectivePortalId, effectiveClassId, effectiveRoll]);
 
+  const linkedIdsKey = Array.isArray(linkedStudentIds) ? linkedStudentIds.filter(Boolean).join(',') : '';
+  const allLinkedIds = Array.from(
+    new Set(
+      [...(effectiveStudentId ? [effectiveStudentId] : []), ...(linkedStudentIds || [])].filter(
+        Boolean
+      )
+    )
+  );
+  const isGuardianAlertEligible = role === 'student' || allLinkedIds.length > 0;
+
   const isMatchingStudentLog = useCallback(
     (log: SecurityGatepassLog | null | undefined): boolean => {
       if (!log) return false;
@@ -392,6 +404,16 @@ export function useGatepassRealtime({
         Number(log.studentRoll) === Number(effectiveRoll)
       ) {
         return true;
+      }
+      if (allLinkedIds.length > 0) {
+        if (log.studentId && allLinkedIds.includes(log.studentId)) return true;
+        const linkedStd = studentsRef.current.find(
+          (s) =>
+            allLinkedIds.includes(s.id) &&
+            ((logPortal && getStudentPortalId(s).toUpperCase() === logPortal) ||
+              (log.classId && s.classId === log.classId && Number(log.studentRoll) === Number(s.roll)))
+        );
+        if (linkedStd) return true;
       }
       const currentStd =
         studentsRef.current.find(
@@ -409,12 +431,12 @@ export function useGatepassRealtime({
       }
       return false;
     },
-    [effectiveStudentId, effectivePortalId, effectiveClassId, effectiveRoll]
+    [effectiveStudentId, effectivePortalId, effectiveClassId, effectiveRoll, linkedIdsKey]
   );
 
   const triggerAlertForStudent = useCallback(
     (log: SecurityGatepassLog, viaTransport?: 'ws' | 'sse' | 'polling' | 'broadcast' | 'firestore') => {
-      if (role !== 'student' || !isMatchingStudentLog(log)) return;
+      if (!isGuardianAlertEligible || !isMatchingStudentLog(log)) return;
       if (hasPlayedGuardianVoiceLog(log.id)) {
         appendDiagnosticLog('TRIGGER', 'info', `গেটপাস ${log.action === 'exit' ? 'প্রস্থান' : 'প্রবেশ'} আগে থেকেই প্লে করা হয়েছে (deduped)`, {
           detail: `logId=${log.id}`,
@@ -423,17 +445,20 @@ export function useGatepassRealtime({
       }
       markGuardianVoiceLogPlayed(log.id);
 
+      const logPortal = (log.portalUserId || '').trim().toUpperCase();
       const targetStudent =
         studentsRef.current.find(
           (s) =>
-            s.id === (effectiveStudentId || log.studentId) ||
-            (effectivePortalId && getStudentPortalId(s).toUpperCase() === effectivePortalId) ||
-            (effectiveClassId &&
-              effectiveRoll &&
-              s.classId === effectiveClassId &&
-              Number(s.roll) === Number(effectiveRoll))
+            (log.studentId && s.id === log.studentId) ||
+            (logPortal && getStudentPortalId(s).toUpperCase() === logPortal) ||
+            (log.classId &&
+              log.studentRoll &&
+              s.classId === log.classId &&
+              Number(s.roll) === Number(log.studentRoll)) ||
+            (effectiveStudentId && s.id === effectiveStudentId) ||
+            (effectivePortalId && getStudentPortalId(s).toUpperCase() === effectivePortalId)
         ) ||
-        ({ id: effectiveStudentId || log.studentId, nameBn: log.studentNameBn || 'আপনার সন্তান' } as any);
+        ({ id: log.studentId || effectiveStudentId, nameBn: log.studentNameBn || 'আপনার সন্তান' } as any);
 
       const action: 'entry' | 'exit' = log.action === 'exit' ? 'exit' : 'entry';
       const currentSchedule = scheduleRef.current;
@@ -512,11 +537,9 @@ export function useGatepassRealtime({
       });
     },
     [
-      role,
+      isGuardianAlertEligible,
       effectiveStudentId,
       effectivePortalId,
-      effectiveClassId,
-      effectiveRoll,
       isMatchingStudentLog,
       appendDiagnosticLog,
     ]
@@ -543,7 +566,7 @@ export function useGatepassRealtime({
 
   // Pre-warm Bengali voice MP3 cache so incoming alerts play instantaneously (0ms fetch delay)
   useEffect(() => {
-    if (!enabled || role !== 'student' || !resolvedStudent) return;
+    if (!enabled || !isGuardianAlertEligible || !resolvedStudent) return;
     const timer = setTimeout(() => {
       void prewarmGuardianVoiceCache(resolvedStudent, schoolInfo.dailySchedule);
     }, 500);
@@ -556,11 +579,11 @@ export function useGatepassRealtime({
       clearTimeout(timer);
       unsubUnlock();
     };
-  }, [enabled, role, resolvedStudent?.id, resolvedStudent?.nameBn, schoolInfo.dailySchedule]);
+  }, [enabled, isGuardianAlertEligible, resolvedStudent?.id, resolvedStudent?.nameBn, schoolInfo.dailySchedule]);
 
   // Unlock mobile audio strictly on real tap/click activation gestures (never false-positive passive scroll)
   useEffect(() => {
-    if (!enabled || role !== 'student' || typeof window === 'undefined') return;
+    if (!enabled || !isGuardianAlertEligible || typeof window === 'undefined') return;
 
     const handleActivationGesture = () => {
       unlockMobileAudioAndSpeech(true);
@@ -578,17 +601,17 @@ export function useGatepassRealtime({
       window.removeEventListener('touchend', handleActivationGesture, { capture: true });
       window.removeEventListener('keydown', handleActivationGesture, { capture: true });
     };
-  }, [enabled, role]);
+  }, [enabled, isGuardianAlertEligible]);
 
   // Reset context log baseline whenever signed-in student changes
   useEffect(() => {
     hasContextLogsBaselineRef.current = false;
-  }, [effectiveStudentId, effectivePortalId]);
+  }, [effectiveStudentId, effectivePortalId, linkedIdsKey]);
 
   // React to securityLogs changes in SchoolContext (handles Cloud Firestore onSnapshot & /api/school-data cross-device bridge)
   useEffect(() => {
-    if (!enabled || role !== 'student') return;
-    if (!effectiveStudentId && !effectivePortalId && !(effectiveClassId && effectiveRoll)) return;
+    if (!enabled || !isGuardianAlertEligible) return;
+    if (allLinkedIds.length === 0 && !effectiveStudentId && !effectivePortalId && !(effectiveClassId && effectiveRoll)) return;
 
     const hasServerClock = clockOffsetRef.current !== null;
     const nowMs = Date.now() + (clockOffsetRef.current ?? 0);
@@ -646,7 +669,8 @@ export function useGatepassRealtime({
     }
   }, [
     enabled,
-    role,
+    isGuardianAlertEligible,
+    linkedIdsKey,
     securityLogs,
     effectiveStudentId,
     effectivePortalId,
@@ -842,7 +866,7 @@ export function useGatepassRealtime({
           addSecurityLogRef.current(item, { suppressAutoPush: true });
           markGatepassLogSeen(item.id);
           if (
-            role === 'student' &&
+            isGuardianAlertEligible &&
             isMatchingStudentLogRef.current(item) &&
             !hasPlayedGuardianVoiceLog(item.id)
           ) {
@@ -885,7 +909,7 @@ export function useGatepassRealtime({
         setLastSignalAt(clientNow);
         setLastSignalTransport(viaTransport);
 
-        const matched = role === 'student' ? isMatchingStudentLogRef.current(incomingLog) : false;
+        const matched = isGuardianAlertEligible ? isMatchingStudentLogRef.current(incomingLog) : false;
         if (matched) {
           appendDiagnosticLogRef.current(
             'SIGNAL',
@@ -906,7 +930,7 @@ export function useGatepassRealtime({
             suppressAutoPush: true,
           });
         }
-        if (role === 'student' && matched) {
+        if (isGuardianAlertEligible && matched) {
           triggerAlertForStudentRef.current(incomingLog, viaTransport);
         }
         return;
@@ -1090,7 +1114,7 @@ export function useGatepassRealtime({
         for (const log of sorted) {
           if (log && log.id) {
             const isNewGuardianAlert =
-              role === 'student' &&
+              isGuardianAlertEligible &&
               isMatchingStudentLogRef.current(log) &&
               !hasPlayedGuardianVoiceLog(log.id) &&
               !log.guardianAcknowledged;
@@ -1414,7 +1438,7 @@ export function useGatepassRealtime({
     foundCount: number;
     latestLog: SecurityGatepassLog | null;
   }> => {
-    if (role === 'student') {
+    if (isGuardianAlertEligible) {
       unlockMobileAudioAndSpeech(true);
       if (isGuardianAudioEnabledPref()) {
         setGuardianLiveWatchActive(true);
@@ -1432,7 +1456,7 @@ export function useGatepassRealtime({
       foundCount: number;
       latestLog: SecurityGatepassLog | null;
     } => {
-      if (role !== 'student' || cloudPulledLogs.length === 0) {
+      if (!isGuardianAlertEligible || cloudPulledLogs.length === 0) {
         return { foundCount: 0, latestLog: null };
       }
       const matching = cloudPulledLogs.filter((l) => isMatchingStudentLog(l));
@@ -1523,7 +1547,7 @@ export function useGatepassRealtime({
         if (!item || !item.id) continue;
         addSecurityLog(item, { suppressAutoPush: true });
         markGatepassLogSeen(item.id);
-        if (role === 'student' && isMatchingStudentLog(item)) {
+        if (isGuardianAlertEligible && isMatchingStudentLog(item)) {
           matchingCount += 1;
           if (
             !newestMatching ||

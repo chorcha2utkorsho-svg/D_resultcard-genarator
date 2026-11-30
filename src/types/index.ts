@@ -691,6 +691,10 @@ export interface StaffAccount {
   status: 'active' | 'pending';
   unlockEpoch?: number;
   avatarUrl?: string;
+  isAlsoTeacher?: boolean;
+  isExpatInvestor?: boolean;
+  profitSharePct?: number;
+  linkedStudentIds?: string[];
   createdAt: string;
 }
 
@@ -768,6 +772,32 @@ export interface AdmissionSignupRequest {
   createdAt: string;
 }
 
+export interface LinkedChildSummary {
+  studentId: string;
+  nameBn: string;
+  classId: string;
+  classNameBn: string;
+  roll: number;
+  portalCode: string;
+}
+
+export interface EntrepreneurProfitPayout {
+  id: string;
+  staffId: string;
+  staffNameBn: string;
+  monthLabel: string;
+  grossCollection: number;
+  totalExpense: number;
+  netProfit: number;
+  sharePct: number;
+  payoutAmount: number;
+  paymentMethod: 'ব্যাংক ট্রান্সফার' | 'বিকাশ / নগদ' | 'নগদ ক্যাশ' | 'অন্যান্য';
+  referenceNote?: string;
+  paidAt: string;
+  recordedBy: string;
+  createdAt: string;
+}
+
 export interface PortalAuthSession {
   role: PortalRole;
   accountId: string;
@@ -779,6 +809,10 @@ export interface PortalAuthSession {
   categoryKey?: StaffCategoryKey;
   lockVersion?: number;
   sessionToken?: string;
+  linkedChildren?: LinkedChildSummary[];
+  isAlsoTeacher?: boolean;
+  isExpatInvestor?: boolean;
+  profitSharePct?: number;
 }
 
 export interface SignupInvite {

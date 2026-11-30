@@ -17,6 +17,7 @@ import {
   resolveStaffCategoryKey,
 } from './staffDesignations';
 import { ensureUniqueStudentCredentials } from './credentialGenerator';
+import { resolveLinkedChildrenForAccount } from './linkedChildren';
 
 const LOCAL_STAFF_KEY = 'dlikon_local_staff_accounts_v2';
 const LOCAL_STAFF_ATT_KEY = 'dlikon_local_staff_attendance_v1';
@@ -303,6 +304,11 @@ export function authenticateLocally(params: {
 
     const normalizedDes = normalizeStaffDesignation(matched.designationBn);
     const meta = getDesignationMeta(normalizedDes);
+    const linkedChildren = resolveLinkedChildrenForAccount({
+      students: studentPool,
+      classes: Array.isArray(classes) ? classes : [],
+      staffAccount: matched,
+    });
     return {
       success: true,
       session: {
@@ -311,9 +317,14 @@ export function authenticateLocally(params: {
         displayName: matched.nameBn,
         subLabel: normalizedDes,
         staffCode: matched.staffCode,
+        indexNo: matched.indexNo,
         designationBn: normalizedDes,
         categoryKey: resolveStaffCategoryKey(matched, meta.labelBn),
         lockVersion: typeof matched.unlockEpoch === 'number' ? matched.unlockEpoch : 0,
+        ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+        ...(matched.isAlsoTeacher ? { isAlsoTeacher: true } : {}),
+        ...(matched.isExpatInvestor ? { isExpatInvestor: true } : {}),
+        ...(typeof matched.profitSharePct === 'number' ? { profitSharePct: matched.profitSharePct } : {}),
       },
     };
   }
@@ -408,6 +419,11 @@ export function authenticateLocally(params: {
   }
 
   const clsObj = Array.isArray(classes) ? classes.find((c) => c.id === matchedStudent!.classId) : undefined;
+  const linkedChildren = resolveLinkedChildrenForAccount({
+    students: studentPool,
+    classes: Array.isArray(classes) ? classes : [],
+    primaryStudent: matchedStudent,
+  });
   return {
     success: true,
     session: {
@@ -417,6 +433,7 @@ export function authenticateLocally(params: {
       subLabel: `${clsObj?.nameBn || matchedStudent.classId} • রোল ${matchedStudent.roll}`,
       staffCode: getStudentPortalId(matchedStudent),
       lockVersion: typeof matchedStudent.unlockEpoch === 'number' ? matchedStudent.unlockEpoch : 0,
+      ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
     },
     student: matchedStudent,
   };

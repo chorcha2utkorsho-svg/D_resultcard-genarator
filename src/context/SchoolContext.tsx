@@ -38,6 +38,7 @@ import {
   StaffLeaveRequest,
   StaffLeaveType,
   ExamRoutine,
+  EntrepreneurProfitPayout,
 } from '../types';
 import { idbSet, idbGet } from '../utils/indexedDbStorage';
 import { compressImageBase64 } from '../utils/imageCompressor';
@@ -489,9 +490,18 @@ interface SchoolContextType {
         | 'overtimeHourlyRate'
         | 'status'
         | 'unlockEpoch'
+        | 'isAlsoTeacher'
+        | 'isExpatInvestor'
+        | 'profitSharePct'
+        | 'linkedStudentIds'
       >
     >
   ) => Promise<StaffAccount | null>;
+  entrepreneurPayouts: EntrepreneurProfitPayout[];
+  addEntrepreneurPayout: (
+    payout: Omit<EntrepreneurProfitPayout, 'id' | 'createdAt'>
+  ) => EntrepreneurProfitPayout;
+  deleteEntrepreneurPayout: (payoutId: string) => void;
   dismissStaffConfirmation: () => void;
   toggleGlobalDeviceLock: (alwaysLocked: boolean) => Promise<boolean>;
   remoteUnlockAccount: (targetType: 'staff' | 'student', accountId: string) => Promise<number | null>;
@@ -738,6 +748,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [staffActivities, setStaffActivities] = useState<StaffActivityLog[]>(() =>
     getLocalStaffActivities()
   );
+  const [entrepreneurPayouts, setEntrepreneurPayouts] = useState<EntrepreneurProfitPayout[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_entrepreneur_payouts`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [latestStaffConfirmation, setLatestStaffConfirmation] =
     useState<StaffAttendanceRealtimeEvent | null>(null);
   const [staffConfirmationFeed, setStaffConfirmationFeed] = useState<StaffAttendanceRealtimeEvent[]>([]);
@@ -801,6 +819,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save exam routines', e);
     }
   }, [examRoutines]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_entrepreneur_payouts`, JSON.stringify(entrepreneurPayouts));
+    } catch (e) {
+      console.error('Failed to save entrepreneur payouts', e);
+    }
+  }, [entrepreneurPayouts]);
 
   useEffect(() => {
     try {
@@ -1748,6 +1774,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           | 'overtimeHourlyRate'
           | 'status'
           | 'unlockEpoch'
+          | 'isAlsoTeacher'
+          | 'isExpatInvestor'
+          | 'profitSharePct'
+          | 'linkedStudentIds'
         >
       >
     ): Promise<StaffAccount | null> => {
@@ -1795,6 +1825,23 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     []
   );
+
+  const addEntrepreneurPayout = useCallback(
+    (payout: Omit<EntrepreneurProfitPayout, 'id' | 'createdAt'>): EntrepreneurProfitPayout => {
+      const entry: EntrepreneurProfitPayout = {
+        ...payout,
+        id: `payout_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setEntrepreneurPayouts((prev) => [entry, ...prev]);
+      return entry;
+    },
+    []
+  );
+
+  const deleteEntrepreneurPayout = useCallback((payoutId: string) => {
+    setEntrepreneurPayouts((prev) => prev.filter((p) => p.id !== payoutId));
+  }, []);
 
   const getOfficialAuthHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -2622,6 +2669,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     attendanceRecords,
     calendarEvents,
     examRoutines,
+    entrepreneurPayouts,
     feeHeads,
     feeInvoices,
     feeReceipts,
@@ -2643,6 +2691,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       attendanceRecords,
       calendarEvents,
       examRoutines,
+      entrepreneurPayouts,
       feeHeads,
       feeInvoices,
       feeReceipts,
@@ -3118,6 +3167,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setExamRoutines(db.examRoutines as ExamRoutine[]);
               }
             }
+            if (Array.isArray(db.entrepreneurPayouts)) {
+              if (JSON.stringify(latestStateRef.current.entrepreneurPayouts) !== JSON.stringify(db.entrepreneurPayouts)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setEntrepreneurPayouts(db.entrepreneurPayouts as EntrepreneurProfitPayout[]);
+              }
+            }
 
             // Keep anySliceChanged visible cleanly without synchronously clearing suppressNextAutoPushRef when state changed
             void anySliceChanged;
@@ -3329,6 +3385,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     securityLogs,
     calendarEvents,
     examRoutines,
+    entrepreneurPayouts,
     libraryMaterials,
     pushToServer,
   ]);
@@ -6251,6 +6308,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addStaffActivity,
         deleteStaffActivity,
         updateStaffAccountConfig,
+        entrepreneurPayouts,
+        addEntrepreneurPayout,
+        deleteEntrepreneurPayout,
         dismissStaffConfirmation,
         toggleGlobalDeviceLock,
         remoteUnlockAccount,

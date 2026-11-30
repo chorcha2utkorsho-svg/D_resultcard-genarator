@@ -18,6 +18,7 @@ import {
   isWeakOrDefaultPin,
 } from './src/utils/credentialGenerator.ts';
 import { computeExamDetailsForScan, isExamQrPayload } from './src/utils/examRoutine.ts';
+import { resolveLinkedChildrenForAccount } from './src/utils/linkedChildren.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1183,6 +1184,19 @@ async function startServer() {
           ? existingExamRoutines
           : incomingExamRoutines;
 
+      const existingPayouts: any[] = Array.isArray(memoryDb?.entrepreneurPayouts)
+        ? memoryDb.entrepreneurPayouts
+        : [];
+      const incomingPayouts: any[] | null = Array.isArray(incoming.entrepreneurPayouts)
+        ? incoming.entrepreneurPayouts
+        : null;
+      const mergedEntrepreneurPayouts =
+        incomingPayouts === null
+          ? existingPayouts
+          : incomingPayouts.length === 0 && existingPayouts.length > 0 && !incoming.isExplicitClearPayouts
+          ? existingPayouts
+          : incomingPayouts;
+
       const payload = {
         ...incoming,
         schoolInfo: resolvedSchoolInfo,
@@ -1193,6 +1207,7 @@ async function startServer() {
           ? []
           : existingScannerAuditLogs,
         examRoutines: mergedExamRoutines,
+        entrepreneurPayouts: mergedEntrepreneurPayouts,
         libraryMaterials:
           incomingLib.length === 0 && serverLib.length > 0 && !incoming.isExplicitClearLibrary
             ? serverLib
@@ -2584,6 +2599,11 @@ async function startServer() {
         const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
         const officialToken =
           matched.role === 'official' ? issueOfficialSessionToken(matched.id) : undefined;
+        const linkedChildren = resolveLinkedChildrenForAccount({
+          students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
+          classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
+          staffAccount: matched,
+        });
         return res.json({
           success: true,
           alwaysLockDevices,
@@ -2593,10 +2613,15 @@ async function startServer() {
             displayName: matched.nameBn,
             subLabel: normalizedDes,
             staffCode: matched.staffCode,
+            indexNo: matched.indexNo,
             designationBn: normalizedDes,
             categoryKey,
             lockVersion: Number.isFinite(Number(matched.unlockEpoch)) ? Number(matched.unlockEpoch) : 0,
             ...(officialToken ? { sessionToken: officialToken } : {}),
+            ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+            ...(matched.isAlsoTeacher ? { isAlsoTeacher: true } : {}),
+            ...(matched.isExpatInvestor ? { isExpatInvestor: true } : {}),
+            ...(typeof matched.profitSharePct === 'number' ? { profitSharePct: matched.profitSharePct } : {}),
           },
           staff: safeStaff,
         });
@@ -2709,6 +2734,11 @@ async function startServer() {
         const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
         const clsObj = classesList.find((c) => c.id === matchedStudent.classId);
         const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
+        const linkedChildren = resolveLinkedChildrenForAccount({
+          students: studentsList,
+          classes: classesList,
+          primaryStudent: matchedStudent,
+        });
 
         return res.json({
           success: true,
@@ -2720,6 +2750,7 @@ async function startServer() {
             subLabel: `${clsObj?.nameBn || matchedStudent.classId} • রোল ${matchedStudent.roll}`,
             staffCode: getStudentPortalIdServer(matchedStudent),
             lockVersion: Number.isFinite(Number(matchedStudent.unlockEpoch)) ? Number(matchedStudent.unlockEpoch) : 0,
+            ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
           },
           student: matchedStudent,
         });
@@ -2746,7 +2777,21 @@ async function startServer() {
         });
       }
 
-      const { role, nameBn, designationBn, phone, email, password, department, assignedClassIds, indexNo } = req.body || {};
+      const {
+        role,
+        nameBn,
+        designationBn,
+        phone,
+        email,
+        password,
+        department,
+        assignedClassIds,
+        indexNo,
+        isAlsoTeacher,
+        isExpatInvestor,
+        profitSharePct,
+        linkedStudentIds,
+      } = req.body || {};
 
       if (!nameBn || !phone || !password) {
         return res.status(400).json({ success: false, message: 'নাম, মোবাইল নম্বর ও পাসওয়ার্ড আবশ্যক।' });
@@ -2795,6 +2840,10 @@ async function startServer() {
         baseMonthlySalary: desMeta.defaultBaseSalary,
         dailyShiftHours: desMeta.defaultShiftHours,
         overtimeHourlyRate: desMeta.defaultOvertimeRatePerHour,
+        ...(typeof isAlsoTeacher === 'boolean' ? { isAlsoTeacher } : {}),
+        ...(typeof isExpatInvestor === 'boolean' ? { isExpatInvestor } : {}),
+        ...(Number.isFinite(Number(profitSharePct)) ? { profitSharePct: Math.max(0, Math.min(100, Number(profitSharePct))) } : {}),
+        ...(Array.isArray(linkedStudentIds) ? { linkedStudentIds: linkedStudentIds.filter(Boolean) } : {}),
         status: 'active',
         createdAt: new Date().toISOString(),
       };
@@ -2811,6 +2860,11 @@ async function startServer() {
       const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
       const officialToken =
         newStaff.role === 'official' ? issueOfficialSessionToken(newStaff.id) : undefined;
+      const linkedChildren = resolveLinkedChildrenForAccount({
+        students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
+        classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
+        staffAccount: newStaff,
+      });
 
       return res.json({
         success: true,
@@ -2825,6 +2879,10 @@ async function startServer() {
           designationBn: newStaff.designationBn,
           categoryKey: newStaff.categoryKey,
           ...(officialToken ? { sessionToken: officialToken } : {}),
+          ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+          ...(newStaff.isAlsoTeacher ? { isAlsoTeacher: true } : {}),
+          ...(newStaff.isExpatInvestor ? { isExpatInvestor: true } : {}),
+          ...(typeof newStaff.profitSharePct === 'number' ? { profitSharePct: newStaff.profitSharePct } : {}),
         },
         staff: safeStaff,
       });
@@ -2916,6 +2974,11 @@ async function startServer() {
       const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
       const clsObj = classesList.find((c) => c.id === updatedStudent.classId);
       const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
+      const linkedChildren = resolveLinkedChildrenForAccount({
+        students: nextStudents,
+        classes: classesList,
+        primaryStudent: updatedStudent,
+      });
 
       return res.json({
         success: true,
@@ -2928,6 +2991,7 @@ async function startServer() {
           subLabel: `${clsObj?.nameBn || updatedStudent.classId} • রোল ${updatedStudent.roll}`,
           staffCode: portalCode,
           lockVersion: currentUnlockEpoch,
+          ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
         },
         student: updatedStudent,
       });
@@ -3330,6 +3394,11 @@ async function startServer() {
         const categoryKey = resolveStaffCategoryKey(updatedStaff, normalizedDes);
         const officialToken =
           updatedStaff.role === 'official' ? issueOfficialSessionToken(updatedStaff.id) : undefined;
+        const linkedChildren = resolveLinkedChildrenForAccount({
+          students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
+          classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
+          staffAccount: updatedStaff,
+        });
 
         return res.json({
           success: true,
@@ -3346,6 +3415,10 @@ async function startServer() {
             categoryKey,
             lockVersion: Number.isFinite(Number(updatedStaff.unlockEpoch)) ? Number(updatedStaff.unlockEpoch) : 0,
             ...(officialToken ? { sessionToken: officialToken } : {}),
+            ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+            ...(updatedStaff.isAlsoTeacher ? { isAlsoTeacher: true } : {}),
+            ...(updatedStaff.isExpatInvestor ? { isExpatInvestor: true } : {}),
+            ...(typeof updatedStaff.profitSharePct === 'number' ? { profitSharePct: updatedStaff.profitSharePct } : {}),
           },
           staff: safeStaff,
         });
@@ -3382,6 +3455,11 @@ async function startServer() {
 
       const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
       const clsObj = classesList.find((c: any) => c.id === updatedStd.classId);
+      const linkedChildren = resolveLinkedChildrenForAccount({
+        students: nextStudents,
+        classes: classesList,
+        primaryStudent: updatedStd,
+      });
 
       return res.json({
         success: true,
@@ -3395,6 +3473,7 @@ async function startServer() {
           staffCode: portalCode,
           indexNo: updatedStd.indexNo,
           lockVersion: Number.isFinite(Number(updatedStd.unlockEpoch)) ? Number(updatedStd.unlockEpoch) : 0,
+          ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
         },
         student: updatedStd,
       });
@@ -3439,6 +3518,11 @@ async function startServer() {
         const categoryKey = resolveStaffCategoryKey(matched, normalizedDes);
         const officialToken =
           matched.role === 'official' ? issueOfficialSessionToken(matched.id) : undefined;
+        const linkedChildren = resolveLinkedChildrenForAccount({
+          students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
+          classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
+          staffAccount: matched,
+        });
         return res.json({
           success: true,
           alwaysLockDevices,
@@ -3453,6 +3537,10 @@ async function startServer() {
             categoryKey,
             lockVersion: Number.isFinite(Number(matched.unlockEpoch)) ? Number(matched.unlockEpoch) : 0,
             ...(officialToken ? { sessionToken: officialToken } : {}),
+            ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+            ...(matched.isAlsoTeacher ? { isAlsoTeacher: true } : {}),
+            ...(matched.isExpatInvestor ? { isExpatInvestor: true } : {}),
+            ...(typeof matched.profitSharePct === 'number' ? { profitSharePct: matched.profitSharePct } : {}),
           },
           staff: safeStaff,
         });
@@ -3469,6 +3557,11 @@ async function startServer() {
       }
       const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
       const clsObj = classesList.find((c: any) => c.id === matchedStudent.classId);
+      const linkedChildren = resolveLinkedChildrenForAccount({
+        students: studentsList,
+        classes: classesList,
+        primaryStudent: matchedStudent,
+      });
       return res.json({
         success: true,
         alwaysLockDevices,
@@ -3480,6 +3573,7 @@ async function startServer() {
           staffCode: getStudentPortalIdServer(matchedStudent),
           indexNo: matchedStudent.indexNo || invite.indexNo,
           lockVersion: Number.isFinite(Number(matchedStudent.unlockEpoch)) ? Number(matchedStudent.unlockEpoch) : 0,
+          ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
         },
         student: matchedStudent,
       });
@@ -3874,6 +3968,14 @@ async function startServer() {
           categoryKey: resolveStaffCategoryKey(payload, normalizedDes),
           role: payload?.role || desMeta.defaultRole,
           unlockEpoch: Number.isFinite(Number(payload?.unlockEpoch)) ? Number(payload.unlockEpoch) : 0,
+          ...(typeof payload?.isAlsoTeacher === 'boolean' ? { isAlsoTeacher: payload.isAlsoTeacher } : {}),
+          ...(typeof payload?.isExpatInvestor === 'boolean' ? { isExpatInvestor: payload.isExpatInvestor } : {}),
+          ...(payload?.profitSharePct !== undefined && Number.isFinite(Number(payload.profitSharePct))
+            ? { profitSharePct: Math.max(0, Math.min(100, Number(payload.profitSharePct))) }
+            : {}),
+          ...(Array.isArray(payload?.linkedStudentIds)
+            ? { linkedStudentIds: payload.linkedStudentIds.filter((x: any) => typeof x === 'string' && x.trim()) }
+            : {}),
         };
         const idx = accounts.findIndex((a: any) => a.id === enrichedPayload.id);
         const nextAccounts = idx !== -1

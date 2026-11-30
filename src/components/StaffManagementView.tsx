@@ -19,15 +19,19 @@ import {
   RefreshCw,
   Printer,
   Link2,
-  Copy,
-  Mail,
-  MessageCircle,
-  Share2,
-  Ban,
+  Globe2,
+  Heart,
+  TrendingUp,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { AdmissionSignupRequest, PortalRole, SignupInvite, StaffAccount, StaffAttendanceRecord } from '../types';
-import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import {
+  AdmissionSignupRequest,
+  EntrepreneurProfitPayout,
+  StaffAccount,
+  StaffAttendanceRecord,
+} from '../types';
+import { toBengaliNumber } from '../utils/bengali';
+import { InviteLinkManager, InvitePresetTrigger } from './InviteLinkManager';
 import { SchoolLogo } from './SchoolLogo';
 import {
   getLocalStaffAccounts,
@@ -65,6 +69,9 @@ export const StaffManagementView: React.FC = () => {
     toggleGlobalDeviceLock,
     remoteUnlockAccount,
     regenerateStaffPasswords,
+    entrepreneurPayouts,
+    addEntrepreneurPayout,
+    deleteEntrepreneurPayout,
   } = useSchool();
 
   const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>(() =>
@@ -81,19 +88,7 @@ export const StaffManagementView: React.FC = () => {
   const [confirmRegenAllStaff, setConfirmRegenAllStaff] = useState(false);
   const [showPrintStaffCards, setShowPrintStaffCards] = useState(false);
   const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
-
-  // Personal Invite Link Manager State
-  const [invites, setInvites] = useState<SignupInvite[]>([]);
-  const [inviteRole, setInviteRole] = useState<PortalRole>('employee');
-  const [inviteTargetId, setInviteTargetId] = useState<string>('');
-  const [inviteClassId, setInviteClassId] = useState<string>(() => classes[0]?.id || 'class_4');
-  const [inviteNameBn, setInviteNameBn] = useState<string>('');
-  const [inviteIndexNo, setInviteIndexNo] = useState<string>('');
-  const [invitePhone, setInvitePhone] = useState<string>('');
-  const [inviteEmail, setInviteEmail] = useState<string>('');
-  const [creatingInvite, setCreatingInvite] = useState<boolean>(false);
-  const [latestCreatedInvite, setLatestCreatedInvite] = useState<SignupInvite | null>(null);
-  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+  const [invitePreset, setInvitePreset] = useState<InvitePresetTrigger | null>(null);
 
   // New staff form
   const [role, setRole] = useState<'employee' | 'official'>('employee');
@@ -103,12 +98,29 @@ export const StaffManagementView: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState(() => generateStaffPassword('ST'));
 
-  // Inline salary / shift edit state
+  // Inline salary / shift / multi-role / linked-children edit state
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
   const [editSalary, setEditSalary] = useState<string>('');
   const [editShiftHours, setEditShiftHours] = useState<string>('');
   const [editOtRate, setEditOtRate] = useState<string>('');
   const [editPassword, setEditPassword] = useState<string>('');
+  const [editIsAlsoTeacher, setEditIsAlsoTeacher] = useState<boolean>(false);
+  const [editIsExpatInvestor, setEditIsExpatInvestor] = useState<boolean>(false);
+  const [editProfitSharePct, setEditProfitSharePct] = useState<string>('0');
+  const [editLinkedStudentIds, setEditLinkedStudentIds] = useState<string[]>([]);
+  const [childPickId, setChildPickId] = useState<string>('');
+
+  // Entrepreneur profit payout form state
+  const [payoutStaffId, setPayoutStaffId] = useState<string>('');
+  const [payoutMonthLabel, setPayoutMonthLabel] = useState<string>('নভেম্বর ২০২৬');
+  const [payoutGross, setPayoutGross] = useState<string>('');
+  const [payoutExpense, setPayoutExpense] = useState<string>('');
+  const [payoutMethod, setPayoutMethod] =
+    useState<EntrepreneurProfitPayout['paymentMethod']>('ব্যাংক ট্রান্সফার');
+  const [payoutPaidAt, setPayoutPaidAt] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [payoutNote, setPayoutNote] = useState<string>('');
 
   const loadOverview = async () => {
     setLoading(true);
@@ -142,18 +154,8 @@ export const StaffManagementView: React.FC = () => {
     }
   };
 
-  const loadInvites = async () => {
-    const res = await safeFetchJson('/api/auth/invites', {
-      headers: getOfficialAuthHeaders(),
-    });
-    if (res.reachable && res.ok && res.data?.success && Array.isArray(res.data.invites)) {
-      setInvites(res.data.invites);
-    }
-  };
-
   useEffect(() => {
     void loadOverview();
-    void loadInvites();
   }, []);
 
   useEffect(() => {
@@ -171,161 +173,6 @@ export const StaffManagementView: React.FC = () => {
   const showToast = (msg: string) => {
     setFeedback(msg);
     setTimeout(() => setFeedback(null), 5000);
-  };
-
-  const buildInviteUrl = (token: string): string => {
-    if (typeof window === 'undefined') return `?invite=${encodeURIComponent(token)}`;
-    return `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(token)}`;
-  };
-
-  const buildInviteMessageText = (inv: SignupInvite): string => {
-    const url = buildInviteUrl(inv.token);
-    const school = schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী';
-    const roleText =
-      inv.role === 'official'
-        ? 'অফিসিয়াল প্রশাসন'
-        : inv.role === 'student'
-        ? 'শিক্ষার্থী ও অভিভাবক'
-        : 'এমপ্লয়ী ও শিক্ষক';
-    return `আসসালামু আলাইকুম ${inv.registeredNameBn},\n${school}-এর ডিজিটাল পোর্টালে আপনার (${roleText}) অ্যাকাউন্ট সক্রিয় করতে নিচের ব্যক্তিগত সাইন-আপ লিংকটি খুলুন এবং নিজের পাসওয়ার্ড সেট করুন।\nইনডেক্স / আইডি: ${inv.indexNo}\nলিংক: ${url}`;
-  };
-
-  const handleSelectInviteTarget = (nextRole: PortalRole, targetId: string) => {
-    setInviteRole(nextRole);
-    setInviteTargetId(targetId);
-    if (nextRole === 'student') {
-      const std = students.find((s) => s.id === targetId);
-      if (std) {
-        setInviteNameBn(std.nameBn);
-        setInviteIndexNo(std.indexNo || getStudentPortalId(std));
-        setInvitePhone(std.guardianPhone || std.fatherPhone || std.motherPhone || '');
-        setInviteEmail('');
-      }
-    } else {
-      const st = staffAccounts.find((a) => a.id === targetId);
-      if (st) {
-        setInviteNameBn(st.nameBn);
-        setInviteIndexNo(st.indexNo || st.staffCode);
-        setInvitePhone(st.phone || '');
-        setInviteEmail(st.email || '');
-      }
-    }
-  };
-
-  const handleCreateInviteLink = async (
-    e?: React.FormEvent,
-    override?: {
-      role: PortalRole;
-      targetAccountId: string;
-      registeredNameBn: string;
-      indexNo: string;
-      phone?: string;
-      email?: string;
-    }
-  ) => {
-    if (e) e.preventDefault();
-    const payload = override || {
-      role: inviteRole,
-      targetAccountId: inviteTargetId,
-      registeredNameBn: inviteNameBn,
-      indexNo: inviteIndexNo,
-      classId: inviteRole === 'student' ? inviteClassId : undefined,
-      recipientPhone: invitePhone,
-      recipientEmail: inviteEmail,
-    };
-    if (!payload.registeredNameBn.trim() && !payload.targetAccountId) {
-      showToast('প্রাপকের রেজিস্টর্ডকৃত নাম অথবা তালিকা থেকে সদস্য নির্বাচন করুন।');
-      return;
-    }
-    setCreatingInvite(true);
-    try {
-      const res = await safeFetchJson('/api/auth/invites/create', {
-        method: 'POST',
-        headers: getOfficialAuthHeaders(),
-        body: JSON.stringify(payload),
-      });
-      if (res.reachable && res.ok && res.data?.success && res.data?.invite) {
-        setLatestCreatedInvite(res.data.invite);
-        if (Array.isArray(res.data.invites)) {
-          setInvites(res.data.invites);
-        }
-        await forceServerSync();
-        showToast(`${res.data.invite.registeredNameBn}-এর জন্য নিরাপদ সাইন-আপ লিংক তৈরি হয়েছে!`);
-      } else {
-        showToast(res.data?.message || 'লিংক তৈরি করা যায়নি। অফিসিয়াল আইডি দিয়ে পুনরায় সাইন ইন করে চেষ্টা করুন।');
-      }
-    } finally {
-      setCreatingInvite(false);
-    }
-  };
-
-  const handleRevokeInvite = async (inviteId: string) => {
-    const res = await safeFetchJson('/api/auth/invites/revoke', {
-      method: 'POST',
-      headers: getOfficialAuthHeaders(),
-      body: JSON.stringify({ inviteId }),
-    });
-    if (res.reachable && res.ok && res.data?.success) {
-      if (Array.isArray(res.data.invites)) setInvites(res.data.invites);
-      if (latestCreatedInvite?.id === inviteId) {
-        setLatestCreatedInvite((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
-      }
-      showToast('আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।');
-    }
-  };
-
-  const handleCopyInviteLink = async (inv: SignupInvite, includeMessage = false) => {
-    const text = includeMessage ? buildInviteMessageText(inv) : buildInviteUrl(inv.token);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedInviteId(inv.id);
-      setTimeout(() => setCopiedInviteId(null), 2500);
-      showToast(
-        includeMessage
-          ? `${inv.registeredNameBn}-এর মেসেঞ্জার/শেয়ার বার্তা ও লিংক কপি হয়েছে!`
-          : `${inv.registeredNameBn}-এর ব্যক্তিগত লিংক কপি হয়েছে!`
-      );
-    } catch {
-      showToast(`লিংক: ${buildInviteUrl(inv.token)}`);
-    }
-  };
-
-  const handleSendWhatsApp = (inv: SignupInvite) => {
-    const msg = buildInviteMessageText(inv);
-    let cleanDigits = normalizeBengaliDigits(inv.recipientPhone || '').replace(/\D/g, '');
-    if (cleanDigits.length === 11 && cleanDigits.startsWith('01')) {
-      cleanDigits = `88${cleanDigits}`;
-    }
-    const waUrl = cleanDigits.length >= 10
-      ? `https://wa.me/${cleanDigits}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleSendEmail = (inv: SignupInvite) => {
-    const school = schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী';
-    const subject = `${school} - আপনার ব্যক্তিগত অ্যাকাউন্ট সাইন-আপ লিংক (${inv.indexNo})`;
-    const body = buildInviteMessageText(inv);
-    const mailUrl = `mailto:${encodeURIComponent(inv.recipientEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.location.href = mailUrl;
-  };
-
-  const handleShareMessengerOrNative = async (inv: SignupInvite) => {
-    const text = buildInviteMessageText(inv);
-    const url = buildInviteUrl(inv.token);
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          title: `${inv.registeredNameBn} — সাইন-আপ লিংক`,
-          text,
-          url,
-        });
-        return;
-      } catch {
-        // Fallback to clipboard copy for Messenger
-      }
-    }
-    await handleCopyInviteLink(inv, true);
   };
 
   const handleCreateStaff = async (e: React.FormEvent) => {
@@ -437,6 +284,11 @@ export const StaffManagementView: React.FC = () => {
     setEditShiftHours(String(st.dailyShiftHours ?? meta.defaultShiftHours));
     setEditOtRate(String(st.overtimeHourlyRate ?? meta.defaultOvertimeRatePerHour));
     setEditPassword(st.password || generateStaffPassword(st));
+    setEditIsAlsoTeacher(Boolean(st.isAlsoTeacher));
+    setEditIsExpatInvestor(Boolean(st.isExpatInvestor));
+    setEditProfitSharePct(String(typeof st.profitSharePct === 'number' ? st.profitSharePct : 0));
+    setEditLinkedStudentIds(Array.isArray(st.linkedStudentIds) ? st.linkedStudentIds : []);
+    setChildPickId('');
   };
 
   const handleToggleAlwaysLockPolicy = async () => {
@@ -493,16 +345,68 @@ export const StaffManagementView: React.FC = () => {
     const baseMonthlySalary = Math.max(0, Number(editSalary) || 0);
     const dailyShiftHours = Math.max(1, Number(editShiftHours) || 8);
     const overtimeHourlyRate = Math.max(0, Number(editOtRate) || 0);
+    const profitSharePct = Math.max(0, Math.min(100, Number(editProfitSharePct) || 0));
     const updated = await updateStaffAccountConfig(st.id, {
       baseMonthlySalary,
       dailyShiftHours,
       overtimeHourlyRate,
       password: editPassword.trim() || st.password,
+      isAlsoTeacher: editIsAlsoTeacher,
+      isExpatInvestor: editIsExpatInvestor,
+      profitSharePct,
+      linkedStudentIds: editLinkedStudentIds,
     });
     if (updated) {
       setEditingStaffId(null);
-      showToast(`${st.nameBn}-এর বেতন, শিফট ও পাসওয়ার্ড হালনাগাদ হয়েছে।`);
+      showToast(`${st.nameBn}-এর বেতন, ভূমিকা ও সংযুক্ত তথ্য হালনাগাদ হয়েছে।`);
     }
+  };
+
+  const entrepreneurAccounts = useMemo(
+    () =>
+      staffAccounts.filter(
+        (s) => getDesignationMeta(s.designationBn).key === 'education_entrepreneur'
+      ),
+    [staffAccounts]
+  );
+
+  const selectedPayoutStaff = useMemo(
+    () =>
+      entrepreneurAccounts.find((e) => e.id === payoutStaffId) || entrepreneurAccounts[0] || null,
+    [entrepreneurAccounts, payoutStaffId]
+  );
+
+  const handleRecordEntrepreneurPayout = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPayoutStaff) return;
+    const gross = Math.max(0, Number(payoutGross) || 0);
+    const exp = Math.max(0, Number(payoutExpense) || 0);
+    const net = gross - exp;
+    const pct =
+      typeof selectedPayoutStaff.profitSharePct === 'number' && selectedPayoutStaff.profitSharePct > 0
+        ? selectedPayoutStaff.profitSharePct
+        : 25;
+    const payoutAmount = Math.max(0, Math.round((Math.max(0, net) * pct) / 100));
+    addEntrepreneurPayout({
+      staffId: selectedPayoutStaff.id,
+      staffNameBn: selectedPayoutStaff.nameBn,
+      monthLabel: payoutMonthLabel.trim() || 'মাসিক লভ্যাংশ',
+      grossCollection: gross,
+      totalExpense: exp,
+      netProfit: net,
+      sharePct: pct,
+      payoutAmount,
+      paymentMethod: payoutMethod,
+      referenceNote: payoutNote.trim() || undefined,
+      paidAt: payoutPaidAt || new Date().toISOString().slice(0, 10),
+      recordedBy: 'প্রিন্সিপাল / অফিস',
+    });
+    setPayoutGross('');
+    setPayoutExpense('');
+    setPayoutNote('');
+    showToast(
+      `${selectedPayoutStaff.nameBn}-এর জন্য ৳${toBengaliNumber(payoutAmount)} প্রফিট শেয়ার রেকর্ড হয়েছে।`
+    );
   };
 
   const handleLeaveDecision = async (leaveId: string, decision: 'approved' | 'rejected') => {
@@ -636,16 +540,16 @@ export const StaffManagementView: React.FC = () => {
               <span>
                 {isGlobalDeviceLockOn
                   ? 'সকল স্মার্টফোন ড্যাশবোর্ড লক্ড (স্থায়ী মোড)'
-                  : 'সাময়িক আনলকড মোড ("স্টে" — অস্থায়ীভাবে খোলা আছে)'}
+                  : 'ইনভাইট-সুরক্ষিত স্বাভাবিক মোড (লক মুক্ত)'}
               </span>
               <span className="text-[11px] font-mono px-2 py-0.5 border border-current/25 rounded bg-white/75">
-                {isGlobalDeviceLockOn ? 'ALWAYS_LOCKED = ON' : 'TEMP_UNLOCK = ON'}
+                {isGlobalDeviceLockOn ? 'ALWAYS_LOCKED = ON' : 'INVITE_SECURED = ON'}
               </span>
             </div>
             <p className="text-xs opacity-85 mt-1 leading-relaxed">
               {isGlobalDeviceLockOn
-                ? 'এমপ্লয়ী ও শিক্ষার্থীরা নিজস্ব স্মার্টফোনে লগইন করলেই ড্যাশবোর্ড স্থায়ীভাবে লক থাকবে—অন্য কোনো একাউন্টে ঢোকার বা সাইন-আউট করার সুযোগ পাবে না।'
-                : 'বর্তমানে সাময়িকভাবে লক খোলা রয়েছে। প্রয়োজন শেষ হলে পুনরায় "স্থায়ী লক চালু করুন" চাপলে সব স্মার্টফোন আবার লক মোডে ফিরে যাবে।'}
+                ? 'এমপ্লয়ী ও শিক্ষার্থীরা নিজস্ব স্মার্টফোনে লগইন করলেই ড্যাশবোর্ড স্থায়ীভাবে লক থাকবে। ব্যক্তিগত রেফারেল লিংক চালু থাকায় চাইলে লক বন্ধ রাখতে পারেন।'
+                : 'বর্তমানে জোরপূর্বক ডিভাইস লক বন্ধ রয়েছে। নিচের রেফারেল লিংক জেনারেটর থেকে প্রত্যেকে নিজের আলাদা লিংক ও পাসওয়ার্ড দিয়ে নিরাপদে ব্যবহার করতে পারবেন।'}
             </p>
           </div>
         </div>
@@ -656,337 +560,29 @@ export const StaffManagementView: React.FC = () => {
           className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
             isGlobalDeviceLockOn
               ? 'bg-amber-700 hover:bg-amber-800 text-white'
-              : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+              : 'bg-slate-700 hover:bg-slate-800 text-white'
           }`}
         >
           {isGlobalDeviceLockOn ? (
             <>
               <Unlock className="w-3.5 h-3.5" />
-              <span>সাময়িক আনলক ("স্টে" মোড চালু)</span>
+              <span>ডিভাইস লক বন্ধ করুন</span>
             </>
           ) : (
             <>
               <Lock className="w-3.5 h-3.5" />
-              <span>পুনরায় স্থায়ী লক চালু করুন</span>
+              <span>প্রয়োজনে ডিভাইস লক চালু করুন</span>
             </>
           )}
         </button>
       </div>
 
       {/* Personal Isolated Invite Link Generator (Role + Registered Name + Index No.) */}
-      <div className="bg-white rounded-xl border border-indigo-200 p-5 sm:p-6 space-y-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-          <div>
-            <h3 className="font-bold text-base text-[#0F1E3D] flex items-center gap-2">
-              <Link2 className="w-5 h-5 text-indigo-700" />
-              <span>নিরাপদ ব্যক্তিগত সাইন-আপ লিংক জেনারেটর (ইনভাইট সিস্টেম)</span>
-            </h3>
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              প্রাপকের ভূমিকা, বিদ্যালয়ে রেজিস্টর্ডকৃত নাম ও ইনডেক্স নম্বর দিয়ে তৈরি লিংক হোয়াটসঅ্যাপ, ইমেইল বা মেসেঞ্জারে পাঠান। তিনি লিংকটি ওপেন করে <strong>শুধু নিজের পাসওয়ার্ড তৈরি</strong> করবেন (কোনো বোর্ড বা অন্য কারও তথ্য দেখতে পাবেন না)।
-            </p>
-          </div>
-          <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">
-            অপেক্ষমান লিংক: {toBengaliNumber(invites.filter((i) => i.status === 'pending').length)}টি
-          </span>
-        </div>
-
-        <form onSubmit={(e) => handleCreateInviteLink(e)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">ভূমিকা (Role) *</label>
-            <select
-              value={inviteRole}
-              onChange={(e) => {
-                const nextRole = e.target.value as PortalRole;
-                setInviteRole(nextRole);
-                setInviteTargetId('');
-                setInviteNameBn('');
-                setInviteIndexNo('');
-                setInvitePhone('');
-                setInviteEmail('');
-              }}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
-            >
-              <option value="employee">এমপ্লয়ী ও শিক্ষক</option>
-              <option value="official">অফিসিয়াল প্রশাসন</option>
-              <option value="student">শিক্ষার্থী ও অভিভাবক</option>
-            </select>
-          </div>
-
-          {inviteRole === 'student' ? (
-            <>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">শ্রেণি *</label>
-                <select
-                  value={inviteClassId}
-                  onChange={(e) => {
-                    setInviteClassId(e.target.value);
-                    setInviteTargetId('');
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
-                >
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nameBn}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">নিবন্ধিত শিক্ষার্থী *</label>
-                <select
-                  value={inviteTargetId}
-                  onChange={(e) => handleSelectInviteTarget('student', e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
-                >
-                  <option value="">-- শিক্ষার্থী নির্বাচন করুন --</option>
-                  {students
-                    .filter((s) => s.classId === inviteClassId)
-                    .sort((a, b) => a.roll - b.roll)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        রোল {toBengaliRoll(s.roll)} — {s.nameBn}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            </>
-          ) : (
-            <div className="lg:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                বিদ্যালয়ে রেজিস্টর্ডকৃত নাম নির্বাচন করুন *
-              </label>
-              <select
-                value={inviteTargetId}
-                onChange={(e) => handleSelectInviteTarget(inviteRole, e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
-              >
-                <option value="">-- তালিকা থেকে সদস্য নির্বাচন করুন --</option>
-                {staffAccounts
-                  .filter((a) => a.role === inviteRole)
-                  .sort((a, b) => a.staffCode.localeCompare(b.staffCode))
-                  .map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.nameBn} ({normalizeStaffDesignation(st.designationBn)} · {st.staffCode})
-                    </option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              রেজিস্টর্ডকৃত নাম *
-            </label>
-            <input
-              type="text"
-              value={inviteNameBn}
-              onChange={(e) => setInviteNameBn(e.target.value)}
-              placeholder="সদস্যের পূর্ণ নাম"
-              required
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              ইনডেক্স নম্বর / আইডি *
-            </label>
-            <input
-              type="text"
-              value={inviteIndexNo}
-              onChange={(e) => setInviteIndexNo(e.target.value)}
-              placeholder="যেমন: IND-1042 বা DL-TCH-01"
-              required
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={creatingInvite}
-            className="py-2 px-4 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition cursor-pointer h-[34px] disabled:opacity-60"
-          >
-            {creatingInvite ? 'তৈরি হচ্ছে...' : 'লিংক জেনারেট করুন'}
-          </button>
-
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              প্রাপকের হোয়াটসঅ্যাপ / মোবাইল (সরাসরি পাঠানোর জন্য)
-            </label>
-            <input
-              type="tel"
-              value={invitePhone}
-              onChange={(e) => setInvitePhone(e.target.value)}
-              placeholder="01XXXXXXXXX"
-              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
-            />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              প্রাপকের ই-মেইল (সরাসরি মেইল পাঠানোর জন্য — ঐচ্ছিক)
-            </label>
-            <input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="example@gmail.com"
-              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
-            />
-          </div>
-        </form>
-
-        {/* Newly Generated Link Share Card */}
-        {latestCreatedInvite && (
-          <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold text-emerald-950">
-                ✓ {latestCreatedInvite.registeredNameBn} ({latestCreatedInvite.indexNo}) — ব্যক্তিগত সাইন-আপ লিংক প্রস্তুত
-              </div>
-              <span className="text-[11px] font-mono text-emerald-800">
-                আইডি: {latestCreatedInvite.accountCode}
-              </span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={buildInviteUrl(latestCreatedInvite.token)}
-                onClick={(e) => (e.currentTarget as HTMLInputElement).select()}
-                className="flex-1 px-3 py-2 rounded-lg border border-emerald-300 bg-white text-xs font-mono text-slate-800 select-all"
-              />
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleCopyInviteLink(latestCreatedInvite, false)}
-                  className="px-3 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{copiedInviteId === latestCreatedInvite.id ? 'কপি হয়েছে ✓' : 'লিংক কপি'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendWhatsApp(latestCreatedInvite)}
-                  className="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>WhatsApp</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendEmail(latestCreatedInvite)}
-                  className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Email</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleShareMessengerOrNative(latestCreatedInvite)}
-                  className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Messenger / শেয়ার</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Issued Invites History */}
-        {invites.length > 0 && (
-          <div className="border-t border-slate-100 pt-3">
-            <div className="text-xs font-bold text-slate-700 mb-2">
-              সাম্প্রতিক প্রেরিত সাইন-আপ লিংক ({toBengaliNumber(invites.length)}টি)
-            </div>
-            <div className="overflow-x-auto max-h-56">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-1.5 pr-2 font-semibold">নাম ও রোল</th>
-                    <th className="py-1.5 px-2 font-semibold">ইনডেক্স / আইডি</th>
-                    <th className="py-1.5 px-2 font-semibold">অবস্থা</th>
-                    <th className="py-1.5 pl-2 font-semibold text-right">পাঠানো ও নিয়ন্ত্রণ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 tabular-nums">
-                  {invites.slice(0, 20).map((inv) => (
-                    <tr key={inv.id} className="hover:bg-slate-50">
-                      <td className="py-2 pr-2">
-                        <div className="font-bold text-slate-900">{inv.registeredNameBn}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {inv.role === 'official'
-                            ? 'অফিসিয়াল'
-                            : inv.role === 'student'
-                            ? 'শিক্ষার্থী/অভিভাবক'
-                            : 'এমপ্লয়ী ও শিক্ষক'}
-                          {inv.designationBn ? ` · ${inv.designationBn}` : ''}
-                        </div>
-                      </td>
-                      <td className="py-2 px-2 font-mono font-semibold text-[#0F1E3D]">
-                        {inv.indexNo}
-                      </td>
-                      <td className="py-2 px-2">
-                        {inv.status === 'used' ? (
-                          <span className="text-emerald-700 font-bold">পাসওয়ার্ড সেট সম্পন্ন ✓</span>
-                        ) : inv.status === 'revoked' ? (
-                          <span className="text-rose-700 font-semibold">বাতিলকৃত</span>
-                        ) : (
-                          <span className="text-amber-700 font-semibold">অপেক্ষমান</span>
-                        )}
-                      </td>
-                      <td className="py-2 pl-2 text-right space-x-1 whitespace-nowrap">
-                        {inv.status !== 'revoked' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyInviteLink(inv, false)}
-                              className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Copy className="w-3 h-3" /> কপি
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSendWhatsApp(inv)}
-                              className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <MessageCircle className="w-3 h-3" /> WA
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSendEmail(inv)}
-                              className="px-2 py-1 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Mail className="w-3 h-3" /> Mail
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleShareMessengerOrNative(inv)}
-                              className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Share2 className="w-3 h-3" /> শেয়ার
-                            </button>
-                          </>
-                        )}
-                        {inv.status === 'pending' && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeInvite(inv.id)}
-                            className="px-2 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            title="লিংক বাতিল করুন"
-                          >
-                            <Ban className="w-3 h-3" /> বাতিল
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </div>
+      <InviteLinkManager
+        staffAccountsOverride={staffAccounts}
+        presetTrigger={invitePreset}
+        onStatusMessage={showToast}
+      />
 
       {/* Add New Official / Employee Form */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
@@ -1148,177 +744,506 @@ export const StaffManagementView: React.FC = () => {
                   const shiftVal = st.dailyShiftHours ?? meta.defaultShiftHours;
                   const otRateVal = st.overtimeHourlyRate ?? meta.defaultOvertimeRatePerHour;
 
+                  const isEntrepreneur = meta.key === 'education_entrepreneur';
+                  const isTeacherRole = meta.key === 'teacher';
+
                   return (
-                    <tr key={st.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 pr-3 font-mono font-bold text-[#0F1E3D] whitespace-nowrap">
-                        <div>{st.staffCode}</div>
-                        {st.indexNo && (
-                          <div className="text-[10px] font-semibold text-indigo-700 mt-0.5">
-                            ইনডেক্স: {st.indexNo}
+                    <React.Fragment key={st.id}>
+                      <tr className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-3 font-mono font-bold text-[#0F1E3D] whitespace-nowrap">
+                          <div>{st.staffCode}</div>
+                          {st.indexNo && (
+                            <div className="text-[10px] font-semibold text-indigo-700 mt-0.5">
+                              ইনডেক্স: {st.indexNo}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-slate-900">{st.nameBn}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {toBengaliNumber(meta.order)}। {meta.labelBn} ·{' '}
+                            {st.role === 'official' ? 'অফিসিয়াল পোর্টাল' : 'এমপ্লয়ী পোর্টাল'}
                           </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-bold text-slate-900">{st.nameBn}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {toBengaliNumber(meta.order)}। {meta.labelBn} ·{' '}
-                          {st.role === 'official' ? 'অফিসিয়াল পোর্টাল' : 'এমপ্লয়ী পোর্টাল'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-slate-700">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editPassword}
-                            onChange={(e) => setEditPassword(e.target.value)}
-                            className="w-24 px-2 py-1 rounded border border-slate-300 text-xs font-mono"
-                          />
-                        ) : (
-                          <span className="inline-flex items-center gap-1">
-                            <KeyRound className="w-3 h-3 text-slate-400" />
-                            <span>{st.password}</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-semibold text-emerald-800 whitespace-nowrap">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            value={editSalary}
-                            onChange={(e) => setEditSalary(e.target.value)}
-                            className="w-24 px-2 py-1 rounded border border-slate-300 text-xs"
-                          />
-                        ) : (
-                          <span>৳{toBengaliNumber(salaryVal)}</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
-                        {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="number"
-                              value={editShiftHours}
-                              onChange={(e) => setEditShiftHours(e.target.value)}
-                              title="দৈনিক শিফট ঘণ্টা"
-                              className="w-14 px-1.5 py-1 rounded border border-slate-300 text-xs"
-                            />
-                            <span className="text-[11px]">ঘণ্টা /</span>
-                            <input
-                              type="number"
-                              value={editOtRate}
-                              onChange={(e) => setEditOtRate(e.target.value)}
-                              title="ওভারটাইম রেট"
-                              className="w-16 px-1.5 py-1 rounded border border-slate-300 text-xs"
-                            />
-                          </div>
-                        ) : (
-                          <span>
-                            {toBengaliNumber(shiftVal)} ঘণ্টা · OT ৳{toBengaliNumber(otRateVal)}/ঘণ্টা
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-semibold whitespace-nowrap">
-                        <span className={st.status === 'active' ? 'text-emerald-700' : 'text-amber-700'}>
-                          {st.status === 'active' ? 'সক্রিয়' : 'স্থগিত'}
-                        </span>
-                      </td>
-                      <td className="py-3 pl-3 text-right space-x-1.5 whitespace-nowrap">
-                        {isEditing ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => saveEditPayroll(st)}
-                              className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Save className="w-3 h-3" /> সংরক্ষণ
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingStaffId(null)}
-                              className="p-1 rounded border border-slate-200 hover:bg-slate-100 text-slate-600 inline-flex items-center cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleCreateInviteLink(undefined, {
-                                  role: st.role,
-                                  targetAccountId: st.id,
-                                  registeredNameBn: st.nameBn,
-                                  indexNo: st.indexNo || st.staffCode,
-                                  phone: st.phone,
-                                  email: st.email,
-                                })
-                              }
-                              className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                              title="এই সদস্যের ব্যক্তিগত সাইন-আপ লিংক জেনারেট করুন"
-                            >
-                              <Link2 className="w-3 h-3" />
-                              লিংক
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => startEditPayroll(st)}
-                              className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                              title="বেতন, শিফট ও পাসওয়ার্ড সম্পাদনা"
-                            >
-                              <Pencil className="w-3 h-3 text-indigo-700" />
-                              বেতন/শিফট
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyStaffId === st.id}
-                              onClick={() => handleRemoteUnlockStaff(st)}
-                              className="px-2 py-1 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              title="এই স্টাফের স্মার্টফোনে রিমোট আনলক সিগন্যাল পাঠান"
-                            >
-                              <Unlock className="w-3 h-3" />
-                              রিমোট আনলক
-                              {(st.unlockEpoch || 0) > 0 && (
-                                <span className="font-mono text-[10px] text-amber-800">
-                                  ({toBengaliNumber(st.unlockEpoch || 0)})
-                                </span>
-                              )}
-                            </button>
-                            {st.staffCode !== 'DL-PRN-01' && st.staffCode !== 'DL-ADMIN' && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={busyStaffId === st.id}
-                                  onClick={() => handleRegenerateSingleStaffPassword(st)}
-                                  className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                  title="স্বতন্ত্র নতুন পাসওয়ার্ড জেনারেট করুন"
-                                >
-                                  <RefreshCw className="w-3 h-3" />
-                                  পিন
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleStatus(st)}
-                                  className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
-                                >
-                                  {st.status === 'active' ? 'স্থগিত' : 'সক্রিয়'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteStaff(st)}
-                                  className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer inline-flex items-center"
-                                  title="মুছে ফেলুন"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </>
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {st.isAlsoTeacher && (
+                              <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-semibold">
+                                + শিক্ষক (দ্বৈত ভূমিকা)
+                              </span>
                             )}
-                          </>
-                        )}
-                      </td>
-                    </tr>
+                            {st.isExpatInvestor && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                                প্রবাসী · {toBengaliNumber(st.profitSharePct || 0)}% শেয়ার
+                              </span>
+                            )}
+                            {Array.isArray(st.linkedStudentIds) && st.linkedStudentIds.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-semibold">
+                                অভিভাবক ({toBengaliNumber(st.linkedStudentIds.length)} সন্তান)
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-700">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editPassword}
+                              onChange={(e) => setEditPassword(e.target.value)}
+                              className="w-24 px-2 py-1 rounded border border-slate-300 text-xs font-mono"
+                            />
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              <KeyRound className="w-3 h-3 text-slate-400" />
+                              <span>{st.password}</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-emerald-800 whitespace-nowrap">
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              value={editSalary}
+                              onChange={(e) => setEditSalary(e.target.value)}
+                              className="w-24 px-2 py-1 rounded border border-slate-300 text-xs"
+                            />
+                          ) : (
+                            <span>৳{toBengaliNumber(salaryVal)}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                          {isEditing ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                value={editShiftHours}
+                                onChange={(e) => setEditShiftHours(e.target.value)}
+                                title="দৈনিক শিফট ঘণ্টা"
+                                className="w-14 px-1.5 py-1 rounded border border-slate-300 text-xs"
+                              />
+                              <span className="text-[11px]">ঘণ্টা /</span>
+                              <input
+                                type="number"
+                                value={editOtRate}
+                                onChange={(e) => setEditOtRate(e.target.value)}
+                                title="ওভারটাইম রেট"
+                                className="w-16 px-1.5 py-1 rounded border border-slate-300 text-xs"
+                              />
+                            </div>
+                          ) : (
+                            <span>
+                              {toBengaliNumber(shiftVal)} ঘণ্টা · OT ৳{toBengaliNumber(otRateVal)}/ঘণ্টা
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 font-semibold whitespace-nowrap">
+                          <span className={st.status === 'active' ? 'text-emerald-700' : 'text-amber-700'}>
+                            {st.status === 'active' ? 'সক্রিয়' : 'স্থগিত'}
+                          </span>
+                        </td>
+                        <td className="py-3 pl-3 text-right space-x-1.5 whitespace-nowrap">
+                          {isEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => saveEditPayroll(st)}
+                                className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Save className="w-3 h-3" /> সংরক্ষণ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingStaffId(null)}
+                                className="p-1 rounded border border-slate-200 hover:bg-slate-100 text-slate-600 inline-flex items-center cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInvitePreset({
+                                    role: st.role,
+                                    targetAccountId: st.id,
+                                    registeredNameBn: st.nameBn,
+                                    indexNo: st.indexNo || st.staffCode,
+                                    phone: st.phone,
+                                    email: st.email,
+                                    nonce: Date.now(),
+                                  });
+                                  document
+                                    .getElementById('invite-link-generator')
+                                    ?.scrollIntoView({ behavior: 'smooth' });
+                                }}
+                                className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                title="এই সদস্যের ব্যক্তিগত সাইন-আপ লিংক জেনারেট করুন"
+                              >
+                                <Link2 className="w-3 h-3" />
+                                লিংক
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startEditPayroll(st)}
+                                className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                title="বেতন, শিফট, দ্বৈত ভূমিকা ও সন্তান সংযোগ সম্পাদনা"
+                              >
+                                <Pencil className="w-3 h-3 text-indigo-700" />
+                                কনফিগ
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyStaffId === st.id}
+                                onClick={() => handleRemoteUnlockStaff(st)}
+                                className="px-2 py-1 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                title="এই স্টাফের স্মার্টফোনে রিমোট আনলক সিগন্যাল পাঠান"
+                              >
+                                <Unlock className="w-3 h-3" />
+                                রিমোট আনলক
+                                {(st.unlockEpoch || 0) > 0 && (
+                                  <span className="font-mono text-[10px] text-amber-800">
+                                    ({toBengaliNumber(st.unlockEpoch || 0)})
+                                  </span>
+                                )}
+                              </button>
+                              {st.staffCode !== 'DL-PRN-01' && st.staffCode !== 'DL-ADMIN' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={busyStaffId === st.id}
+                                    onClick={() => handleRegenerateSingleStaffPassword(st)}
+                                    className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                    title="স্বতন্ত্র নতুন পাসওয়ার্ড জেনারেট করুন"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    পিন
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleStatus(st)}
+                                    className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    {st.status === 'active' ? 'স্থগিত' : 'সক্রিয়'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteStaff(st)}
+                                    className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer inline-flex items-center"
+                                    title="মুছে ফেলুন"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                      {isEditing && (
+                        <tr className="bg-indigo-50/50">
+                          <td colSpan={7} className="px-4 py-3 border-b border-indigo-100">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                              <div className="space-y-2">
+                                <div className="font-bold text-[#0F1E3D]">
+                                  দ্বৈত ভূমিকা ও প্রবাসী উদ্যোক্তা কনফিগারেশন
+                                </div>
+                                <div className="flex flex-wrap items-center gap-4">
+                                  {!isTeacherRole && (
+                                    <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-teal-900">
+                                      <input
+                                        type="checkbox"
+                                        checked={editIsAlsoTeacher}
+                                        onChange={(e) => setEditIsAlsoTeacher(e.target.checked)}
+                                        className="rounded border-slate-300 text-teal-700"
+                                      />
+                                      <span>+ শিক্ষক হিসেবেও ক্লাস/নম্বর এন্ট্রি করেন</span>
+                                    </label>
+                                  )}
+                                  {isEntrepreneur && (
+                                    <>
+                                      <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-indigo-900">
+                                        <input
+                                          type="checkbox"
+                                          checked={editIsExpatInvestor}
+                                          onChange={(e) => setEditIsExpatInvestor(e.target.checked)}
+                                          className="rounded border-slate-300 text-indigo-700"
+                                        />
+                                        <Globe2 className="w-3.5 h-3.5 text-indigo-700" />
+                                        <span>প্রবাসী উদ্যোক্তা মোড (অগ্রগতি ও লভ্যাংশ পোর্টাল)</span>
+                                      </label>
+                                      <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                        <span>লভ্যাংশের হার (%):</span>
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={100}
+                                          value={editProfitSharePct}
+                                          onChange={(e) => setEditProfitSharePct(e.target.value)}
+                                          className="w-16 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
+                                        />
+                                      </label>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <div className="font-bold text-[#0F1E3D] flex items-center gap-1.5">
+                                  <Heart className="w-3.5 h-3.5 text-amber-600" />
+                                  <span>অভিভাবক হিসেবে সংযুক্ত সন্তান (একই অ্যাপে দেখবেন)</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <select
+                                    value={childPickId}
+                                    onChange={(e) => setChildPickId(e.target.value)}
+                                    className="px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs max-w-[240px]"
+                                  >
+                                    <option value="">শিক্ষার্থী নির্বাচন করুন...</option>
+                                    {students
+                                      .filter((stu) => !editLinkedStudentIds.includes(stu.id))
+                                      .map((stu) => {
+                                        const clsName =
+                                          classes.find((c) => c.id === stu.classId)?.nameBn ||
+                                          stu.classId;
+                                        return (
+                                          <option key={stu.id} value={stu.id}>
+                                            {stu.nameBn} — {clsName} (রোল {toBengaliNumber(stu.roll)})
+                                          </option>
+                                        );
+                                      })}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={!childPickId}
+                                    onClick={() => {
+                                      if (!childPickId) return;
+                                      setEditLinkedStudentIds((prev) =>
+                                        prev.includes(childPickId) ? prev : [...prev, childPickId]
+                                      );
+                                      setChildPickId('');
+                                    }}
+                                    className="px-2.5 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-40 cursor-pointer"
+                                  >
+                                    + সন্তান যুক্ত করুন
+                                  </button>
+                                </div>
+                                {editLinkedStudentIds.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {editLinkedStudentIds.map((sid) => {
+                                      const stu = students.find((s) => s.id === sid);
+                                      if (!stu) return null;
+                                      const clsName =
+                                        classes.find((c) => c.id === stu.classId)?.nameBn ||
+                                        stu.classId;
+                                      return (
+                                        <span
+                                          key={sid}
+                                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-950 font-semibold"
+                                        >
+                                          <span>
+                                            {stu.nameBn} ({clsName}, রোল {toBengaliNumber(stu.roll)})
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setEditLinkedStudentIds((prev) =>
+                                                prev.filter((id) => id !== sid)
+                                              )
+                                            }
+                                            className="text-rose-600 hover:text-rose-800 cursor-pointer"
+                                            title="সন্তান অপসারণ করুন"
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Entrepreneur / Expat Investor Profit Share Payout Ledger */}
+      <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-sm text-[#0F1E3D] flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-emerald-700" />
+              <span>শিক্ষা উদ্যোক্তা ও প্রবাসী অংশীদারদের লভ্যাংশ / প্রফিট পে-আউট এন্ট্রি</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              মাসিক মোট আয় ও ব্যয় অনুযায়ী নিট লভ্যাংশ থেকে উদ্যোক্তার নির্ধারিত শেয়ার (%) রেকর্ড করুন — প্রবাসী ও উদ্যোক্তা পোর্টালে তাৎক্ষণিকভাবে দেখা যাবে।
+            </p>
+          </div>
+          {selectedPayoutStaff && (
+            <span className="px-2.5 py-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+              নির্বাচিত অংশীদারের শেয়ার: {toBengaliNumber(selectedPayoutStaff.profitSharePct || 25)}%
+            </span>
+          )}
+        </div>
+
+        {entrepreneurAccounts.length === 0 ? (
+          <p className="text-xs text-slate-500">কোনো শিক্ষা উদ্যোক্তা অ্যাকাউন্ট পাওয়া যায়নি।</p>
+        ) : (
+          <form
+            onSubmit={handleRecordEntrepreneurPayout}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 bg-slate-50 p-3.5 rounded-lg border border-slate-200 text-xs"
+          >
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">উদ্যোক্তা</label>
+              <select
+                value={selectedPayoutStaff?.id || ''}
+                onChange={(e) => setPayoutStaffId(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+              >
+                {entrepreneurAccounts.map((ent) => (
+                  <option key={ent.id} value={ent.id}>
+                    {ent.nameBn} ({ent.staffCode})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">মাস / সময়কাল</label>
+              <input
+                type="text"
+                required
+                value={payoutMonthLabel}
+                onChange={(e) => setPayoutMonthLabel(e.target.value)}
+                placeholder="নভেম্বর ২০২৬"
+                className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">মোট আয় (৳)</label>
+              <input
+                type="number"
+                required
+                min={0}
+                value={payoutGross}
+                onChange={(e) => setPayoutGross(e.target.value)}
+                placeholder="যেমন: ২৫০০০০"
+                className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">মোট ব্যয় (৳)</label>
+              <input
+                type="number"
+                required
+                min={0}
+                value={payoutExpense}
+                onChange={(e) => setPayoutExpense(e.target.value)}
+                placeholder="যেমন: ১৫০০০০"
+                className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">মাধ্যম ও তারিখ</label>
+              <div className="flex gap-1.5">
+                <select
+                  value={payoutMethod}
+                  onChange={(e) =>
+                    setPayoutMethod(e.target.value as EntrepreneurProfitPayout['paymentMethod'])
+                  }
+                  className="w-1/2 px-1.5 py-1.5 rounded border border-slate-300 bg-white text-[11px]"
+                >
+                  <option value="ব্যাংক ট্রান্সফার">ব্যাংক</option>
+                  <option value="রেমিট্যান্স">রেমিট্যান্স</option>
+                  <option value="বিকাশ">বিকাশ</option>
+                  <option value="নগদ">নগদ</option>
+                  <option value="অন্যান্য">অন্যান্য</option>
+                </select>
+                <input
+                  type="date"
+                  value={payoutPaidAt}
+                  onChange={(e) => setPayoutPaidAt(e.target.value)}
+                  className="w-1/2 px-1.5 py-1.5 rounded border border-slate-300 bg-white text-[11px]"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">রেফারেন্স / নোট</label>
+              <input
+                type="text"
+                value={payoutNote}
+                onChange={(e) => setPayoutNote(e.target.value)}
+                placeholder="ট্রানজেকশন আইডি..."
+                className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+              />
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                className="w-full px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
+              >
+                লভ্যাংশ যুক্ত করুন
+              </button>
+            </div>
+          </form>
+        )}
+
+        {entrepreneurPayouts.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase">
+                  <th className="py-2 pr-3 font-semibold">উদ্যোক্তা ও মাস</th>
+                  <th className="py-2 px-3 font-semibold text-right">মোট আয়</th>
+                  <th className="py-2 px-3 font-semibold text-right">মোট ব্যয়</th>
+                  <th className="py-2 px-3 font-semibold text-right">নিট উদ্বৃত্ত</th>
+                  <th className="py-2 px-3 font-semibold text-right">শেয়ার (%)</th>
+                  <th className="py-2 px-3 font-semibold text-right">প্রদেয় প্রফিট</th>
+                  <th className="py-2 px-3 font-semibold">মাধ্যম ও তারিখ</th>
+                  <th className="py-2 pl-3 font-semibold text-right">মুছুন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {entrepreneurPayouts.map((po) => (
+                  <tr key={po.id} className="hover:bg-slate-50">
+                    <td className="py-2 pr-3">
+                      <div className="font-bold text-slate-900">{po.staffNameBn}</div>
+                      <div className="text-[11px] text-slate-500">{po.monthLabel}</div>
+                    </td>
+                    <td className="py-2 px-3 text-right">৳{toBengaliNumber(po.grossCollection)}</td>
+                    <td className="py-2 px-3 text-right text-rose-700">
+                      ৳{toBengaliNumber(po.totalExpense)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-semibold">
+                      ৳{toBengaliNumber(po.netProfit)}
+                    </td>
+                    <td className="py-2 px-3 text-right">{toBengaliNumber(po.sharePct)}%</td>
+                    <td className="py-2 px-3 text-right font-bold text-emerald-700">
+                      ৳{toBengaliNumber(po.payoutAmount)}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600">
+                      <div>{po.paymentMethod} · {po.paidAt}</div>
+                      {po.referenceNote && (
+                        <div className="text-[10px] text-slate-400">{po.referenceNote}</div>
+                      )}
+                    </td>
+                    <td className="py-2 pl-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => deleteEntrepreneurPayout(po.id)}
+                        className="p-1 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="এন্ট্রি মুছে ফেলুন"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -71,9 +71,10 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
   {
     id: 'staff_ent_prince',
     staffCode: 'DL-DIR-04',
+    indexNo: 'DEV-AKASHMELA',
     role: 'official',
     categoryKey: 'education_entrepreneur',
-    nameBn: 'প্রিন্স',
+    nameBn: 'প্রিন্স_আকাশমেলা',
     designationBn: 'শিক্ষা উদ্যোক্তা',
     phone: '01710000104',
     password: 'DR8942',
@@ -405,12 +406,19 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
     const prevPwd = typeof prev?.password === 'string' ? prev.password.trim() : '';
     const resolvedPassword =
       !prevPwd || prevPwd === '123456' ? seed.password : prevPwd;
+    const resolvedNameBn =
+      seed.id === 'staff_ent_prince' && (!prev?.nameBn || prev.nameBn.trim() === 'প্রিন্স')
+        ? 'প্রিন্স_আকাশমেলা'
+        : prev?.nameBn || seed.nameBn;
+    const resolvedIndexNo = prev?.indexNo || seed.indexNo;
     const mergedItem: StaffAccount = prev
       ? {
           ...seed,
           ...prev,
           id: prev.id || seed.id,
           staffCode: prev.staffCode || seed.staffCode,
+          nameBn: resolvedNameBn,
+          ...(resolvedIndexNo ? { indexNo: resolvedIndexNo } : {}),
           password: resolvedPassword,
           unlockEpoch:
             typeof prev.unlockEpoch === 'number' && Number.isFinite(prev.unlockEpoch)

@@ -9228,7 +9228,7 @@
       "staffCode": "DL-DIR-04",
       "role": "official",
       "categoryKey": "education_entrepreneur",
-      "nameBn": "প্রিন্স",
+      "nameBn": "প্রিন্স_আকাশমেলা",
       "designationBn": "শিক্ষা উদ্যোক্তা",
       "phone": "01710000104",
       "password": "DR8942",
@@ -9238,7 +9238,8 @@
       "overtimeHourlyRate": 250,
       "status": "active",
       "unlockEpoch": 0,
-      "createdAt": "2026-11-27T00:00:00.000Z"
+      "createdAt": "2026-11-27T00:00:00.000Z",
+      "indexNo": "DEV-AKASHMELA"
     },
     {
       "id": "staff_principal_mitu",

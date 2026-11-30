@@ -34,6 +34,9 @@ import {
   Library,
   Timer,
   Award,
+  Link2,
+  Heart,
+  TrendingUp,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
@@ -52,6 +55,9 @@ interface NavbarProps {
   alwaysLockDevices?: boolean;
   onAdminUnlockDevice?: (adminPin: string) => Promise<boolean>;
   externalUnlockPromptNonce?: number;
+  linkedChildrenCount?: number;
+  isAlsoTeacher?: boolean;
+  isExpatInvestor?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -64,6 +70,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   alwaysLockDevices = true,
   onAdminUnlockDevice,
   externalUnlockPromptNonce = 0,
+  linkedChildrenCount = 0,
+  isAlsoTeacher = false,
+  isExpatInvestor = false,
 }) => {
   const {
     schoolInfo,
@@ -115,6 +124,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const officialNavItems = [
     { id: 'dashboard', label: 'অফিসিয়াল ড্যাশবোর্ড', icon: GraduationCap },
+    { id: 'invite_links', label: 'রেফারেল লিংক', icon: Link2 },
     { id: 'my_dashboard', label: 'আমার ড্যাশবোর্ড ও বেতন', icon: Timer },
     { id: 'daily_report', label: 'দৈনিক আদায় রিপোর্ট', icon: Receipt },
     { id: 'fees', label: 'বকেয়া ও ফি আদায়', icon: CreditCard },
@@ -178,17 +188,75 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
         ];
 
+  const myChildrenTab =
+    linkedChildrenCount > 0
+      ? [
+          {
+            id: 'my_children',
+            label: `আমার সন্তান (${toBengaliNumber(linkedChildrenCount)})`,
+            icon: Heart,
+          },
+        ]
+      : [];
+
+  const teacherQuickNavItems = [
+    { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
+    { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
+    { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
+    { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
+    { id: 'notes', label: 'ক্লাস নোট', icon: FileText },
+  ];
+
+  const expatOfficialNavItems = [
+    { id: 'dashboard', label: 'অগ্রগতি ও লভ্যাংশ', icon: TrendingUp },
+    { id: 'daily_report', label: 'দৈনিক আদায় রিপোর্ট', icon: Receipt },
+    ...(isAlsoTeacher
+      ? [
+          { id: 'my_dashboard', label: 'শিক্ষক ড্যাশবোর্ড', icon: Timer },
+          ...teacherQuickNavItems,
+        ]
+      : []),
+    ...myChildrenTab,
+    { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+  ];
+
+  const effectiveEmployeeNavItems = (() => {
+    const base = [...employeeNavItems];
+    if (isAlsoTeacher) {
+      for (const tItem of teacherQuickNavItems) {
+        if (!base.some((b) => b.id === tItem.id)) {
+          base.splice(base.length - 1, 0, tItem);
+        }
+      }
+    }
+    if (myChildrenTab.length > 0) {
+      base.splice(Math.max(1, base.length - 1), 0, ...myChildrenTab);
+    }
+    return base;
+  })();
+
+  const effectiveOfficialNavItems = isExpatInvestor
+    ? expatOfficialNavItems
+    : [...officialNavItems, ...myChildrenTab];
+
   const studentNavItems = [
-    { id: 'dashboard', label: 'আমার ড্যাশবোর্ড ও গেটপাস', icon: User },
+    {
+      id: 'dashboard',
+      label:
+        linkedChildrenCount > 1
+          ? `আমার সন্তান (${toBengaliNumber(linkedChildrenCount)})`
+          : 'আমার ড্যাশবোর্ড ও গেটপাস',
+      icon: User,
+    },
     { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
   ];
 
   const navItems =
     session.role === 'official'
-      ? officialNavItems
+      ? effectiveOfficialNavItems
       : session.role === 'employee'
-      ? employeeNavItems
+      ? effectiveEmployeeNavItems
       : studentNavItems;
 
   const headerThemeClass =
@@ -200,9 +268,17 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const roleBadgeLabel =
     session.role === 'official'
-      ? 'অফিসিয়াল পোর্টাল'
+      ? isExpatInvestor
+        ? 'প্রবাসী উদ্যোক্তা পোর্টাল'
+        : isAlsoTeacher
+        ? 'উদ্যোক্তা + শিক্ষক'
+        : 'অফিসিয়াল পোর্টাল'
       : session.role === 'employee'
-      ? 'এমপ্লয়ী পোর্টাল'
+      ? linkedChildrenCount > 0
+        ? 'এমপ্লয়ী ও অভিভাবক'
+        : 'এমপ্লয়ী পোর্টাল'
+      : linkedChildrenCount > 1
+      ? `অভিভাবক (${toBengaliNumber(linkedChildrenCount)} সন্তান)`
       : 'শিক্ষার্থী পোর্টাল';
 
   return (

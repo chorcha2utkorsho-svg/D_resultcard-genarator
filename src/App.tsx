@@ -29,8 +29,11 @@ import { DigitalSecurityGatepassView } from './components/DigitalSecurityGatepas
 import { DigitalLibraryView } from './components/DigitalLibraryView';
 import { ClassPartyBadgeView } from './components/ClassPartyBadgeView';
 import { InviteSignupView } from './components/InviteSignupView';
+import { InviteLinkManager } from './components/InviteLinkManager';
+import { ExpatEntrepreneurView } from './components/ExpatEntrepreneurView';
 import { PortalAuthSession, Student } from './types';
-import { getStudentPortalId, normalizeBengaliDigits } from './utils/bengali';
+import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber } from './utils/bengali';
+import { resolveLinkedChildrenForAccount } from './utils/linkedChildren';
 import {
   clearExplicitUnlockFlag,
   getLockedDeviceSnapshotSync,
@@ -57,7 +60,7 @@ import {
   subscribeSpeechPlayback,
   unlockMobileAudioAndSpeech,
 } from './utils/gatepassAudio';
-import { BellRing, Volume2, VolumeX, X } from 'lucide-react';
+import { BellRing, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
 
@@ -107,6 +110,11 @@ function MainContent() {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [unlockPromptNonce, setUnlockPromptNonce] = useState<number>(0);
 
+  const signedInStaffObj =
+    authSession && authSession.role !== 'student'
+      ? staffAccounts.find((a) => a.id === authSession.accountId)
+      : undefined;
+
   const signedInStudentObj =
     authSession?.role === 'student'
       ? students.find(
@@ -115,6 +123,69 @@ function MainContent() {
             (authSession.staffCode && getStudentPortalId(s).toUpperCase() === authSession.staffCode.toUpperCase())
         )
       : undefined;
+
+  const effectiveLinkedChildren = React.useMemo(() => {
+    if (!authSession) return [];
+    const resolved =
+      authSession.role === 'student'
+        ? resolveLinkedChildrenForAccount({
+            students,
+            classes,
+            primaryStudent: signedInStudentObj || null,
+          })
+        : resolveLinkedChildrenForAccount({
+            students,
+            classes,
+            staffAccount: signedInStaffObj || null,
+          });
+    if (resolved.length > 0) return resolved;
+    return Array.isArray(authSession.linkedChildren) ? authSession.linkedChildren : [];
+  }, [authSession, students, classes, signedInStudentObj, signedInStaffObj]);
+
+  const effectiveLinkedIds = React.useMemo(
+    () => effectiveLinkedChildren.map((c) => c.studentId),
+    [effectiveLinkedChildren]
+  );
+
+  const [activeChildId, setActiveChildId] = useState<string>(() => {
+    if (authSession?.role === 'student') return authSession.accountId;
+    return authSession?.linkedChildren?.[0]?.studentId || '';
+  });
+
+  useEffect(() => {
+    if (!authSession) {
+      setActiveChildId('');
+      return;
+    }
+    if (effectiveLinkedChildren.length > 0) {
+      const stillValid = effectiveLinkedChildren.some((c) => c.studentId === activeChildId);
+      if (!stillValid) {
+        setActiveChildId(
+          authSession.role === 'student'
+            ? authSession.accountId
+            : effectiveLinkedChildren[0].studentId
+        );
+      }
+    } else if (authSession.role === 'student') {
+      setActiveChildId(authSession.accountId);
+    } else {
+      setActiveChildId('');
+    }
+  }, [authSession?.accountId, authSession?.role, effectiveLinkedChildren, activeChildId]);
+
+  const activeChildStudentObj = React.useMemo(() => {
+    const targetId = activeChildId || (authSession?.role === 'student' ? authSession.accountId : '');
+    if (!targetId) return signedInStudentObj;
+    return students.find((s) => s.id === targetId) || signedInStudentObj;
+  }, [activeChildId, authSession?.role, authSession?.accountId, students, signedInStudentObj]);
+
+  const effectiveIsAlsoTeacher = Boolean(
+    signedInStaffObj?.isAlsoTeacher ?? authSession?.isAlsoTeacher
+  );
+  const effectiveIsExpatInvestor = Boolean(
+    authSession?.role === 'official' &&
+      (signedInStaffObj?.isExpatInvestor ?? authSession?.isExpatInvestor)
+  );
 
   const {
     liveRingingAlert,
@@ -128,10 +199,21 @@ function MainContent() {
     clearDiagnosticLogs,
   } = useGatepassRealtime({
     role: authSession?.role,
-    studentId: authSession?.role === 'student' ? authSession.accountId : null,
-    portalId: authSession?.role === 'student' ? authSession.staffCode : null,
-    classId: signedInStudentObj?.classId || null,
-    roll: signedInStudentObj?.roll || null,
+    studentId:
+      authSession?.role === 'student'
+        ? activeChildStudentObj?.id || authSession.accountId
+        : activeChildStudentObj?.id || null,
+    portalId:
+      authSession?.role === 'student'
+        ? activeChildStudentObj
+          ? getStudentPortalId(activeChildStudentObj)
+          : authSession.staffCode
+        : activeChildStudentObj
+        ? getStudentPortalId(activeChildStudentObj)
+        : null,
+    classId: activeChildStudentObj?.classId || null,
+    roll: activeChildStudentObj?.roll || null,
+    linkedStudentIds: effectiveLinkedIds,
     enabled: Boolean(authSession),
   });
 
@@ -558,84 +640,136 @@ function MainContent() {
         alwaysLockDevices={alwaysLockDevices}
         onAdminUnlockDevice={handleAdminUnlockDevice}
         externalUnlockPromptNonce={unlockPromptNonce}
+        linkedChildrenCount={effectiveLinkedChildren.length}
+        isAlsoTeacher={effectiveIsAlsoTeacher}
+        isExpatInvestor={effectiveIsExpatInvestor}
       />
 
       {/* Strictly Role-Isolated Workspace Views */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8">
-        {/* ================= 1. STUDENT & GUARDIAN WORKSPACE ================= */}
-        {authSession.role === 'student' && (
-          <>
-            {(liveRingingAlert || pendingBlockedAlert) && currentTab !== 'dashboard' && (
-              <div className="mb-4 bg-slate-900 text-white rounded-2xl p-4 border-2 border-amber-400 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-amber-300 flex items-center gap-2">
-                    <BellRing className="w-4 h-4 shrink-0" />
-                    <span>
-                      {liveRingingAlert?.log?.scanPurpose === 'exam_attendance'
-                        ? 'পরীক্ষায় উপস্থিতি নিশ্চিতকরণ নোটিফিকেশন'
-                        : 'লাইভ স্কুল গেটপাস নোটিফিকেশন'}
-                    </span>
-                  </div>
-                  <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
-                    {(pendingBlockedAlert || liveRingingAlert)?.message}
-                  </p>
+        {/* Global Multi-Child Live Alert Banner for Teacher/Staff-Guardians or Student Multi-View */}
+        {(liveRingingAlert || pendingBlockedAlert) &&
+          (authSession.role !== 'student' ? effectiveLinkedChildren.length > 0 : currentTab !== 'dashboard') && (
+            <div className="mb-4 bg-slate-900 text-white rounded-2xl p-4 border-2 border-amber-400 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                  <BellRing className="w-4 h-4 shrink-0" />
+                  <span>
+                    {liveRingingAlert?.log?.scanPurpose === 'exam_attendance'
+                      ? 'সন্তানের পরীক্ষায় উপস্থিতি নিশ্চিতকরণ নোটিফিকেশন'
+                      : 'সন্তানের লাইভ স্কুল গেটপাস নোটিফিকেশন'}
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {isVoiceActivelyPlaying && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopBengaliSpeech();
-                        dismissLiveRingingAlert();
-                      }}
-                      className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <VolumeX className="w-4 h-4" />
-                      <span>ভয়েস থামান ✓</span>
-                    </button>
-                  )}
+                <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
+                  {(pendingBlockedAlert || liveRingingAlert)?.message}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {authSession.role !== 'student' && liveRingingAlert?.log?.studentId && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (pendingBlockedAlert) {
-                        replayPendingBlockedSpeech();
-                      } else if (liveRingingAlert) {
-                        unlockMobileAudioAndSpeech(true);
-                        const matchedStd =
-                          students.find((s) => s.id === authSession.accountId) ||
-                          ({
-                            id: authSession.accountId,
-                            nameBn:
-                              liveRingingAlert.log.studentNameBn || authSession.displayName,
-                          } as Student);
-                        speakRepeatedGuardianAlert(
-                          matchedStd,
-                          liveRingingAlert.log.action === 'exit' ? 'exit' : 'entry',
-                          schoolInfo.dailySchedule,
-                          {
-                            repeatCount: 6,
-                            delayMs: 0,
-                            examDetails: liveRingingAlert.log.examDetails || null,
-                          }
-                        );
-                      }
+                      setActiveChildId(liveRingingAlert.log.studentId);
+                      setCurrentTab('my_children');
                     }}
-                    className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl cursor-pointer"
                   >
-                    <Volume2 className="w-4 h-4" />
-                    <span>ভয়েস শুনুন (নাম ধরে)</span>
+                    সন্তানের কার্ড দেখুন
                   </button>
+                )}
+                {isVoiceActivelyPlaying && (
                   <button
                     type="button"
                     onClick={() => {
                       stopBengaliSpeech();
                       dismissLiveRingingAlert();
                     }}
-                    aria-label="বন্ধ করুন"
-                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                    className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    <VolumeX className="w-4 h-4" />
+                    <span>ভয়েস থামান ✓</span>
                   </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingBlockedAlert) {
+                      replayPendingBlockedSpeech();
+                    } else if (liveRingingAlert) {
+                      unlockMobileAudioAndSpeech(true);
+                      const matchedStd =
+                        students.find((s) => s.id === liveRingingAlert.log.studentId) ||
+                        activeChildStudentObj ||
+                        ({
+                          id: authSession.accountId,
+                          nameBn:
+                            liveRingingAlert.log.studentNameBn || authSession.displayName,
+                        } as Student);
+                      speakRepeatedGuardianAlert(
+                        matchedStd,
+                        liveRingingAlert.log.action === 'exit' ? 'exit' : 'entry',
+                        schoolInfo.dailySchedule,
+                        {
+                          repeatCount: 6,
+                          delayMs: 0,
+                          examDetails: liveRingingAlert.log.examDetails || null,
+                        }
+                      );
+                    }
+                  }}
+                  className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>ভয়েস শুনুন (নাম ধরে)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopBengaliSpeech();
+                    dismissLiveRingingAlert();
+                  }}
+                  aria-label="বন্ধ করুন"
+                  className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+        {/* ================= 1. STUDENT & GUARDIAN WORKSPACE ================= */}
+        {authSession.role === 'student' && (
+          <>
+            {effectiveLinkedChildren.length > 1 && (
+              <div className="mb-4 bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-950">
+                  <Users className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    অভিভাবক পোর্টাল — আপনার সংযুক্ত সন্তান ({toBengaliNumber(effectiveLinkedChildren.length)} জন)
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {effectiveLinkedChildren.map((child, idx) => {
+                    const isSelected = (activeChildId || authSession.accountId) === child.studentId;
+                    return (
+                      <button
+                        key={child.studentId}
+                        type="button"
+                        onClick={() => setActiveChildId(child.studentId)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
+                            : 'bg-emerald-50/70 text-emerald-950 border-emerald-200 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <span className="opacity-75">{toBengaliNumber(idx + 1)}.</span>
+                        <span>{child.nameBn}</span>
+                        <span className={`text-[10px] font-normal ${isSelected ? 'text-emerald-200' : 'text-emerald-700'}`}>
+                          ({child.classNameBn} · রোল {toBengaliNumber(child.roll)})
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -644,13 +778,16 @@ function MainContent() {
             ) : currentTab === 'digital_library' ? (
               <DigitalLibraryView
                 mode="student"
-                defaultClassId={students.find((s) => s.id === authSession.accountId)?.classId}
+                defaultClassId={
+                  activeChildStudentObj?.classId ||
+                  students.find((s) => s.id === authSession.accountId)?.classId
+                }
               />
             ) : (
               <DigitalSecurityGatepassView
                 initialTab="guardian_portal"
                 restrictedMode="student_only"
-                forcedStudentId={authSession.accountId}
+                forcedStudentId={activeChildId || authSession.accountId}
                 externalLiveRingingAlert={liveRingingAlert}
                 onDismissExternalRingingAlert={dismissLiveRingingAlert}
                 realtimeTransport={connectionTransport}
@@ -729,30 +866,140 @@ function MainContent() {
             )}
             {currentTab === 'party_badge' && <ClassPartyBadgeView />}
             {currentTab === 'calendar' && <AcademicCalendarView />}
+            {currentTab === 'my_children' && effectiveLinkedChildren.length > 0 && (
+              <div className="space-y-4">
+                <div className="bg-white rounded-2xl border border-teal-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-teal-950">
+                    <Users className="w-4 h-4 text-teal-700 shrink-0" />
+                    <span>
+                      আমার সন্তান (অভিভাবক পোর্টাল — {toBengaliNumber(effectiveLinkedChildren.length)} জন)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {effectiveLinkedChildren.map((child, idx) => {
+                      const isSelected =
+                        (activeChildId || effectiveLinkedChildren[0]?.studentId) === child.studentId;
+                      return (
+                        <button
+                          key={child.studentId}
+                          type="button"
+                          onClick={() => setActiveChildId(child.studentId)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                            isSelected
+                              ? 'bg-teal-800 text-white border-teal-800 shadow-xs'
+                              : 'bg-teal-50/70 text-teal-950 border-teal-200 hover:bg-teal-100'
+                          }`}
+                        >
+                          <span className="opacity-75">{toBengaliNumber(idx + 1)}.</span>
+                          <span>{child.nameBn}</span>
+                          <span className={`text-[10px] font-normal ${isSelected ? 'text-teal-200' : 'text-teal-700'}`}>
+                            ({child.classNameBn} · রোল {toBengaliNumber(child.roll)})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <DigitalSecurityGatepassView
+                  initialTab="guardian_portal"
+                  restrictedMode="student_only"
+                  forcedStudentId={activeChildId || effectiveLinkedChildren[0]?.studentId}
+                  skipLocalPairing
+                  externalLiveRingingAlert={liveRingingAlert}
+                  onDismissExternalRingingAlert={dismissLiveRingingAlert}
+                  realtimeTransport={connectionTransport}
+                  realtimeSyncHealth={syncHealth}
+                  onForceCheckRealtime={forceCheckNow}
+                  realtimeDiagnostics={diagnostics}
+                  onSendDiagnosticPing={sendDiagnosticPing}
+                  onReconnectRealtime={reconnectRealtime}
+                  onClearDiagnosticLogs={clearDiagnosticLogs}
+                />
+              </div>
+            )}
           </>
         )}
 
         {/* ================= 3. OFFICIAL EXECUTIVE WORKSPACE ================= */}
         {authSession.role === 'official' && (
           <>
-            {currentTab === 'dashboard' && (
-              <DashboardView
-                onNavigate={(tab) => setCurrentTab(tab)}
-                onOpenSettings={() => setIsSettingsOpen(true)}
-                reviewerNameBn={
-                  authSession.displayName
-                    ? `${authSession.displayName}${
-                        authSession.designationBn ? ` (${authSession.designationBn})` : ''
-                      }`
-                    : 'প্রিন্সিপাল'
-                }
-              />
-            )}
+            {currentTab === 'dashboard' &&
+              (effectiveIsExpatInvestor ? (
+                <ExpatEntrepreneurView
+                  session={authSession}
+                  onNavigate={(tab) => setCurrentTab(tab)}
+                  linkedChildrenCount={effectiveLinkedChildren.length}
+                />
+              ) : (
+                <DashboardView
+                  onNavigate={(tab) => setCurrentTab(tab)}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  reviewerNameBn={
+                    authSession.displayName
+                      ? `${authSession.displayName}${
+                          authSession.designationBn ? ` (${authSession.designationBn})` : ''
+                        }`
+                      : 'প্রিন্সিপাল'
+                  }
+                />
+              ))}
+            {currentTab === 'invite_links' && <InviteLinkManager />}
             {currentTab === 'my_dashboard' && (
               <CategoryStaffDashboardView
                 session={authSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
               />
+            )}
+            {currentTab === 'my_children' && effectiveLinkedChildren.length > 0 && (
+              <div className="space-y-4">
+                <div className="bg-white rounded-2xl border border-indigo-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-indigo-950">
+                    <Users className="w-4 h-4 text-indigo-700 shrink-0" />
+                    <span>
+                      আমার সন্তান (অভিভাবক পোর্টাল — {toBengaliNumber(effectiveLinkedChildren.length)} জন)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {effectiveLinkedChildren.map((child, idx) => {
+                      const isSelected =
+                        (activeChildId || effectiveLinkedChildren[0]?.studentId) === child.studentId;
+                      return (
+                        <button
+                          key={child.studentId}
+                          type="button"
+                          onClick={() => setActiveChildId(child.studentId)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                            isSelected
+                              ? 'bg-[#0F1E3D] text-white border-[#0F1E3D] shadow-xs'
+                              : 'bg-indigo-50/70 text-indigo-950 border-indigo-200 hover:bg-indigo-100'
+                          }`}
+                        >
+                          <span className="opacity-75">{toBengaliNumber(idx + 1)}.</span>
+                          <span>{child.nameBn}</span>
+                          <span className={`text-[10px] font-normal ${isSelected ? 'text-amber-200' : 'text-indigo-700'}`}>
+                            ({child.classNameBn} · রোল {toBengaliNumber(child.roll)})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <DigitalSecurityGatepassView
+                  initialTab="guardian_portal"
+                  restrictedMode="student_only"
+                  forcedStudentId={activeChildId || effectiveLinkedChildren[0]?.studentId}
+                  skipLocalPairing
+                  externalLiveRingingAlert={liveRingingAlert}
+                  onDismissExternalRingingAlert={dismissLiveRingingAlert}
+                  realtimeTransport={connectionTransport}
+                  realtimeSyncHealth={syncHealth}
+                  onForceCheckRealtime={forceCheckNow}
+                  realtimeDiagnostics={diagnostics}
+                  onSendDiagnosticPing={sendDiagnosticPing}
+                  onReconnectRealtime={reconnectRealtime}
+                  onClearDiagnosticLogs={clearDiagnosticLogs}
+                />
+              </div>
             )}
             {currentTab === 'staff_management' && <StaffManagementView />}
             {currentTab === 'subjects' && (

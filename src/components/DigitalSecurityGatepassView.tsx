@@ -139,6 +139,7 @@ interface DigitalSecurityGatepassViewProps {
   onInstallLockedDashboard?: (student: Student) => Promise<void> | void;
   onAdminUnlockDevice?: (adminPin: string) => Promise<boolean>;
   onRequestOfficeUnlock?: () => void;
+  skipLocalPairing?: boolean;
 }
 
 export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewProps> = ({
@@ -158,6 +159,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   isDeviceLocked = false,
   onInstallLockedDashboard,
   onRequestOfficeUnlock,
+  skipLocalPairing = false,
 }) => {
   const {
     schoolInfo,
@@ -1519,7 +1521,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         setLoggedInGuardianStudent(found);
         setGuardianLoginClassId(found.classId);
         setGuardianLoginIdentifier(String(found.roll));
-        if (typeof window !== 'undefined') {
+        if (typeof window !== 'undefined' && !skipLocalPairing) {
           localStorage.setItem('dlikon_guardian_paired_student_id', found.id);
           if (urlGuardian || forcedStudentId) {
             localStorage.setItem('dlikon_pwa_guardian_mode', 'true');
@@ -1527,7 +1529,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         }
       }
     }
-  }, [students, loggedInGuardianStudent, forcedStudentId]);
+  }, [students, loggedInGuardianStudent, forcedStudentId, skipLocalPairing]);
 
   // Helper to convert Bengali numerals to English digits for reliable matching
   const normalizeDigits = (val: string) => {

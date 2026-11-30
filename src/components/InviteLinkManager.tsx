@@ -1,0 +1,600 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Ban,
+  Copy,
+  Link2,
+  Mail,
+  MessageCircle,
+  Share2,
+} from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
+import { PortalRole, SignupInvite, StaffAccount } from '../types';
+import { normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { getOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
+import { normalizeStaffDesignation } from '../utils/staffDesignations';
+import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
+
+export interface InvitePresetTrigger {
+  role: PortalRole;
+  targetAccountId: string;
+  registeredNameBn: string;
+  indexNo: string;
+  phone?: string;
+  email?: string;
+  nonce: number;
+}
+
+interface InviteLinkManagerProps {
+  staffAccountsOverride?: StaffAccount[];
+  presetTrigger?: InvitePresetTrigger | null;
+  onStatusMessage?: (msg: string) => void;
+}
+
+export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
+  staffAccountsOverride,
+  presetTrigger,
+  onStatusMessage,
+}) => {
+  const {
+    schoolInfo,
+    classes,
+    students,
+    staffAccounts: ctxStaffAccounts,
+    forceServerSync,
+  } = useSchool();
+
+  const staffAccounts = mergeCanonicalStaffRoster(
+    staffAccountsOverride && staffAccountsOverride.length > 0
+      ? staffAccountsOverride
+      : ctxStaffAccounts
+  );
+
+  const [invites, setInvites] = useState<SignupInvite[]>([]);
+  const [inviteRole, setInviteRole] = useState<PortalRole>('employee');
+  const [inviteTargetId, setInviteTargetId] = useState<string>('');
+  const [inviteClassId, setInviteClassId] = useState<string>(() => classes[0]?.id || 'class_4');
+  const [inviteNameBn, setInviteNameBn] = useState<string>('');
+  const [inviteIndexNo, setInviteIndexNo] = useState<string>('');
+  const [invitePhone, setInvitePhone] = useState<string>('');
+  const [inviteEmail, setInviteEmail] = useState<string>('');
+  const [creatingInvite, setCreatingInvite] = useState<boolean>(false);
+  const [latestCreatedInvite, setLatestCreatedInvite] = useState<SignupInvite | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+  const [localFeedback, setLocalFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const notify = (text: string, type: 'success' | 'error' = 'success') => {
+    setLocalFeedback({ type, text });
+    if (onStatusMessage) onStatusMessage(text);
+    setTimeout(() => setLocalFeedback(null), 5500);
+  };
+
+  const loadInvites = async () => {
+    const res = await safeFetchJson('/api/auth/invites', {
+      headers: getOfficialAuthHeaders(),
+    });
+    if (res.reachable && res.ok && res.data?.success && Array.isArray(res.data.invites)) {
+      setInvites(res.data.invites);
+    }
+  };
+
+  useEffect(() => {
+    void loadInvites();
+  }, []);
+
+  const buildInviteUrl = (token: string): string => {
+    if (typeof window === 'undefined') return `?invite=${encodeURIComponent(token)}`;
+    return `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(token)}`;
+  };
+
+  const buildInviteMessageText = (inv: SignupInvite): string => {
+    const url = buildInviteUrl(inv.token);
+    const school = schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী';
+    const roleText =
+      inv.role === 'official'
+        ? 'অফিসিয়াল প্রশাসন'
+        : inv.role === 'student'
+        ? 'শিক্ষার্থী ও অভিভাবক'
+        : 'এমপ্লয়ী ও শিক্ষক';
+    return `আসসালামু আলাইকুম ${inv.registeredNameBn},\n${school}-এর ডিজিটাল পোর্টালে আপনার (${roleText}) অ্যাকাউন্ট সক্রিয় করতে নিচের ব্যক্তিগত সাইন-আপ লিংকটি খুলুন এবং নিজের পাসওয়ার্ড সেট করুন।\nইনডেক্স / আইডি: ${inv.indexNo}\nলিংক: ${url}`;
+  };
+
+  const handleSelectInviteTarget = (nextRole: PortalRole, targetId: string) => {
+    setInviteRole(nextRole);
+    setInviteTargetId(targetId);
+    if (nextRole === 'student') {
+      const std = students.find((s) => s.id === targetId);
+      if (std) {
+        setInviteNameBn(std.nameBn);
+        setInviteIndexNo(std.indexNo || `${std.classId.replace('class_', '').toUpperCase()}-${std.roll}`);
+        setInvitePhone(std.guardianPhone || std.fatherPhone || std.motherPhone || '');
+        setInviteEmail('');
+      }
+    } else {
+      const st = staffAccounts.find((a) => a.id === targetId);
+      if (st) {
+        setInviteNameBn(st.nameBn);
+        setInviteIndexNo(st.indexNo || st.staffCode);
+        setInvitePhone(st.phone || '');
+        setInviteEmail(st.email || '');
+      }
+    }
+  };
+
+  const createInviteWithPayload = async (payload: {
+    role: PortalRole;
+    targetAccountId: string;
+    registeredNameBn: string;
+    indexNo: string;
+    classId?: string;
+    recipientPhone?: string;
+    recipientEmail?: string;
+  }) => {
+    if (!payload.registeredNameBn.trim() && !payload.targetAccountId) {
+      notify('প্রাপকের রেজিস্টর্ডকৃত নাম অথবা তালিকা থেকে সদস্য নির্বাচন করুন।', 'error');
+      return;
+    }
+    setCreatingInvite(true);
+    try {
+      const res = await safeFetchJson('/api/auth/invites/create', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      if (res.reachable && res.ok && res.data?.success && res.data?.invite) {
+        setLatestCreatedInvite(res.data.invite);
+        if (Array.isArray(res.data.invites)) {
+          setInvites(res.data.invites);
+        }
+        await forceServerSync();
+        notify(`${res.data.invite.registeredNameBn}-এর জন্য নিরাপদ সাইন-আপ / রেফারেল লিংক তৈরি হয়েছে!`, 'success');
+      } else {
+        notify(
+          res.data?.message ||
+            'লিংক তৈরি করা যায়নি। অফিসিয়াল আইডি দিয়ে পুনরায় সাইন ইন করে চেষ্টা করুন।',
+          'error'
+        );
+      }
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!presetTrigger || presetTrigger.nonce === 0) return;
+    setInviteRole(presetTrigger.role);
+    setInviteTargetId(presetTrigger.targetAccountId);
+    setInviteNameBn(presetTrigger.registeredNameBn);
+    setInviteIndexNo(presetTrigger.indexNo);
+    setInvitePhone(presetTrigger.phone || '');
+    setInviteEmail(presetTrigger.email || '');
+    void createInviteWithPayload({
+      role: presetTrigger.role,
+      targetAccountId: presetTrigger.targetAccountId,
+      registeredNameBn: presetTrigger.registeredNameBn,
+      indexNo: presetTrigger.indexNo,
+      recipientPhone: presetTrigger.phone,
+      recipientEmail: presetTrigger.email,
+    });
+  }, [presetTrigger?.nonce]);
+
+  const handleCreateInviteLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await createInviteWithPayload({
+      role: inviteRole,
+      targetAccountId: inviteTargetId,
+      registeredNameBn: inviteNameBn,
+      indexNo: inviteIndexNo,
+      classId: inviteRole === 'student' ? inviteClassId : undefined,
+      recipientPhone: invitePhone,
+      recipientEmail: inviteEmail,
+    });
+  };
+
+  const handleRevokeInvite = async (inviteId: string) => {
+    const res = await safeFetchJson('/api/auth/invites/revoke', {
+      method: 'POST',
+      headers: getOfficialAuthHeaders(),
+      body: JSON.stringify({ inviteId }),
+    });
+    if (res.reachable && res.ok && res.data?.success) {
+      if (Array.isArray(res.data.invites)) setInvites(res.data.invites);
+      if (latestCreatedInvite?.id === inviteId) {
+        setLatestCreatedInvite((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
+      }
+      notify('আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।', 'success');
+    } else {
+      notify(res.data?.message || 'লিংক বাতিল করা যায়নি।', 'error');
+    }
+  };
+
+  const handleCopyInviteLink = async (inv: SignupInvite, includeMessage = false) => {
+    const text = includeMessage ? buildInviteMessageText(inv) : buildInviteUrl(inv.token);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedInviteId(inv.id);
+      setTimeout(() => setCopiedInviteId(null), 2500);
+      notify(
+        includeMessage
+          ? `${inv.registeredNameBn}-এর মেসেঞ্জার/শেয়ার বার্তা ও লিংক কপি হয়েছে!`
+          : `${inv.registeredNameBn}-এর ব্যক্তিগত লিংক কপি হয়েছে!`,
+        'success'
+      );
+    } catch {
+      notify(`লিংক: ${buildInviteUrl(inv.token)}`, 'success');
+    }
+  };
+
+  const handleSendWhatsApp = (inv: SignupInvite) => {
+    const msg = buildInviteMessageText(inv);
+    let cleanDigits = normalizeBengaliDigits(inv.recipientPhone || '').replace(/\D/g, '');
+    if (cleanDigits.length === 11 && cleanDigits.startsWith('01')) {
+      cleanDigits = `88${cleanDigits}`;
+    }
+    const waUrl =
+      cleanDigits.length >= 10
+        ? `https://wa.me/${cleanDigits}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleSendEmail = (inv: SignupInvite) => {
+    const school = schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী';
+    const subject = `${school} - আপনার ব্যক্তিগত অ্যাকাউন্ট সাইন-আপ লিংক (${inv.indexNo})`;
+    const body = buildInviteMessageText(inv);
+    const mailUrl = `mailto:${encodeURIComponent(inv.recipientEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.href = mailUrl;
+  };
+
+  const handleShareMessengerOrNative = async (inv: SignupInvite) => {
+    const text = buildInviteMessageText(inv);
+    const url = buildInviteUrl(inv.token);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${inv.registeredNameBn} — সাইন-আপ লিংক`,
+          text,
+          url,
+        });
+        return;
+      } catch {
+        // Fallback to clipboard copy for Messenger
+      }
+    }
+    await handleCopyInviteLink(inv, true);
+  };
+
+  return (
+    <div
+      id="invite-link-generator"
+      className="bg-white rounded-2xl border-2 border-indigo-200 p-5 sm:p-6 space-y-5 shadow-sm scroll-mt-6"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+        <div>
+          <h3 className="font-bold text-base sm:text-lg text-[#0F1E3D] flex items-center gap-2 font-serif">
+            <span className="p-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700">
+              <Link2 className="w-5 h-5" />
+            </span>
+            <span>ব্যক্তিগত রেফারেল / সাইন-আপ লিংক জেনারেটর (ইনভাইট সিস্টেম)</span>
+          </h3>
+          <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            প্রাপকের <strong>রোল (ভূমিকা)</strong>, বিদ্যালয়ে <strong>রেজিস্টর্ডকৃত নাম</strong> ও{' '}
+            <strong>ইনডেক্স নম্বর</strong> দিয়ে তৈরি লিংক WhatsApp, ই-মেইল বা Messenger-এ পাঠান। প্রাপক শুধু{' '}
+            <strong>নিজের পাসওয়ার্ড তৈরি</strong> করবেন—কোনো মূল বোর্ডে যাওয়ার বা অন্য কারও তথ্য দেখার সুযোগ থাকবে না।
+          </p>
+        </div>
+        <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-lg tabular-nums">
+          অপেক্ষমান লিংক: {toBengaliNumber(invites.filter((i) => i.status === 'pending').length)}টি
+        </span>
+      </div>
+
+      {localFeedback && (
+        <div
+          className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
+            localFeedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          {localFeedback.text}
+        </div>
+      )}
+
+      <form onSubmit={handleCreateInviteLink} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">ভূমিকা (Role) *</label>
+          <select
+            value={inviteRole}
+            onChange={(e) => {
+              const nextRole = e.target.value as PortalRole;
+              setInviteRole(nextRole);
+              setInviteTargetId('');
+              setInviteNameBn('');
+              setInviteIndexNo('');
+              setInvitePhone('');
+              setInviteEmail('');
+            }}
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+          >
+            <option value="employee">এমপ্লয়ী ও শিক্ষক</option>
+            <option value="official">অফিসিয়াল প্রশাসন</option>
+            <option value="student">শিক্ষার্থী ও অভিভাবক</option>
+          </select>
+        </div>
+
+        {inviteRole === 'student' ? (
+          <>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">শ্রেণি *</label>
+              <select
+                value={inviteClassId}
+                onChange={(e) => {
+                  setInviteClassId(e.target.value);
+                  setInviteTargetId('');
+                }}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+              >
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nameBn}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">নিবন্ধিত শিক্ষার্থী *</label>
+              <select
+                value={inviteTargetId}
+                onChange={(e) => handleSelectInviteTarget('student', e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+              >
+                <option value="">-- শিক্ষার্থী নির্বাচন করুন --</option>
+                {students
+                  .filter((s) => s.classId === inviteClassId)
+                  .sort((a, b) => a.roll - b.roll)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      রোল {toBengaliRoll(s.roll)} — {s.nameBn}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </>
+        ) : (
+          <div className="lg:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              বিদ্যালয়ে রেজিস্টর্ডকৃত নাম নির্বাচন করুন *
+            </label>
+            <select
+              value={inviteTargetId}
+              onChange={(e) => handleSelectInviteTarget(inviteRole, e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+            >
+              <option value="">-- তালিকা থেকে সদস্য নির্বাচন করুন --</option>
+              {staffAccounts
+                .filter((a) => a.role === inviteRole)
+                .sort((a, b) => a.staffCode.localeCompare(b.staffCode))
+                .map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.nameBn} ({normalizeStaffDesignation(st.designationBn)} · {st.staffCode})
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            রেজিস্টর্ডকৃত নাম *
+          </label>
+          <input
+            type="text"
+            value={inviteNameBn}
+            onChange={(e) => setInviteNameBn(e.target.value)}
+            placeholder="সদস্যের পূর্ণ নাম"
+            required
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            ইনডেক্স নম্বর / আইডি *
+          </label>
+          <input
+            type="text"
+            value={inviteIndexNo}
+            onChange={(e) => setInviteIndexNo(e.target.value)}
+            placeholder="যেমন: IND-1042 বা DL-TCH-01"
+            required
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={creatingInvite}
+          className="py-2 px-4 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold transition cursor-pointer h-[34px] disabled:opacity-60"
+        >
+          {creatingInvite ? 'তৈরি হচ্ছে...' : 'লিংক জেনারেট করুন'}
+        </button>
+
+        <div className="sm:col-span-2 lg:col-span-3">
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            প্রাপকের হোয়াটসঅ্যাপ / মোবাইল (সরাসরি পাঠানোর জন্য)
+          </label>
+          <input
+            type="tel"
+            value={invitePhone}
+            onChange={(e) => setInvitePhone(e.target.value)}
+            placeholder="01XXXXXXXXX"
+            className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+          />
+        </div>
+        <div className="sm:col-span-2 lg:col-span-3">
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            প্রাপকের ই-মেইল (সরাসরি মেইল পাঠানোর জন্য — ঐচ্ছিক)
+          </label>
+          <input
+            type="email"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            placeholder="example@gmail.com"
+            className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+          />
+        </div>
+      </form>
+
+      {/* Newly Generated Link Share Card */}
+      {latestCreatedInvite && (
+        <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-emerald-950">
+              ✓ {latestCreatedInvite.registeredNameBn} ({latestCreatedInvite.indexNo}) — ব্যক্তিগত সাইন-আপ লিংক প্রস্তুত
+            </div>
+            <span className="text-[11px] font-mono text-emerald-800">
+              আইডি: {latestCreatedInvite.accountCode}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              readOnly
+              value={buildInviteUrl(latestCreatedInvite.token)}
+              onClick={(e) => (e.currentTarget as HTMLInputElement).select()}
+              className="flex-1 px-3 py-2 rounded-lg border border-emerald-300 bg-white text-xs font-mono text-slate-800 select-all"
+            />
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleCopyInviteLink(latestCreatedInvite, false)}
+                className="px-3 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedInviteId === latestCreatedInvite.id ? 'কপি হয়েছে ✓' : 'লিংক কপি'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSendWhatsApp(latestCreatedInvite)}
+                className="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSendEmail(latestCreatedInvite)}
+                className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Email</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShareMessengerOrNative(latestCreatedInvite)}
+                className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Messenger / শেয়ার</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Issued Invites History */}
+      {invites.length > 0 && (
+        <div className="border-t border-slate-100 pt-3">
+          <div className="text-xs font-bold text-slate-700 mb-2">
+            সাম্প্রতিক প্রেরিত সাইন-আপ লিংক ({toBengaliNumber(invites.length)}টি)
+          </div>
+          <div className="overflow-x-auto max-h-56">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-1.5 pr-2 font-semibold">নাম ও রোল</th>
+                  <th className="py-1.5 px-2 font-semibold">ইনডেক্স / আইডি</th>
+                  <th className="py-1.5 px-2 font-semibold">অবস্থা</th>
+                  <th className="py-1.5 pl-2 font-semibold text-right">পাঠানো ও নিয়ন্ত্রণ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {invites.slice(0, 20).map((inv) => (
+                  <tr key={inv.id} className="hover:bg-slate-50">
+                    <td className="py-2 pr-2">
+                      <div className="font-bold text-slate-900">{inv.registeredNameBn}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {inv.role === 'official'
+                          ? 'অফিসিয়াল'
+                          : inv.role === 'student'
+                          ? 'শিক্ষার্থী/অভিভাবক'
+                          : 'এমপ্লয়ী ও শিক্ষক'}
+                        {inv.designationBn ? ` · ${inv.designationBn}` : ''}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2 font-mono font-semibold text-[#0F1E3D]">
+                      {inv.indexNo}
+                    </td>
+                    <td className="py-2 px-2">
+                      {inv.status === 'used' ? (
+                        <span className="text-emerald-700 font-bold">পাসওয়ার্ড সেট সম্পন্ন ✓</span>
+                      ) : inv.status === 'revoked' ? (
+                        <span className="text-rose-700 font-semibold">বাতিলকৃত</span>
+                      ) : (
+                        <span className="text-amber-700 font-semibold">অপেক্ষমান</span>
+                      )}
+                    </td>
+                    <td className="py-2 pl-2 text-right space-x-1 whitespace-nowrap">
+                      {inv.status !== 'revoked' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyInviteLink(inv, false)}
+                            className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" /> কপি
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSendWhatsApp(inv)}
+                            className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageCircle className="w-3 h-3" /> WA
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSendEmail(inv)}
+                            className="px-2 py-1 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Mail className="w-3 h-3" /> Mail
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleShareMessengerOrNative(inv)}
+                            className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Share2 className="w-3 h-3" /> শেয়ার
+                          </button>
+                        </>
+                      )}
+                      {inv.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeInvite(inv.id)}
+                          className="px-2 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          title="লিংক বাতিল করুন"
+                        >
+                          <Ban className="w-3 h-3" /> বাতিল
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

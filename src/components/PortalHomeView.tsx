@@ -328,8 +328,8 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
       accentText: 'text-[#0F1E3D]',
       buttonClass: 'bg-[#0F1E3D] hover:bg-[#172C57] text-white',
       idLabel: 'অফিসিয়াল আইডি / ইনডেক্স / নাম / মোবাইল',
-      idPlaceholder: 'যেমন: DL-PRN-01, DL-DIR-01 অথবা ইনডেক্স নম্বর',
-      demoHint: 'অফিসিয়াল আইডি বা ইনডেক্স নম্বর এবং আপনার ব্যক্তিগত পাসওয়ার্ড দিন।',
+      idPlaceholder: 'যেমন: প্রিন্স_আকাশমেলা, DL-DIR-04, DL-PRN-01 বা ইনডেক্স নম্বর',
+      demoHint: 'প্রিন্সিপাল (মিতু আক্তার: DL-PRN-01) অথবা ডেভেলপার ও উদ্যোক্তা (প্রিন্স_আকাশমেলা: DL-DIR-04) আইডি/নাম ও পাসওয়ার্ড দিন।',
     },
     student: {
       title: 'শিক্ষার্থী ও অভিভাবক সাইন ইন',

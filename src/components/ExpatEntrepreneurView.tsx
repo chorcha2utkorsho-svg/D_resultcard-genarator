@@ -75,7 +75,7 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
       if (!rec || rec.date !== todayIso) return;
       Object.values(rec.records || {}).forEach((st) => {
         marked += 1;
-        if (st === 'present' || st === 'late') present += 1;
+        if (st?.status === 'present' || st?.status === 'late') present += 1;
       });
     });
     const totalStudents = students.length;
@@ -97,20 +97,22 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
 
   // 3. Financial Totals & Estimated Monthly Payroll Cost
   const financeSummary = useMemo(() => {
-    const totalCollected = feeReceipts.reduce((sum, r) => sum + (Number(r.amountPaid) || 0), 0);
-    const totalBilled = feeInvoices.reduce(
-      (sum, inv) => sum + Math.max(0, (Number(inv.totalAmount) || 0) - (Number(inv.discount) || 0)),
+    const totalCollected = feeReceipts.reduce((sum, r) => sum + (Number(r.paidAmount) || 0), 0);
+    const totalDue = feeInvoices.reduce(
+      (sum, inv) =>
+        sum +
+        Math.max(
+          0,
+          typeof inv.dueAmount === 'number'
+            ? inv.dueAmount
+            : (Number(inv.totalPayable) || 0) - (Number(inv.paidAmount) || 0)
+        ),
       0
     );
-    const totalPaidOnInvoices = feeInvoices.reduce(
-      (sum, inv) => sum + (Number(inv.paidAmount) || 0),
-      0
-    );
-    const totalDue = Math.max(0, totalBilled - totalPaidOnInvoices);
 
     const monthCollected = feeReceipts
       .filter((r) => (r.paymentDate || '').startsWith(currentMonthIso))
-      .reduce((sum, r) => sum + (Number(r.amountPaid) || 0), 0);
+      .reduce((sum, r) => sum + (Number(r.paidAmount) || 0), 0);
 
     const estimatedMonthlyPayroll = staffAccounts
       .filter((st) => st.status !== 'pending')
@@ -129,7 +131,7 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
           monthIso: currentMonthIso,
           todayIso,
         });
-        return sum + (calc.netPayableSalary || 0);
+        return sum + (calc.estimatedNetSalary || 0);
       }, 0);
 
     const estimatedMonthSurplus = monthCollected - estimatedMonthlyPayroll;
@@ -167,13 +169,13 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
       Object.values(attendanceRecords).forEach((rec) => {
         if (rec?.date === todayIso && rec.classId === cls.id) {
           Object.values(rec.records || {}).forEach((st) => {
-            if (st === 'present' || st === 'late') todayPresent += 1;
+            if (st?.status === 'present' || st?.status === 'late') todayPresent += 1;
           });
         }
       });
       const collected = feeReceipts
         .filter((r) => clsStudentIds.has(r.studentId))
-        .reduce((sum, r) => sum + (Number(r.amountPaid) || 0), 0);
+        .reduce((sum, r) => sum + (Number(r.paidAmount) || 0), 0);
       const due = feeInvoices
         .filter((inv) => clsStudentIds.has(inv.studentId))
         .reduce(
@@ -181,9 +183,9 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
             sum +
             Math.max(
               0,
-              (Number(inv.totalAmount) || 0) -
-                (Number(inv.discount) || 0) -
-                (Number(inv.paidAmount) || 0)
+              typeof inv.dueAmount === 'number'
+                ? inv.dueAmount
+                : (Number(inv.totalPayable) || 0) - (Number(inv.paidAmount) || 0)
             ),
           0
         );

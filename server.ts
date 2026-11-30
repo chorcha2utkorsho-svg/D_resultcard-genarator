@@ -2826,7 +2826,7 @@ async function startServer() {
         id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         staffCode,
         ...(indexNo ? { indexNo: String(indexNo).trim() } : {}),
-        role: role === 'official' ? 'official' : 'employee',
+        role: (role === 'official' ? 'official' : 'employee') as 'official' | 'employee',
         categoryKey: desMeta.key,
         nameBn: String(nameBn).trim(),
         designationBn: desMeta.labelBn,
@@ -2844,7 +2844,7 @@ async function startServer() {
         ...(typeof isExpatInvestor === 'boolean' ? { isExpatInvestor } : {}),
         ...(Number.isFinite(Number(profitSharePct)) ? { profitSharePct: Math.max(0, Math.min(100, Number(profitSharePct))) } : {}),
         ...(Array.isArray(linkedStudentIds) ? { linkedStudentIds: linkedStudentIds.filter(Boolean) } : {}),
-        status: 'active',
+        status: 'active' as const,
         createdAt: new Date().toISOString(),
       };
 
@@ -3960,14 +3960,19 @@ async function startServer() {
       const requests: any[] = Array.isArray(memoryDb?.admissionRequests) ? memoryDb.admissionRequests : [];
 
       if (type === 'upsert_staff') {
-        const normalizedDes = normalizeStaffDesignation(payload?.designationBn);
+        const idx = accounts.findIndex((a: any) => a.id === payload?.id);
+        const existing = idx !== -1 ? accounts[idx] : {};
+        const mergedInput = { ...existing, ...(payload || {}) };
+        const normalizedDes = normalizeStaffDesignation(mergedInput.designationBn);
         const desMeta = getDesignationMeta(normalizedDes);
         const enrichedPayload = {
-          ...payload,
+          ...mergedInput,
           designationBn: normalizedDes,
-          categoryKey: resolveStaffCategoryKey(payload, normalizedDes),
-          role: payload?.role || desMeta.defaultRole,
-          unlockEpoch: Number.isFinite(Number(payload?.unlockEpoch)) ? Number(payload.unlockEpoch) : 0,
+          categoryKey: resolveStaffCategoryKey(mergedInput, normalizedDes),
+          role: mergedInput.role || desMeta.defaultRole,
+          unlockEpoch: Number.isFinite(Number(mergedInput.unlockEpoch))
+            ? Number(mergedInput.unlockEpoch)
+            : 0,
           ...(typeof payload?.isAlsoTeacher === 'boolean' ? { isAlsoTeacher: payload.isAlsoTeacher } : {}),
           ...(typeof payload?.isExpatInvestor === 'boolean' ? { isExpatInvestor: payload.isExpatInvestor } : {}),
           ...(payload?.profitSharePct !== undefined && Number.isFinite(Number(payload.profitSharePct))
@@ -3977,9 +3982,8 @@ async function startServer() {
             ? { linkedStudentIds: payload.linkedStudentIds.filter((x: any) => typeof x === 'string' && x.trim()) }
             : {}),
         };
-        const idx = accounts.findIndex((a: any) => a.id === enrichedPayload.id);
         const nextAccounts = idx !== -1
-          ? accounts.map((a: any, i: number) => (i === idx ? { ...a, ...enrichedPayload } : a))
+          ? accounts.map((a: any, i: number) => (i === idx ? enrichedPayload : a))
           : [...accounts, enrichedPayload];
         saveDatabaseToFile({ ...(memoryDb || {}), staffAccounts: nextAccounts, _lastUpdated: new Date().toISOString() });
         return res.json({ success: true, staffAccounts: nextAccounts });

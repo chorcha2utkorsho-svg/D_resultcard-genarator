@@ -1,18 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Ban,
   Copy,
+  Globe,
   Link2,
+  Lock,
   Mail,
   MessageCircle,
   Share2,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalRole, SignupInvite, StaffAccount } from '../types';
-import { normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { getOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
 import { normalizeStaffDesignation } from '../utils/staffDesignations';
 import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
+import {
+  DEFAULT_PUBLIC_PORTAL_URL,
+  encodePortableInviteToken,
+  getLocalSignupInvites,
+  resolveInviteShareOrigin,
+  revokeLocalSignupInvite,
+  saveInviteShareOrigin,
+  upsertLocalSignupInvite,
+} from '../utils/inviteToken';
 
 export interface InvitePresetTrigger {
   role: PortalRole;
@@ -29,6 +40,8 @@ interface InviteLinkManagerProps {
   presetTrigger?: InvitePresetTrigger | null;
   onStatusMessage?: (msg: string) => void;
 }
+
+const collapseSpaces = (val: string): string => val.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   staffAccountsOverride,
@@ -49,7 +62,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       : ctxStaffAccounts
   );
 
-  const [invites, setInvites] = useState<SignupInvite[]>([]);
+  const [invites, setInvites] = useState<SignupInvite[]>(() => getLocalSignupInvites());
   const [inviteRole, setInviteRole] = useState<PortalRole>('employee');
   const [inviteTargetId, setInviteTargetId] = useState<string>('');
   const [inviteClassId, setInviteClassId] = useState<string>(() => classes[0]?.id || 'class_4');
@@ -62,6 +75,49 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [localFeedback, setLocalFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const [shareOrigin, setShareOrigin] = useState<string>(() => resolveInviteShareOrigin());
+  const [editingOrigin, setEditingOrigin] = useState<boolean>(false);
+  const [originDraft, setOriginDraft] = useState<string>(() => resolveInviteShareOrigin());
+
+  const [needsSessionReauth, setNeedsSessionReauth] = useState<boolean>(false);
+  const [reauthPassword, setReauthPassword] = useState<string>('');
+  const [reauthBusy, setReauthBusy] = useState<boolean>(false);
+  const [reauthError, setReauthError] = useState<string | null>(null);
+  const pendingInvitePayloadRef = useRef<{
+    role: PortalRole;
+    targetAccountId: string;
+    registeredNameBn: string;
+    indexNo: string;
+    classId?: string;
+    recipientPhone?: string;
+    recipientEmail?: string;
+  } | null>(null);
+
+  const isPrivatePreviewHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.endsWith('.run.app') ||
+      window.location.hostname.includes('aistudio.google') ||
+      window.location.hostname === 'localhost');
+
+  const getSavedOfficialIdentity = (): { staffCode: string; displayName: string; accountId: string } => {
+    try {
+      const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.role === 'official') {
+          return {
+            staffCode: String(parsed.staffCode || '').trim(),
+            displayName: String(parsed.displayName || '').trim(),
+            accountId: String(parsed.accountId || '').trim(),
+          };
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return { staffCode: '', displayName: '', accountId: '' };
+  };
+
   const notify = (text: string, type: 'success' | 'error' = 'success') => {
     setLocalFeedback({ type, text });
     if (onStatusMessage) onStatusMessage(text);
@@ -69,11 +125,20 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   };
 
   const loadInvites = async () => {
-    const res = await safeFetchJson('/api/auth/invites', {
-      headers: getOfficialAuthHeaders(),
-    });
+    const res = await safeFetchJson(
+      '/api/auth/invites',
+      {
+        headers: getOfficialAuthHeaders(),
+      },
+      15000
+    );
     if (res.reachable && res.ok && res.data?.success && Array.isArray(res.data.invites)) {
+      setNeedsSessionReauth(false);
       setInvites(res.data.invites);
+    } else if (res.reachable && (res.status === 401 || res.data?.code === 'AUTH_REQUIRED')) {
+      setNeedsSessionReauth(true);
+    } else if (!res.reachable) {
+      setInvites(getLocalSignupInvites());
     }
   };
 
@@ -82,8 +147,8 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   }, []);
 
   const buildInviteUrl = (token: string): string => {
-    if (typeof window === 'undefined') return `?invite=${encodeURIComponent(token)}`;
-    return `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(token)}`;
+    const origin = resolveInviteShareOrigin(shareOrigin);
+    return `${origin}/?invite=${encodeURIComponent(token)}`;
   };
 
   const buildInviteMessageText = (inv: SignupInvite): string => {
@@ -120,6 +185,134 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     }
   };
 
+  const createPortableInviteLocally = (payload: {
+    role: PortalRole;
+    targetAccountId: string;
+    registeredNameBn: string;
+    indexNo: string;
+    classId?: string;
+    recipientPhone?: string;
+    recipientEmail?: string;
+  }): { ok: boolean; invite?: SignupInvite; message?: string } => {
+    const cleanName = payload.registeredNameBn.trim();
+    const cleanIndex = payload.indexNo.trim();
+    const role = payload.role;
+
+    let matchedId = '';
+    let finalName = cleanName;
+    let finalDesignation = '';
+    let finalAccountCode = '';
+    let finalIndexNo = cleanIndex;
+    let finalClassId: string | undefined;
+    let finalClassNameBn: string | undefined;
+    let finalRoll: number | undefined;
+    let finalPhone = (payload.recipientPhone || '').trim();
+    let finalEmail = (payload.recipientEmail || '').trim();
+
+    if (role === 'official' || role === 'employee') {
+      const matchedStaff =
+        (payload.targetAccountId
+          ? staffAccounts.find((a) => a.id === payload.targetAccountId && a.role === role)
+          : undefined) ||
+        staffAccounts.find((a) => {
+          if (a.role !== role) return false;
+          const byIdx =
+            cleanIndex &&
+            ((a.indexNo || '').trim().toLowerCase() === cleanIndex.toLowerCase() ||
+              a.staffCode.trim().toLowerCase() === cleanIndex.toLowerCase());
+          const byName = cleanName && collapseSpaces(a.nameBn) === collapseSpaces(cleanName);
+          return Boolean((byIdx && (!cleanName || byName)) || (!cleanIndex && byName));
+        });
+
+      if (!matchedStaff) {
+        return {
+          ok: false,
+          message: 'তালিকা থেকে নিবন্ধিত কর্মকর্তা বা শিক্ষক নির্বাচন করুন।',
+        };
+      }
+      matchedId = matchedStaff.id;
+      finalName = matchedStaff.nameBn || cleanName;
+      finalDesignation = normalizeStaffDesignation(matchedStaff.designationBn);
+      finalAccountCode = matchedStaff.staffCode;
+      finalIndexNo = cleanIndex || (matchedStaff.indexNo || '').trim() || matchedStaff.staffCode;
+      finalPhone = finalPhone || matchedStaff.phone || '';
+      finalEmail = finalEmail || matchedStaff.email || '';
+    } else {
+      const matchedStudent =
+        (payload.targetAccountId
+          ? students.find((s) => s.id === payload.targetAccountId)
+          : undefined) ||
+        students.find((s) => {
+          const pCode = getStudentPortalId(s);
+          const byIdx =
+            cleanIndex &&
+            ((s.indexNo || '').trim().toLowerCase() === cleanIndex.toLowerCase() ||
+              pCode.toLowerCase() === cleanIndex.toLowerCase());
+          const byName = cleanName && collapseSpaces(s.nameBn) === collapseSpaces(cleanName);
+          return Boolean(byIdx || (byName && (!payload.classId || s.classId === payload.classId)));
+        });
+
+      if (!matchedStudent) {
+        return {
+          ok: false,
+          message: 'নিবন্ধিত শিক্ষার্থী তালিকা থেকে সঠিক শিক্ষার্থী নির্বাচন করুন।',
+        };
+      }
+      const clsObj = classes.find((c) => c.id === matchedStudent.classId);
+      const portalCode = getStudentPortalId(matchedStudent);
+      matchedId = matchedStudent.id;
+      finalName = matchedStudent.nameBn || cleanName;
+      finalClassId = matchedStudent.classId;
+      finalClassNameBn = clsObj?.nameBn || matchedStudent.classId;
+      finalRoll = Number(matchedStudent.roll);
+      finalDesignation = `${finalClassNameBn} · রোল ${finalRoll}`;
+      finalAccountCode = portalCode;
+      finalIndexNo = cleanIndex || (matchedStudent.indexNo || '').trim() || portalCode;
+      finalPhone =
+        finalPhone || matchedStudent.guardianPhone || matchedStudent.fatherPhone || matchedStudent.motherPhone || '';
+    }
+
+    const inviteId = `inv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const token = encodePortableInviteToken({
+      id: inviteId,
+      role,
+      targetAccountId: matchedId,
+      registeredNameBn: finalName,
+      designationBn: finalDesignation,
+      indexNo: finalIndexNo,
+      accountCode: finalAccountCode,
+      classId: finalClassId,
+      classNameBn: finalClassNameBn,
+      roll: finalRoll,
+      schoolName: schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+      expiresInDays: 30,
+    });
+    const nowIso = new Date().toISOString();
+    const saved = getSavedOfficialIdentity();
+
+    const newInvite: SignupInvite = {
+      id: inviteId,
+      token,
+      role,
+      targetAccountId: matchedId,
+      registeredNameBn: finalName,
+      designationBn: finalDesignation,
+      indexNo: finalIndexNo,
+      accountCode: finalAccountCode,
+      ...(finalClassId ? { classId: finalClassId } : {}),
+      ...(finalClassNameBn ? { classNameBn: finalClassNameBn } : {}),
+      ...(typeof finalRoll === 'number' ? { roll: finalRoll } : {}),
+      ...(finalPhone ? { recipientPhone: finalPhone } : {}),
+      ...(finalEmail ? { recipientEmail: finalEmail } : {}),
+      status: 'pending',
+      createdAt: nowIso,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      createdByName: saved.displayName || 'অফিস অ্যাডমিন',
+    };
+
+    return { ok: true, invite: newInvite };
+  };
+
   const createInviteWithPayload = async (payload: {
     role: PortalRole;
     targetAccountId: string;
@@ -134,20 +327,53 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       return;
     }
     setCreatingInvite(true);
+    pendingInvitePayloadRef.current = payload;
     try {
-      const res = await safeFetchJson('/api/auth/invites/create', {
-        method: 'POST',
-        headers: getOfficialAuthHeaders(),
-        body: JSON.stringify(payload),
-      });
+      const res = await safeFetchJson(
+        '/api/auth/invites/create',
+        {
+          method: 'POST',
+          headers: getOfficialAuthHeaders(),
+          body: JSON.stringify(payload),
+        },
+        15000
+      );
       if (res.reachable && res.ok && res.data?.success && res.data?.invite) {
+        pendingInvitePayloadRef.current = null;
+        setNeedsSessionReauth(false);
+        setReauthError(null);
+        setReauthPassword('');
         setLatestCreatedInvite(res.data.invite);
         if (Array.isArray(res.data.invites)) {
           setInvites(res.data.invites);
         }
-        await forceServerSync();
         notify(`${res.data.invite.registeredNameBn}-এর জন্য নিরাপদ সাইন-আপ / রেফারেল লিংক তৈরি হয়েছে!`, 'success');
+        void forceServerSync();
+      } else if (!res.reachable) {
+        // Static Vercel / offline hosting fallback: generate signed self-contained Vercel link locally
+        pendingInvitePayloadRef.current = null;
+        const localResult = createPortableInviteLocally(payload);
+        if (localResult.ok && localResult.invite) {
+          const updatedList = upsertLocalSignupInvite(localResult.invite);
+          setInvites(updatedList);
+          setLatestCreatedInvite(localResult.invite);
+          notify(
+            `${localResult.invite.registeredNameBn}-এর জন্য নিরাপদ ভার্সেল সাইন-আপ লিংক তৈরি হয়েছে!`,
+            'success'
+          );
+        } else {
+          notify(localResult.message || 'তালিকা থেকে সঠিক সদস্য নির্বাচন করুন।', 'error');
+        }
+      } else if (res.status === 401 || res.data?.code === 'AUTH_REQUIRED') {
+        setNeedsSessionReauth(true);
+        setReauthError(null);
+        notify(
+          res.data?.message ||
+            'অফিসিয়াল সেশনের মেয়াদ বা স্বাক্ষর মেলেনি। নিচে আপনার পাসওয়ার্ড দিয়ে সেশন নবায়ন করুন।',
+          'error'
+        );
       } else {
+        pendingInvitePayloadRef.current = null;
         notify(
           res.data?.message ||
             'লিংক তৈরি করা যায়নি। অফিসিয়াল আইডি দিয়ে পুনরায় সাইন ইন করে চেষ্টা করুন।',
@@ -156,6 +382,63 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       }
     } finally {
       setCreatingInvite(false);
+    }
+  };
+
+  const handleInlineReauth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const saved = getSavedOfficialIdentity();
+    const identifier = saved.staffCode || saved.accountId;
+    if (!identifier) {
+      setReauthError('বর্তমান অফিসিয়াল অ্যাকাউন্ট তথ্য পাওয়া যায়নি। পেজ রিলোড করে পুনরায় সাইন ইন করুন।');
+      return;
+    }
+    if (!reauthPassword.trim()) {
+      setReauthError('আপনার অফিসিয়াল পাসওয়ার্ড দিন।');
+      return;
+    }
+    setReauthBusy(true);
+    setReauthError(null);
+    try {
+      const loginRes = await safeFetchJson(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: 'official',
+            identifier,
+            password: reauthPassword,
+          }),
+        },
+        15000
+      );
+      if (!loginRes.reachable) {
+        setReauthError('সার্ভার সংযোগ পাওয়া যায়নি। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।');
+        return;
+      }
+      if (!loginRes.ok || !loginRes.data?.success || !loginRes.data?.session) {
+        setReauthError(loginRes.data?.message || 'পাসওয়ার্ড সঠিক নয়!');
+        return;
+      }
+      try {
+        localStorage.setItem('dlikon_portal_auth_session_v1', JSON.stringify(loginRes.data.session));
+      } catch {
+        // Ignore storage error
+      }
+      setNeedsSessionReauth(false);
+      setReauthPassword('');
+      setReauthError(null);
+      await loadInvites();
+      const pendingPayload = pendingInvitePayloadRef.current;
+      if (pendingPayload) {
+        pendingInvitePayloadRef.current = null;
+        await createInviteWithPayload(pendingPayload);
+      } else {
+        notify('অফিসিয়াল সেশন নবায়ন হয়েছে! এখন লিংক তৈরি করুন।', 'success');
+      }
+    } finally {
+      setReauthBusy(false);
     }
   };
 
@@ -191,17 +474,31 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   };
 
   const handleRevokeInvite = async (inviteId: string) => {
-    const res = await safeFetchJson('/api/auth/invites/revoke', {
-      method: 'POST',
-      headers: getOfficialAuthHeaders(),
-      body: JSON.stringify({ inviteId }),
-    });
+    const res = await safeFetchJson(
+      '/api/auth/invites/revoke',
+      {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify({ inviteId }),
+      },
+      15000
+    );
     if (res.reachable && res.ok && res.data?.success) {
       if (Array.isArray(res.data.invites)) setInvites(res.data.invites);
       if (latestCreatedInvite?.id === inviteId) {
         setLatestCreatedInvite((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
       }
       notify('আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।', 'success');
+    } else if (!res.reachable) {
+      const next = revokeLocalSignupInvite(inviteId);
+      setInvites(next);
+      if (latestCreatedInvite?.id === inviteId) {
+        setLatestCreatedInvite((prev) => (prev ? { ...prev, status: 'revoked' } : prev));
+      }
+      notify('আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।', 'success');
+    } else if (res.status === 401 || res.data?.code === 'AUTH_REQUIRED') {
+      setNeedsSessionReauth(true);
+      notify(res.data?.message || 'অফিসিয়াল সেশন নবায়ন করে আবার চেষ্টা করুন।', 'error');
     } else {
       notify(res.data?.message || 'লিংক বাতিল করা যায়নি।', 'error');
     }
@@ -263,6 +560,15 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     await handleCopyInviteLink(inv, true);
   };
 
+  const handleSaveOrigin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const saved = saveInviteShareOrigin(originDraft || DEFAULT_PUBLIC_PORTAL_URL);
+    setShareOrigin(saved);
+    setOriginDraft(saved);
+    setEditingOrigin(false);
+    notify(`পাবলিক লিংক ডোমেইন (${saved}) সংরক্ষিত হয়েছে।`, 'success');
+  };
+
   return (
     <div
       id="invite-link-generator"
@@ -287,6 +593,57 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         </span>
       </div>
 
+      {/* Public Share Domain Bar (prevents sending private AI Studio 403 URLs to guardians) */}
+      <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 text-sky-950 min-w-0">
+          <Globe className="w-4 h-4 text-sky-700 shrink-0" />
+          <div className="truncate">
+            <span className="font-semibold">পাবলিক পোর্টাল লিংক (অভিভাবক/শিক্ষকের ফোনে খুলবে): </span>
+            <span className="font-mono font-bold text-[#0F1E3D]">{shareOrigin}</span>
+            {isPrivatePreviewHost && (
+              <span className="ml-2 text-[11px] text-sky-800">
+                (AI Studio-র 403 এড়াতে স্বয়ংক্রিয়ভাবে Vercel লিংক ব্যবহৃত হচ্ছে)
+              </span>
+            )}
+          </div>
+        </div>
+        {!editingOrigin ? (
+          <button
+            type="button"
+            onClick={() => {
+              setOriginDraft(shareOrigin);
+              setEditingOrigin(true);
+            }}
+            className="text-[11px] font-bold text-sky-800 hover:text-sky-950 underline cursor-pointer shrink-0"
+          >
+            ডোমেইন পরিবর্তন
+          </button>
+        ) : (
+          <form onSubmit={handleSaveOrigin} className="flex items-center gap-1.5 w-full sm:w-auto">
+            <input
+              type="url"
+              value={originDraft}
+              onChange={(e) => setOriginDraft(e.target.value)}
+              placeholder={DEFAULT_PUBLIC_PORTAL_URL}
+              className="px-2.5 py-1 rounded-lg border border-sky-300 bg-white text-xs font-mono flex-1 sm:w-72"
+            />
+            <button
+              type="submit"
+              className="px-2.5 py-1 rounded-lg bg-[#0F1E3D] text-white text-[11px] font-bold cursor-pointer"
+            >
+              সংরক্ষণ
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingOrigin(false)}
+              className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] cursor-pointer"
+            >
+              বাতিল
+            </button>
+          </form>
+        )}
+      </div>
+
       {localFeedback && (
         <div
           className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
@@ -297,6 +654,45 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         >
           {localFeedback.text}
         </div>
+      )}
+
+      {needsSessionReauth && (
+        <form
+          onSubmit={handleInlineReauth}
+          className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-3.5 sm:p-4 space-y-2.5"
+        >
+          <div className="flex items-start gap-2 text-xs text-amber-950 font-semibold">
+            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              সার্ভার রিস্টার্টের পর নিরাপত্তা যাচাই প্রয়োজন —{' '}
+              <span className="font-mono font-bold">
+                {getSavedOfficialIdentity().staffCode || 'অফিসিয়াল আইডি'}
+              </span>{' '}
+              ({getSavedOfficialIdentity().displayName || 'অফিসিয়াল'}) পাসওয়ার্ড দিলে সেশন নবায়ন হয়ে স্বয়ংক্রিয়ভাবে লিংক তৈরি হবে:
+            </div>
+          </div>
+          {reauthError && (
+            <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+              {reauthError}
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              value={reauthPassword}
+              onChange={(e) => setReauthPassword(e.target.value)}
+              placeholder="অফিসিয়াল পাসওয়ার্ড দিন (যেমন: DR8942)"
+              className="flex-1 px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+            />
+            <button
+              type="submit"
+              disabled={reauthBusy}
+              className="px-4 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              {reauthBusy ? 'যাচাই হচ্ছে...' : 'সেশন নবায়ন ও লিংক তৈরি করুন'}
+            </button>
+          </div>
+        </form>
       )}
 
       <form onSubmit={handleCreateInviteLink} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">

@@ -254,9 +254,10 @@ export function authenticateLocally(params: {
   const rawPool = params.students && params.students.length > 0 ? params.students : INITIAL_STUDENTS;
   const studentPool = ensureUniqueStudentCredentials(rawPool);
 
-  const rawId = identifier.trim();
+  const cleanInvisible = (s: string) => s.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '');
+  const rawId = cleanInvisible(identifier).trim();
   const normId = collapseSpaces(normalizeBengaliDigits(rawId));
-  const normPass = normalizeBengaliDigits(password).trim();
+  const normPass = cleanInvisible(normalizeBengaliDigits(password)).trim();
 
   if (!rawId || !normPass) {
     return { success: false, message: 'ইউজার আইডি/মোবাইল এবং পাসওয়ার্ড দিন।' };

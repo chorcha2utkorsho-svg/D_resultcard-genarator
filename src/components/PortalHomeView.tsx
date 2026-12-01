@@ -99,16 +99,20 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
     setFeedback(null);
     setIsLoading(true);
     try {
-      const serverRes = await safeFetchJson('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: selectedPortal,
-          identifier,
-          password,
-          classId: studentLoginClassId,
-        }),
-      });
+      const serverRes = await safeFetchJson(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: selectedPortal,
+            identifier,
+            password,
+            classId: studentLoginClassId,
+          }),
+        },
+        15000
+      );
 
       if (serverRes.reachable) {
         const data = serverRes.data;

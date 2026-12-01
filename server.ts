@@ -19,6 +19,7 @@ import {
 } from './src/utils/credentialGenerator.ts';
 import { computeExamDetailsForScan, isExamQrPayload } from './src/utils/examRoutine.ts';
 import { resolveLinkedChildrenForAccount } from './src/utils/linkedChildren.ts';
+import { encodePortableInviteToken } from './src/utils/inviteToken.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -43,6 +44,17 @@ function getOrCreateSessionSecret(): string {
     if (fs.existsSync(SESSION_SECRET_FILE)) {
       const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
       if (existing.length >= 32) return existing;
+    }
+    if (fs.existsSync(DB_FILE)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+        if (typeof parsed?._sessionSecret === 'string' && parsed._sessionSecret.length >= 32) {
+          fs.writeFileSync(SESSION_SECRET_FILE, parsed._sessionSecret, { mode: 0o600 });
+          return parsed._sessionSecret;
+        }
+      } catch {
+        // Ignore DB secret read error
+      }
     }
     const generated = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
@@ -949,7 +961,11 @@ async function startServer() {
     }
     if (memoryDb) {
       memoryDb = normalizeServerDb(memoryDb);
-      const { signupInvites: _omittedInvites, ...publicDbSnapshot } = memoryDb;
+      const {
+        signupInvites: _omittedInvites,
+        _sessionSecret: _omittedSecret,
+        ...publicDbSnapshot
+      } = memoryDb;
       return res.json({
         success: true,
         exists: true,
@@ -1218,6 +1234,7 @@ async function startServer() {
         staffActivities: incomingStaffActivities.length > 0 ? incomingStaffActivities : existingStaffActivities,
         admissionRequests: incomingAdmissionReqs.length > 0 ? incomingAdmissionReqs : existingAdmissionReqs,
         signupInvites: Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [],
+        _sessionSecret: RUNTIME_SESSION_SECRET,
         _lastUpdated: new Date().toISOString(),
       };
 
@@ -2543,9 +2560,10 @@ async function startServer() {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const { role, identifier, password, classId } = req.body || {};
-      const rawId = String(identifier || '').trim();
+      const cleanInvisible = (s: string) => s.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '');
+      const rawId = cleanInvisible(String(identifier || '')).trim();
       const normId = collapseSpacesServer(normalizeDigitsServer(rawId));
-      const normPass = normalizeDigitsServer(String(password || '')).trim();
+      const normPass = cleanInvisible(normalizeDigitsServer(String(password || ''))).trim();
 
       if (!rawId || !normPass) {
         return res.status(400).json({ success: false, message: 'ইউজার আইডি/মোবাইল এবং পাসওয়ার্ড দিন।' });
@@ -3038,6 +3056,22 @@ async function startServer() {
     }
   });
 
+  // 0) Verify Official Session Token validity
+  app.get('/api/auth/verify-official-session', (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+      return res.json({ success: true, accountId: authCheck.accountId });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Session check error' });
+    }
+  });
+
   // ==================== INVITE-ONLY ISOLATED SIGNUP SYSTEM ====================
   // 1) Admin List Invites
   app.get('/api/auth/invites', (req, res) => {
@@ -3187,13 +3221,27 @@ async function startServer() {
         }
       }
 
-      const token = crypto.randomBytes(24).toString('base64url');
       const days = Math.min(90, Math.max(1, Number(expiresInDays) || 14));
       const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
       const creatorStaff = staffPool.find((a: any) => a.id === authCheck.accountId);
+      const inviteId = `inv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const token = encodePortableInviteToken({
+        id: inviteId,
+        role,
+        targetAccountId: matchedId,
+        registeredNameBn: finalName,
+        designationBn: finalDesignation,
+        indexNo: finalIndexNo,
+        accountCode: finalAccountCode,
+        classId: finalClassId,
+        classNameBn: finalClassNameBn,
+        roll: finalRoll,
+        schoolName: memoryDb?.schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+        expiresInDays: days,
+      });
 
       const newInvite = {
-        id: `inv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        id: inviteId,
         token,
         role,
         targetAccountId: matchedId,

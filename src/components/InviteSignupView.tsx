@@ -10,18 +10,36 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession, PortalRole, Student } from '../types';
 import { SchoolLogo } from './SchoolLogo';
+import { getStudentPortalId, normalizeBengaliDigits } from '../utils/bengali';
 import { safeFetchJson } from '../utils/portalAuthFallback';
 import { setGuardianLiveWatchActive, unlockMobileAudioAndSpeech } from '../utils/gatepassAudio';
+import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
+import {
+  getDesignationMeta,
+  normalizeStaffDesignation,
+  resolveStaffCategoryKey,
+} from '../utils/staffDesignations';
+import { resolveLinkedChildrenForAccount } from '../utils/linkedChildren';
+import {
+  decodePortableInviteToken,
+  getLocalSignupInvites,
+  getLocalUsedInviteInfo,
+  hashLocalInvitePassword,
+  markLocalInviteUsed,
+} from '../utils/inviteToken';
 
 interface VerifiedInviteDetails {
   status: 'pending' | 'used';
   role: PortalRole;
+  targetAccountId?: string;
   registeredNameBn: string;
   designationBn?: string;
   indexNo: string;
   accountCode: string;
+  classId?: string;
   classNameBn?: string;
   roll?: number;
   schoolName?: string;
@@ -41,6 +59,15 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
   inviteToken,
   onSignupComplete,
 }) => {
+  const {
+    schoolInfo,
+    classes,
+    students,
+    staffAccounts,
+    updateStudent,
+    updateStaffAccountConfig,
+  } = useSchool();
+
   const [verifying, setVerifying] = useState(true);
   const [invite, setInvite] = useState<VerifiedInviteDetails | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -60,15 +87,56 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       (res) => {
         if (!active) return;
         setVerifying(false);
-        if (res.reachable && res.ok && res.data?.success && res.data?.invite) {
-          setInvite(res.data.invite as VerifiedInviteDetails);
-        } else {
+        if (res.reachable) {
+          if (res.ok && res.data?.success && res.data?.invite) {
+            setInvite(res.data.invite as VerifiedInviteDetails);
+          } else {
+            setInvite(null);
+            setVerifyError(
+              res.data?.message ||
+                'এই সাইন-আপ লিংকটি বৈধ নয়, মেয়াদোত্তীর্ণ অথবা বাতিল করা হয়েছে। অনুগ্রহ করে স্কুল অফিস থেকে নতুন ব্যক্তিগত লিংক নিন।'
+            );
+          }
+          return;
+        }
+
+        // Static Vercel / offline fallback: verify self-contained signed dlv1 token directly
+        const decoded = decodePortableInviteToken(inviteToken);
+        if (!decoded.valid || !decoded.payload) {
           setInvite(null);
           setVerifyError(
-            res.data?.message ||
-              'এই সাইন-আপ লিংকটি বৈধ নয়, মেয়াদোত্তীর্ণ অথবা বাতিল করা হয়েছে। অনুগ্রহ করে স্কুল অফিস থেকে নতুন ব্যক্তিগত লিংক নিন।'
+            decoded.expired
+              ? 'এই সাইন-আপ লিংকের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে অফিস থেকে নতুন লিংক নিন।'
+              : 'এই সাইন-আপ লিংকটি বৈধ নয়। অনুগ্রহ করে স্কুল অফিস থেকে সঠিক ব্যক্তিগত লিংক সংগ্রহ করুন।'
           );
+          return;
         }
+
+        const p = decoded.payload;
+        const localRecord = getLocalSignupInvites().find(
+          (i) => i.id === p.id || i.token === inviteToken
+        );
+        if (localRecord?.status === 'revoked') {
+          setInvite(null);
+          setVerifyError('স্কুল অফিস কর্তৃক এই আমন্ত্রণ লিংকটি বাতিল করা হয়েছে।');
+          return;
+        }
+
+        const usedInfo = getLocalUsedInviteInfo(inviteToken);
+        setInvite({
+          status: usedInfo || localRecord?.status === 'used' ? 'used' : 'pending',
+          role: p.r,
+          targetAccountId: p.tid,
+          registeredNameBn: p.n,
+          designationBn: p.d || '',
+          indexNo: p.x,
+          accountCode: p.c,
+          classId: p.ci,
+          classNameBn: p.cn,
+          roll: p.rl,
+          schoolName: p.s || schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+          usedAt: usedInfo?.usedAt || localRecord?.usedAt || null,
+        });
       }
     );
     return () => {
@@ -83,12 +151,116 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       ? 'শিক্ষার্থী ও অভিভাবক'
       : 'এমপ্লয়ী ও শিক্ষক';
 
+  const activateLocallyOnStaticHost = async (
+    cleanPass: string
+  ): Promise<{ session: PortalAuthSession; student?: Student | null } | null> => {
+    const decoded = decodePortableInviteToken(inviteToken);
+    if (!decoded.valid || !decoded.payload) return null;
+    const p = decoded.payload;
+
+    if (p.r === 'student') {
+      const matched =
+        students.find(
+          (s) =>
+            s.id === p.tid ||
+            getStudentPortalId(s).toUpperCase() === p.c.toUpperCase() ||
+            (p.ci && typeof p.rl === 'number' && s.classId === p.ci && Number(s.roll) === p.rl)
+        ) || null;
+
+      const updatedStudent: Student = matched
+        ? {
+            ...matched,
+            portalUserId: matched.portalUserId || p.c,
+            indexNo: matched.indexNo || p.x,
+            guardianPin: cleanPass,
+          }
+        : {
+            id: p.tid,
+            nameBn: p.n,
+            roll: typeof p.rl === 'number' ? p.rl : 1,
+            classId: p.ci || 'class_4',
+            section: 'ক',
+            academicYear: '2026',
+            portalUserId: p.c,
+            indexNo: p.x,
+            guardianPin: cleanPass,
+          };
+
+      void updateStudent(updatedStudent);
+      const clsObj = classes.find((c) => c.id === updatedStudent.classId);
+      const linkedChildren = resolveLinkedChildrenForAccount({
+        students: matched ? students : [updatedStudent, ...students],
+        classes,
+        primaryStudent: updatedStudent,
+      });
+
+      return {
+        session: {
+          role: 'student',
+          accountId: updatedStudent.id,
+          displayName: updatedStudent.nameBn,
+          subLabel: `${p.cn || clsObj?.nameBn || updatedStudent.classId} • রোল ${updatedStudent.roll}`,
+          staffCode: getStudentPortalId(updatedStudent) || p.c,
+          indexNo: p.x,
+          lockVersion: typeof updatedStudent.unlockEpoch === 'number' ? updatedStudent.unlockEpoch : 0,
+          ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+        },
+        student: updatedStudent,
+      };
+    }
+
+    const mergedStaff = mergeCanonicalStaffRoster(staffAccounts);
+    const matchedStaff = mergedStaff.find(
+      (a) => a.id === p.tid || a.staffCode.toUpperCase() === p.c.toUpperCase()
+    );
+    if (matchedStaff) {
+      await updateStaffAccountConfig(matchedStaff.id, {
+        password: cleanPass,
+        status: 'active',
+      });
+    }
+    const normalizedDes = normalizeStaffDesignation(
+      matchedStaff?.designationBn || p.d || (p.r === 'official' ? 'অফিসিয়াল' : 'সহকারী শিক্ষক')
+    );
+    const meta = getDesignationMeta(normalizedDes);
+    const linkedChildren = matchedStaff
+      ? resolveLinkedChildrenForAccount({
+          students,
+          classes,
+          staffAccount: matchedStaff,
+        })
+      : [];
+
+    return {
+      session: {
+        role: p.r,
+        accountId: matchedStaff?.id || p.tid,
+        displayName: matchedStaff?.nameBn || p.n,
+        subLabel: normalizedDes,
+        staffCode: matchedStaff?.staffCode || p.c,
+        indexNo: p.x,
+        designationBn: normalizedDes,
+        categoryKey: matchedStaff
+          ? resolveStaffCategoryKey(matchedStaff, meta.labelBn)
+          : resolveStaffCategoryKey({ role: p.r, designationBn: normalizedDes }, normalizedDes),
+        lockVersion: typeof matchedStaff?.unlockEpoch === 'number' ? matchedStaff.unlockEpoch : 0,
+        ...(linkedChildren.length > 0 ? { linkedChildren } : {}),
+        ...(matchedStaff?.isAlsoTeacher ? { isAlsoTeacher: true } : {}),
+        ...(matchedStaff?.isExpatInvestor ? { isExpatInvestor: true } : {}),
+        ...(typeof matchedStaff?.profitSharePct === 'number'
+          ? { profitSharePct: matchedStaff.profitSharePct }
+          : {}),
+      },
+      student: null,
+    };
+  };
+
   const handleCompleteSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
 
-    const cleanPass = newPassword.trim();
-    const cleanConfirm = confirmPassword.trim();
+    const cleanPass = normalizeBengaliDigits(newPassword).trim();
+    const cleanConfirm = normalizeBengaliDigits(confirmPassword).trim();
     if (cleanPass.length < 4) {
       setSubmitError('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
       return;
@@ -118,21 +290,33 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
         }),
       });
 
-      if (res.reachable && res.ok && res.data?.success && res.data?.session) {
-        onSignupComplete(
-          res.data.session,
-          res.data.student || null,
-          typeof res.data.alwaysLockDevices === 'boolean' ? res.data.alwaysLockDevices : undefined
+      if (res.reachable) {
+        if (res.ok && res.data?.success && res.data?.session) {
+          onSignupComplete(
+            res.data.session,
+            res.data.student || null,
+            typeof res.data.alwaysLockDevices === 'boolean' ? res.data.alwaysLockDevices : undefined
+          );
+          return;
+        }
+        if (res.data?.code === 'INVITE_ALREADY_USED') {
+          setInvite((prev) => (prev ? { ...prev, status: 'used' } : prev));
+        }
+        setSubmitError(
+          res.data?.message || 'পাসওয়ার্ড সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
         );
         return;
       }
 
-      if (res.data?.code === 'INVITE_ALREADY_USED') {
-        setInvite((prev) => (prev ? { ...prev, status: 'used' } : prev));
+      // Static Vercel fallback: activate account locally and lock smartphone strictly to own dashboard
+      const localActivation = await activateLocallyOnStaticHost(cleanPass);
+      if (localActivation) {
+        markLocalInviteUsed(inviteToken, cleanPass);
+        onSignupComplete(localActivation.session, localActivation.student || null, true);
+        return;
       }
-      setSubmitError(
-        res.data?.message || 'পাসওয়ার্ড সংরক্ষণ করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'
-      );
+
+      setSubmitError('অবৈধ সাইন-আপ লিংক। অনুগ্রহ করে স্কুল অফিস থেকে নতুন লিংক নিন।');
     } finally {
       setSubmitting(false);
     }
@@ -141,7 +325,8 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
   const handleLockedSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
-    if (!loginPassword.trim()) {
+    const cleanLogin = normalizeBengaliDigits(loginPassword).trim();
+    if (!cleanLogin) {
       setSubmitError('আপনার তৈরিকৃত পাসওয়ার্ড লিখুন।');
       return;
     }
@@ -160,20 +345,38 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token: inviteToken,
-          password: loginPassword.trim(),
+          password: cleanLogin,
         }),
       });
 
-      if (res.reachable && res.ok && res.data?.success && res.data?.session) {
-        onSignupComplete(
-          res.data.session,
-          res.data.student || null,
-          typeof res.data.alwaysLockDevices === 'boolean' ? res.data.alwaysLockDevices : undefined
-        );
+      if (res.reachable) {
+        if (res.ok && res.data?.success && res.data?.session) {
+          onSignupComplete(
+            res.data.session,
+            res.data.student || null,
+            typeof res.data.alwaysLockDevices === 'boolean' ? res.data.alwaysLockDevices : undefined
+          );
+          return;
+        }
+        setSubmitError(res.data?.message || 'সঠিক পাসওয়ার্ড দিয়ে আবার চেষ্টা করুন।');
         return;
       }
 
-      setSubmitError(res.data?.message || 'সঠিক পাসওয়ার্ড দিয়ে আবার চেষ্টা করুন।');
+      // Static Vercel fallback verification
+      const usedInfo = getLocalUsedInviteInfo(inviteToken);
+      const passHashMatches =
+        Boolean(usedInfo?.passHash) &&
+        usedInfo!.passHash === hashLocalInvitePassword(cleanLogin);
+
+      if (passHashMatches) {
+        const localActivation = await activateLocallyOnStaticHost(cleanLogin);
+        if (localActivation) {
+          onSignupComplete(localActivation.session, localActivation.student || null, true);
+          return;
+        }
+      }
+
+      setSubmitError('পাসওয়ার্ড সঠিক নয়! আপনার সেট করা পাসওয়ার্ড দিয়ে চেষ্টা করুন।');
     } finally {
       setSubmitting(false);
     }
@@ -192,7 +395,7 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
               সুরক্ষিত ব্যক্তিগত নিবন্ধন পেজ
             </p>
             <h1 className="text-lg font-serif font-bold text-white truncate">
-              {invite?.schoolName || 'ডি-লিকন মডেল একাডেমী'}
+              {invite?.schoolName || schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী'}
             </h1>
             <p className="text-[11px] text-slate-300">
               শুধুমাত্র আমন্ত্রিত সদস্যের পাসওয়ার্ড সেটআপ পোর্টাল

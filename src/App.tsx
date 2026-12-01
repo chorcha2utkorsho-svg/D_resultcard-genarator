@@ -47,7 +47,7 @@ import {
   applyStudentPassportAppIcon,
   resetStudentAppIcon,
 } from './utils/studentAppIcon';
-import { getLocalStaffAccounts, safeFetchJson } from './utils/portalAuthFallback';
+import { getLocalStaffAccounts, getOfficialAuthHeaders, safeFetchJson } from './utils/portalAuthFallback';
 import { isOfficialAuthorizerAccount, resolveStaffCategoryKey } from './utils/staffDesignations';
 import { useGatepassRealtime } from './hooks/useGatepassRealtime';
 import {
@@ -234,12 +234,18 @@ function MainContent() {
     };
   }, []);
 
-  // Ensure legacy pre-token Official sessions re-authenticate once when server API is active
+  // Verify Official session token against active server API (clears stale/pre-restart tokens cleanly)
   useEffect(() => {
-    if (!authSession || authSession.role !== 'official' || authSession.sessionToken) return;
+    if (!authSession || authSession.role !== 'official') return;
     let active = true;
-    safeFetchJson('/api/auth/device-lock-status?role=official&accountId=check').then((res) => {
-      if (!active || !res.reachable || !res.ok) return;
+    safeFetchJson(
+      '/api/auth/verify-official-session',
+      {
+        headers: getOfficialAuthHeaders(),
+      },
+      10000
+    ).then((res) => {
+      if (!active || !res.reachable || res.status !== 401) return;
       setAuthSession(null);
       try {
         localStorage.removeItem(SESSION_STORAGE_KEY);
@@ -250,7 +256,7 @@ function MainContent() {
     return () => {
       active = false;
     };
-  }, [authSession?.role, authSession?.sessionToken]);
+  }, [authSession?.role, authSession?.accountId, authSession?.sessionToken]);
 
   // Permanent multi-role device lock restore from IndexedDB / localStorage
   useEffect(() => {

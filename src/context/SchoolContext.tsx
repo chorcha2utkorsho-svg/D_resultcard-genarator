@@ -37,8 +37,11 @@ import {
   StaffAttendanceRealtimeEvent,
   StaffLeaveRequest,
   StaffLeaveType,
+  StaffRequisition,
+  RequisitionCategory,
   ExamRoutine,
   EntrepreneurProfitPayout,
+  StudentHandwritingAssessment,
 } from '../types';
 import { idbSet, idbGet } from '../utils/indexedDbStorage';
 import { compressImageBase64 } from '../utils/imageCompressor';
@@ -120,12 +123,14 @@ import {
   getLocalStaffActivities,
   getLocalStaffAttendance,
   getLocalStaffLeaves,
+  getLocalStaffRequisitions,
   getOfficialAuthHeaders,
   safeFetchJson,
   saveLocalStaffAccounts,
   saveLocalStaffActivities,
   saveLocalStaffAttendance,
   saveLocalStaffLeaves,
+  saveLocalStaffRequisitions,
 } from '../utils/portalAuthFallback';
 import {
   computeStaffWorkedMinutes,
@@ -435,12 +440,14 @@ interface SchoolContextType {
   staffAccounts: StaffAccount[];
   staffAttendance: StaffAttendanceRecord[];
   staffLeaves: StaffLeaveRequest[];
+  staffRequisitions: StaffRequisition[];
   staffActivities: StaffActivityLog[];
   latestStaffConfirmation: StaffAttendanceRealtimeEvent | null;
   staffConfirmationFeed: StaffAttendanceRealtimeEvent[];
   setStaffAccountsList: (accounts: StaffAccount[]) => void;
   setStaffAttendanceList: (records: StaffAttendanceRecord[]) => void;
   setStaffLeavesList: (leaves: StaffLeaveRequest[]) => void;
+  setStaffRequisitionsList: (requisitions: StaffRequisition[]) => void;
   refreshStaffOverview: () => Promise<void>;
   recordRealtimeStaffAttendance: (
     record: StaffAttendanceRecord,
@@ -468,6 +475,24 @@ interface SchoolContextType {
     reviewNote?: string
   ) => Promise<StaffLeaveRequest | null>;
   cancelStaffLeave: (leaveId: string, staffId?: string) => Promise<boolean>;
+  submitStaffRequisition: (params: {
+    category: RequisitionCategory;
+    title: string;
+    description: string;
+    estimatedCost?: number;
+    urgency: 'normal' | 'urgent';
+    requestedByStaffId: string;
+    requestedByNameBn: string;
+    requestedByDesignationBn: string;
+    requestedByStaffCode?: string;
+  }) => Promise<StaffRequisition | null>;
+  reviewStaffRequisition: (
+    requisitionId: string,
+    status: 'approved' | 'rejected',
+    reviewedByNameBn?: string,
+    reviewNote?: string
+  ) => Promise<StaffRequisition | null>;
+  cancelStaffRequisition: (requisitionId: string, staffId?: string) => Promise<boolean>;
   addStaffActivity: (params: {
     staffId: string;
     staffNameBn: string;
@@ -503,6 +528,14 @@ interface SchoolContextType {
     payout: Omit<EntrepreneurProfitPayout, 'id' | 'createdAt'>
   ) => EntrepreneurProfitPayout;
   deleteEntrepreneurPayout: (payoutId: string) => void;
+  handwritingAssessments: Record<string, StudentHandwritingAssessment>;
+  updateHandwritingAssessment: (
+    studentId: string,
+    assessment: Omit<StudentHandwritingAssessment, 'studentId' | 'updatedAt'> & { updatedAt?: string }
+  ) => StudentHandwritingAssessment;
+  bulkUpdateHandwritingAssessments: (
+    items: Array<Omit<StudentHandwritingAssessment, 'updatedAt'> & { updatedAt?: string }>
+  ) => void;
   dismissStaffConfirmation: () => void;
   toggleGlobalDeviceLock: (alwaysLocked: boolean) => Promise<boolean>;
   remoteUnlockAccount: (targetType: 'staff' | 'student', accountId: string) => Promise<number | null>;
@@ -746,6 +779,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     getLocalStaffAttendance()
   );
   const [staffLeaves, setStaffLeaves] = useState<StaffLeaveRequest[]>(() => getLocalStaffLeaves());
+  const [staffRequisitions, setStaffRequisitions] = useState<StaffRequisition[]>(() =>
+    getLocalStaffRequisitions()
+  );
   const [staffActivities, setStaffActivities] = useState<StaffActivityLog[]>(() =>
     getLocalStaffActivities()
   );
@@ -755,6 +791,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
+    }
+  });
+  const [handwritingAssessments, setHandwritingAssessments] = useState<
+    Record<string, StudentHandwritingAssessment>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_handwriting_assessments`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
     }
   });
   const [latestStaffConfirmation, setLatestStaffConfirmation] =
@@ -828,6 +874,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save entrepreneur payouts', e);
     }
   }, [entrepreneurPayouts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY}_handwriting_assessments`,
+        JSON.stringify(handwritingAssessments)
+      );
+    } catch (e) {
+      console.error('Failed to save handwriting assessments', e);
+    }
+  }, [handwritingAssessments]);
 
   useEffect(() => {
     try {
@@ -1694,6 +1751,191 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [broadcastStaffLeavesLocal]
   );
 
+  const setStaffRequisitionsList = useCallback((reqs: StaffRequisition[]) => {
+    const sorted = [...reqs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    setStaffRequisitions(sorted);
+    saveLocalStaffRequisitions(sorted);
+  }, []);
+
+  const broadcastStaffRequisitionsLocal = useCallback(
+    (nextReqs: StaffRequisition[], action: string) => {
+      if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
+      try {
+        const ch = new BroadcastChannel('dlikon_gatepass_live');
+        ch.postMessage({
+          type: 'staff:requisitions',
+          action,
+          staffRequisitions: nextReqs,
+          serverTime: Date.now(),
+        });
+        ch.close();
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
+    },
+    []
+  );
+
+  const submitStaffRequisition = useCallback(
+    async (params: {
+      category: RequisitionCategory;
+      title: string;
+      description: string;
+      estimatedCost?: number;
+      urgency: 'normal' | 'urgent';
+      requestedByStaffId: string;
+      requestedByNameBn: string;
+      requestedByDesignationBn: string;
+      requestedByStaffCode?: string;
+    }): Promise<StaffRequisition | null> => {
+      if (!params.requestedByStaffId || !params.title.trim() || !params.description.trim()) {
+        return null;
+      }
+      const nowIso = new Date().toISOString();
+      const draft: StaffRequisition = {
+        id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        category: params.category,
+        title: params.title.trim(),
+        description: params.description.trim(),
+        ...(typeof params.estimatedCost === 'number' && params.estimatedCost > 0
+          ? { estimatedCost: Math.round(params.estimatedCost) }
+          : {}),
+        urgency: params.urgency === 'urgent' ? 'urgent' : 'normal',
+        requestedByStaffId: params.requestedByStaffId,
+        requestedByNameBn: params.requestedByNameBn,
+        requestedByDesignationBn: normalizeStaffDesignation(params.requestedByDesignationBn),
+        requestedByStaffCode: params.requestedByStaffCode,
+        status: 'pending',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const res = await safeFetchJson('/api/staff/requisitions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'submit_requisition', payload: draft }),
+      });
+
+      const savedReq: StaffRequisition =
+        res.reachable && res.ok && res.data?.requisition ? res.data.requisition : draft;
+
+      if (res.reachable && res.ok && Array.isArray(res.data?.staffRequisitions)) {
+        setStaffRequisitions(res.data.staffRequisitions);
+        saveLocalStaffRequisitions(res.data.staffRequisitions);
+        broadcastStaffRequisitionsLocal(res.data.staffRequisitions, 'submitted');
+      } else {
+        setStaffRequisitions((prev) => {
+          const next = [savedReq, ...prev].slice(0, 500);
+          saveLocalStaffRequisitions(next);
+          broadcastStaffRequisitionsLocal(next, 'submitted');
+          return next;
+        });
+      }
+      return savedReq;
+    },
+    [broadcastStaffRequisitionsLocal]
+  );
+
+  const reviewStaffRequisition = useCallback(
+    async (
+      requisitionId: string,
+      status: 'approved' | 'rejected',
+      reviewedByNameBn = 'প্রিন্সিপাল',
+      reviewNote?: string
+    ): Promise<StaffRequisition | null> => {
+      if (!requisitionId) return null;
+      const cleanNote =
+        typeof reviewNote === 'string' && reviewNote.trim()
+          ? reviewNote.trim().slice(0, 500)
+          : undefined;
+      const res = await safeFetchJson('/api/staff/requisitions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'review_requisition',
+          payload: {
+            requisitionId,
+            status,
+            reviewedByNameBn,
+            ...(cleanNote ? { reviewNote: cleanNote } : {}),
+          },
+        }),
+      });
+
+      let updatedReq: StaffRequisition | null = null;
+      if (res.reachable && res.ok && Array.isArray(res.data?.staffRequisitions)) {
+        updatedReq = res.data.requisition || null;
+        setStaffRequisitions(res.data.staffRequisitions);
+        saveLocalStaffRequisitions(res.data.staffRequisitions);
+        broadcastStaffRequisitionsLocal(res.data.staffRequisitions, status);
+      } else {
+        const nowIso = new Date().toISOString();
+        setStaffRequisitions((prev) => {
+          const next = prev.map((r) => {
+            if (r.id === requisitionId) {
+              updatedReq = {
+                ...r,
+                status,
+                reviewedByNameBn,
+                ...(cleanNote ? { reviewNote: cleanNote } : {}),
+                updatedAt: nowIso,
+              };
+              return updatedReq;
+            }
+            return r;
+          });
+          saveLocalStaffRequisitions(next);
+          broadcastStaffRequisitionsLocal(next, status);
+          return next;
+        });
+      }
+      return updatedReq;
+    },
+    [broadcastStaffRequisitionsLocal]
+  );
+
+  const cancelStaffRequisition = useCallback(
+    async (requisitionId: string, staffId?: string): Promise<boolean> => {
+      if (!requisitionId) return false;
+      const res = await safeFetchJson('/api/staff/requisitions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'cancel_requisition',
+          payload: { requisitionId, ...(staffId ? { staffId } : {}) },
+        }),
+      });
+
+      if (res.reachable && res.ok && Array.isArray(res.data?.staffRequisitions)) {
+        setStaffRequisitions(res.data.staffRequisitions);
+        saveLocalStaffRequisitions(res.data.staffRequisitions);
+        broadcastStaffRequisitionsLocal(res.data.staffRequisitions, 'cancelled');
+      } else if (res.reachable && !res.ok) {
+        return false;
+      } else {
+        let removed = false;
+        setStaffRequisitions((prev) => {
+          const target = prev.find((r) => r.id === requisitionId);
+          if (
+            !target ||
+            target.status !== 'pending' ||
+            (staffId && target.requestedByStaffId !== staffId)
+          ) {
+            return prev;
+          }
+          removed = true;
+          const next = prev.filter((r) => r.id !== requisitionId);
+          saveLocalStaffRequisitions(next);
+          broadcastStaffRequisitionsLocal(next, 'cancelled');
+          return next;
+        });
+        if (!removed) return false;
+      }
+      return true;
+    },
+    [broadcastStaffRequisitionsLocal]
+  );
+
   const addStaffActivity = useCallback(
     async (params: {
       staffId: string;
@@ -1856,6 +2098,44 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteEntrepreneurPayout = useCallback((payoutId: string) => {
     setEntrepreneurPayouts((prev) => prev.filter((p) => p.id !== payoutId));
   }, []);
+
+  const updateHandwritingAssessment = useCallback(
+    (
+      studentId: string,
+      assessment: Omit<StudentHandwritingAssessment, 'studentId' | 'updatedAt'> & { updatedAt?: string }
+    ): StudentHandwritingAssessment => {
+      const entry: StudentHandwritingAssessment = {
+        ...assessment,
+        studentId,
+        updatedAt: assessment.updatedAt || new Date().toISOString(),
+      };
+      setHandwritingAssessments((prev) => ({
+        ...prev,
+        [studentId]: entry,
+      }));
+      return entry;
+    },
+    []
+  );
+
+  const bulkUpdateHandwritingAssessments = useCallback(
+    (items: Array<Omit<StudentHandwritingAssessment, 'updatedAt'> & { updatedAt?: string }>) => {
+      if (!items.length) return;
+      const nowIso = new Date().toISOString();
+      setHandwritingAssessments((prev) => {
+        const next = { ...prev };
+        for (const item of items) {
+          if (!item.studentId) continue;
+          next[item.studentId] = {
+            ...item,
+            updatedAt: item.updatedAt || nowIso,
+          };
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const getOfficialAuthHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -2117,6 +2397,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (Array.isArray(res.data.staffLeaves)) {
         setStaffLeaves(res.data.staffLeaves);
         saveLocalStaffLeaves(res.data.staffLeaves);
+      }
+      if (Array.isArray(res.data.staffRequisitions)) {
+        setStaffRequisitions(res.data.staffRequisitions);
+        saveLocalStaffRequisitions(res.data.staffRequisitions);
       }
       if (Array.isArray(res.data.staffActivities)) {
         setStaffActivities(res.data.staffActivities);
@@ -2687,6 +2971,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     calendarEvents,
     examRoutines,
     entrepreneurPayouts,
+    handwritingAssessments,
+    staffRequisitions,
     feeHeads,
     feeInvoices,
     feeReceipts,
@@ -2709,6 +2995,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       calendarEvents,
       examRoutines,
       entrepreneurPayouts,
+      handwritingAssessments,
+      staffRequisitions,
       feeHeads,
       feeInvoices,
       feeReceipts,
@@ -3191,6 +3479,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setEntrepreneurPayouts(db.entrepreneurPayouts as EntrepreneurProfitPayout[]);
               }
             }
+            if (db.handwritingAssessments && typeof db.handwritingAssessments === 'object' && !Array.isArray(db.handwritingAssessments)) {
+              if (JSON.stringify(latestStateRef.current.handwritingAssessments) !== JSON.stringify(db.handwritingAssessments)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setHandwritingAssessments(db.handwritingAssessments as Record<string, StudentHandwritingAssessment>);
+              }
+            }
+            if (Array.isArray(db.staffRequisitions)) {
+              if (JSON.stringify(latestStateRef.current.staffRequisitions) !== JSON.stringify(db.staffRequisitions)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setStaffRequisitionsList(db.staffRequisitions as StaffRequisition[]);
+              }
+            }
 
             // Keep anySliceChanged visible cleanly without synchronously clearing suppressNextAutoPushRef when state changed
             void anySliceChanged;
@@ -3403,6 +3705,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     calendarEvents,
     examRoutines,
     entrepreneurPayouts,
+    handwritingAssessments,
+    staffRequisitions,
     libraryMaterials,
     pushToServer,
   ]);
@@ -6313,24 +6617,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         staffAccounts,
         staffAttendance,
         staffLeaves,
+        staffRequisitions,
         staffActivities,
         latestStaffConfirmation,
         staffConfirmationFeed,
         setStaffAccountsList,
         setStaffAttendanceList,
         setStaffLeavesList,
+        setStaffRequisitionsList,
         refreshStaffOverview,
         recordRealtimeStaffAttendance,
         recordStaffAttendanceAction,
         submitStaffLeave,
         reviewStaffLeave,
         cancelStaffLeave,
+        submitStaffRequisition,
+        reviewStaffRequisition,
+        cancelStaffRequisition,
         addStaffActivity,
         deleteStaffActivity,
         updateStaffAccountConfig,
         entrepreneurPayouts,
         addEntrepreneurPayout,
         deleteEntrepreneurPayout,
+        handwritingAssessments,
+        updateHandwritingAssessment,
+        bulkUpdateHandwritingAssessments,
         dismissStaffConfirmation,
         toggleGlobalDeviceLock,
         remoteUnlockAccount,

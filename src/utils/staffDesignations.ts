@@ -1,5 +1,6 @@
 import {
   AcademicCalendarEvent,
+  RequisitionCategory,
   StaffAccount,
   StaffAttendanceRecord,
   StaffCategoryKey,
@@ -7,6 +8,13 @@ import {
   StaffLeaveType,
 } from '../types';
 import { normalizeBengaliDigits, toBengaliNumber } from './bengali';
+
+export const REQUISITION_CATEGORY_LABELS: Record<RequisitionCategory, string> = {
+  recruitment: 'চাকরি / নিয়োগ প্রস্তাব',
+  purchase: 'কেনাকাটা ও সরঞ্জাম ক্রয়',
+  maintenance: 'মেরামত ও অবকাঠামো',
+  budget_other: 'বিশেষ বাজেট / অন্যান্য দাবি',
+};
 
 export const LEAVE_TYPE_LABELS: Record<StaffLeaveType, string> = {
   casual: 'নৈমিত্তিক ছুটি (CL)',
@@ -259,6 +267,34 @@ export function isOfficialAuthorizerAccount(
   if (!staff) return false;
   const cat = resolveStaffCategoryKey(staff);
   return cat === 'principal' || cat === 'education_entrepreneur';
+}
+
+export function isPrincipalAccount(
+  staff?: Pick<StaffAccount, 'categoryKey' | 'designationBn' | 'role'> | null
+): boolean {
+  if (!staff) return false;
+  return resolveStaffCategoryKey(staff) === 'principal';
+}
+
+export function isDeveloperOfficialAccount(
+  account?: {
+    id?: string | null;
+    accountId?: string | null;
+    staffCode?: string | null;
+    indexNo?: string | null;
+    role?: string | null;
+  } | null
+): boolean {
+  if (!account) return false;
+  if (account.role && account.role !== 'official') return false;
+  const id = String(account.id || account.accountId || '').trim().toLowerCase();
+  const code = String(account.staffCode || '').trim().toUpperCase();
+  const indexNo = String(account.indexNo || '').trim().toUpperCase();
+  return (
+    id === 'staff_ent_prince' ||
+    code === 'DL-DIR-04' ||
+    indexNo === 'DEV-AKASHMELA'
+  );
 }
 
 export function getDesignationOrder(designationBn?: string | null): number {

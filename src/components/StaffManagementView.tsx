@@ -52,7 +52,13 @@ import {
 import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
 import { generateStaffPassword } from '../utils/credentialGenerator';
 
-export const StaffManagementView: React.FC = () => {
+interface StaffManagementViewProps {
+  canApproveLeaves?: boolean;
+}
+
+export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
+  canApproveLeaves = false,
+}) => {
   const {
     schoolInfo,
     classes,
@@ -1276,22 +1282,28 @@ export const StaffManagementView: React.FC = () => {
                       {lr.reason}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleLeaveDecision(lr.id, 'approved')}
-                      className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3 h-3" /> অনুমোদন
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleLeaveDecision(lr.id, 'rejected')}
-                      className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <XCircle className="w-3 h-3" /> বাতিল
-                    </button>
-                  </div>
+                  {canApproveLeaves ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleLeaveDecision(lr.id, 'approved')}
+                        className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> অনুমোদন
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLeaveDecision(lr.id, 'rejected')}
+                        className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <XCircle className="w-3 h-3" /> বাতিল
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] font-semibold text-amber-800">
+                      অপেক্ষমান · অনুমোদন ক্ষমতা শুধুমাত্র প্রিন্সিপালের জন্য সংরক্ষিত
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

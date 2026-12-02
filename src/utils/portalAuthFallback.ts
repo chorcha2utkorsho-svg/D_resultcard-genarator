@@ -6,6 +6,7 @@ import {
   StaffActivityLog,
   StaffAttendanceRecord,
   StaffLeaveRequest,
+  StaffRequisition,
   Student,
 } from '../types';
 import { INITIAL_STUDENTS } from '../data/defaultData';
@@ -22,6 +23,7 @@ import { resolveLinkedChildrenForAccount } from './linkedChildren';
 const LOCAL_STAFF_KEY = 'dlikon_local_staff_accounts_v2';
 const LOCAL_STAFF_ATT_KEY = 'dlikon_local_staff_attendance_v1';
 const LOCAL_STAFF_LEAVES_KEY = 'dlikon_local_staff_leaves_v1';
+const LOCAL_STAFF_REQUISITIONS_KEY = 'dlikon_local_staff_requisitions_v1';
 const LOCAL_STAFF_ACTIVITIES_KEY = 'dlikon_local_staff_activities_v1';
 
 export const DEFAULT_STARTER_STAFF: StaffAccount[] = CANONICAL_STAFF_ROSTER;
@@ -88,6 +90,27 @@ export function getLocalStaffLeaves(): StaffLeaveRequest[] {
 export function saveLocalStaffLeaves(leaves: StaffLeaveRequest[]): void {
   try {
     localStorage.setItem(LOCAL_STAFF_LEAVES_KEY, JSON.stringify(leaves));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function getLocalStaffRequisitions(): StaffRequisition[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_STAFF_REQUISITIONS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return [];
+}
+
+export function saveLocalStaffRequisitions(requisitions: StaffRequisition[]): void {
+  try {
+    localStorage.setItem(LOCAL_STAFF_REQUISITIONS_KEY, JSON.stringify(requisitions));
   } catch {
     // Ignore storage write errors
   }

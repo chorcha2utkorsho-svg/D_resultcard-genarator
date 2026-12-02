@@ -227,6 +227,7 @@ export function useGatepassRealtime({
     pullCloudSecurityLogsNow,
     setStaffAccountsList,
     setStaffLeavesList,
+    setStaffRequisitionsList,
     recordRealtimeStaffAttendance,
   } = useSchool();
   const [liveRingingAlert, setLiveRingingAlert] = useState<{
@@ -561,6 +562,8 @@ export function useGatepassRealtime({
   setStaffAccountsListRef.current = setStaffAccountsList;
   const setStaffLeavesListRef = useRef(setStaffLeavesList);
   setStaffLeavesListRef.current = setStaffLeavesList;
+  const setStaffRequisitionsListRef = useRef(setStaffRequisitionsList);
+  setStaffRequisitionsListRef.current = setStaffRequisitionsList;
   const recordRealtimeStaffAttendanceRef = useRef(recordRealtimeStaffAttendance);
   recordRealtimeStaffAttendanceRef.current = recordRealtimeStaffAttendance;
 
@@ -797,6 +800,19 @@ export function useGatepassRealtime({
           setLastSignalAt(clientNow);
           setLastSignalTransport(viaTransport);
           setStaffLeavesListRef.current(rawPayload.staffLeaves);
+        }
+        return;
+      }
+
+      if (
+        rawPayload.type === 'staff:requisitions' &&
+        Array.isArray(rawPayload.staffRequisitions)
+      ) {
+        if (role === 'official' || role === 'employee') {
+          setLastSignalType(`staff:requisitions (${rawPayload.action || 'updated'})`);
+          setLastSignalAt(clientNow);
+          setLastSignalTransport(viaTransport);
+          setStaffRequisitionsListRef.current(rawPayload.staffRequisitions);
         }
         return;
       }

@@ -67,10 +67,19 @@ import {
 } from '../utils/staffDesignations';
 import { StaffAccount, StaffAttendanceRecord, StaffLeaveRequest } from '../types';
 
+export type DevPreviewMode =
+  | 'developer'
+  | 'principal'
+  | 'entrepreneur'
+  | 'expat_entrepreneur'
+  | 'employee'
+  | 'student';
+
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
   onOpenSettings: () => void;
   reviewerNameBn?: string;
+  onSelectPreview?: (mode: DevPreviewMode, targetId?: string) => void;
 }
 
 const STAFF_VOICE_PREF_KEY = 'dlikon_official_staff_voice_enabled';
@@ -124,6 +133,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onOpenSettings,
   reviewerNameBn = 'প্রিন্সিপাল',
+  onSelectPreview,
 }) => {
   const {
     schoolInfo,
@@ -137,6 +147,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     staffAccounts,
     staffAttendance,
     staffLeaves,
+    staffRequisitions,
     latestStaffConfirmation,
     staffConfirmationFeed,
     dismissStaffConfirmation,
@@ -865,6 +876,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 রেফারেল / সাইন-আপ লিংক তৈরি
               </button>
               <button
+                type="button"
+                onClick={() => onNavigate('executive_overview')}
+                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-500 hover:bg-indigo-400 text-white shadow-md transition cursor-pointer"
+              >
+                <Activity className="w-4 h-4 mr-1.5 text-amber-300" />
+                অফিসিয়াল নির্বাহী বিশ্লেষণ
+              </button>
+              <button
                 onClick={() => onNavigate('my_dashboard')}
                 className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-white text-[#0F1E3D] hover:bg-amber-100 shadow-md transition cursor-pointer"
               >
@@ -921,6 +940,73 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-500/20 rounded-full blur-2xl pointer-events-none"></div>
       </div>
+
+      {/* Exclusive Developer Quick-Launch Role Preview Switcher */}
+      {onSelectPreview && (
+        <section
+          data-testid="developer-dashboard-preview-launcher"
+          className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#0F1E3D] font-serif flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>ডেভেলপার এক্সক্লুসিভ — সকল ড্যাশবোর্ড লাইভ টেস্ট ও প্রিভিউ</span>
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                লগ-আউট বা পাসওয়ার্ড ছাড়াই সরাসরি প্রিন্সিপাল, শিক্ষা উদ্যোক্তা, প্রবাসী, এমপ্লয়ী বা অভিভাবকের ড্যাশবোর্ডে প্রবেশ করে UI ও রিকুইজিশন-অনুমোদন টেস্ট করুন (অপেক্ষমান রিকুইজিশন: {toBengaliNumber(staffRequisitions.filter((r) => r.status === 'pending').length)}টি)।
+              </p>
+            </div>
+            {staffRequisitions.filter((r) => r.status === 'pending').length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSelectPreview('principal')}
+                className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                প্রিন্সিপাল প্রিভিউতে রিকুইজিশন টেস্ট করুন →
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectPreview('principal')}
+              className="px-3.5 py-2 rounded-xl bg-[#0F1E3D] hover:bg-[#172B54] text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              প্রিন্সিপাল ড্যাশবোর্ড (অনুমোদন কেন্দ্র)
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectPreview('entrepreneur')}
+              className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              শিক্ষা উদ্যোক্তা (উন্নয়ন পোর্টাল)
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectPreview('expat_entrepreneur')}
+              className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-950 border border-sky-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              প্রবাসী উদ্যোক্তা ভিউ
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectPreview('employee')}
+              className="px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-950 border border-teal-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              শিক্ষক / এমপ্লয়ী ড্যাশবোর্ড
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectPreview('student')}
+              className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              অভিভাবক / শিক্ষার্থী ড্যাশবোর্ড
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Invite-Only Access Security Policy & Identity Attribution */}
       <div

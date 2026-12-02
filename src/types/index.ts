@@ -939,3 +939,45 @@ export interface PhotoIntegrityReport {
   message: string;
 }
 
+export type HandwritingGradeStatus =
+  | 'below_standard'
+  | 'needs_improvement'
+  | 'satisfactory'
+  | 'excellent';
+
+export interface StudentHandwritingAssessment {
+  studentId: string;
+  status: HandwritingGradeStatus;
+  scoreOutOf10?: number;
+  noteBn?: string;
+  assessedBy: string;
+  updatedAt: string;
+}
+
+export type RequisitionCategory =
+  | 'recruitment'
+  | 'purchase'
+  | 'maintenance'
+  | 'budget_other';
+
+export type StaffRequisitionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface StaffRequisition {
+  id: string;
+  category: RequisitionCategory;
+  title: string;
+  description: string;
+  estimatedCost?: number;
+  urgency: 'normal' | 'urgent';
+  requestedByStaffId: string;
+  requestedByNameBn: string;
+  requestedByDesignationBn: string;
+  requestedByStaffCode?: string;
+  status: StaffRequisitionStatus;
+  reviewedByNameBn?: string;
+  reviewNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+

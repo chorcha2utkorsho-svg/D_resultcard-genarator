@@ -860,6 +860,44 @@ async function startServer() {
     }
   };
 
+  const broadcastStaffRequisitionsEvent = (
+    staffRequisitions: any[],
+    action: 'submitted' | 'approved' | 'rejected' | 'cancelled',
+    requisition?: any
+  ) => {
+    const serialized = JSON.stringify({
+      type: 'staff:requisitions',
+      action,
+      requisition: requisition || null,
+      staffRequisitions,
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    for (const client of gatepassWsClients) {
+      if (
+        client.ws.readyState === WebSocket.OPEN &&
+        (client.role === 'official' || client.role === 'employee')
+      ) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (sseClient.role === 'official' || sseClient.role === 'employee') {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
   // =========================================================================
   // API ROUTES
   // =========================================================================
@@ -1122,6 +1160,24 @@ async function startServer() {
       const existingStaffLeaves = Array.isArray(memoryDb?.staffLeaves) ? memoryDb.staffLeaves : [];
       const incomingStaffLeaves = Array.isArray(incoming.staffLeaves) ? incoming.staffLeaves : existingStaffLeaves;
 
+      const existingStaffReqs = Array.isArray(memoryDb?.staffRequisitions) ? memoryDb.staffRequisitions : [];
+      const incomingStaffReqs = Array.isArray(incoming.staffRequisitions) ? incoming.staffRequisitions : [];
+      const reqMap = new Map<string, any>();
+      for (const r of existingStaffReqs) {
+        if (r && r.id) reqMap.set(r.id, r);
+      }
+      for (const r of incomingStaffReqs) {
+        if (r && r.id) {
+          const prev = reqMap.get(r.id);
+          const prevTs = prev?.updatedAt ? Date.parse(prev.updatedAt) : 0;
+          const nextTs = r?.updatedAt ? Date.parse(r.updatedAt) : 0;
+          if (!prev || nextTs >= prevTs) reqMap.set(r.id, r);
+        }
+      }
+      const mergedStaffRequisitions = Array.from(reqMap.values()).sort((a, b) =>
+        String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      );
+
       const existingStaffActivities = Array.isArray(memoryDb?.staffActivities) ? memoryDb.staffActivities : [];
       const incomingStaffActivities = Array.isArray(incoming.staffActivities) ? incoming.staffActivities : existingStaffActivities;
 
@@ -1213,6 +1269,31 @@ async function startServer() {
           ? existingPayouts
           : incomingPayouts;
 
+      const existingHandwriting: Record<string, any> =
+        memoryDb?.handwritingAssessments &&
+        typeof memoryDb.handwritingAssessments === 'object' &&
+        !Array.isArray(memoryDb.handwritingAssessments)
+          ? memoryDb.handwritingAssessments
+          : {};
+      const incomingHandwriting: Record<string, any> | null =
+        incoming.handwritingAssessments &&
+        typeof incoming.handwritingAssessments === 'object' &&
+        !Array.isArray(incoming.handwritingAssessments)
+          ? incoming.handwritingAssessments
+          : null;
+      const mergedHandwritingAssessments: Record<string, any> = { ...existingHandwriting };
+      if (incomingHandwriting) {
+        for (const [stdId, item] of Object.entries(incomingHandwriting)) {
+          if (!item || typeof item !== 'object') continue;
+          const prevItem = mergedHandwritingAssessments[stdId];
+          const prevTs = prevItem?.updatedAt ? Date.parse(prevItem.updatedAt) : 0;
+          const nextTs = item?.updatedAt ? Date.parse(item.updatedAt) : 0;
+          if (!prevItem || nextTs >= prevTs) {
+            mergedHandwritingAssessments[stdId] = item;
+          }
+        }
+      }
+
       const payload = {
         ...incoming,
         schoolInfo: resolvedSchoolInfo,
@@ -1224,6 +1305,7 @@ async function startServer() {
           : existingScannerAuditLogs,
         examRoutines: mergedExamRoutines,
         entrepreneurPayouts: mergedEntrepreneurPayouts,
+        handwritingAssessments: mergedHandwritingAssessments,
         libraryMaterials:
           incomingLib.length === 0 && serverLib.length > 0 && !incoming.isExplicitClearLibrary
             ? serverLib
@@ -1231,6 +1313,7 @@ async function startServer() {
         staffAccounts: mergedStaffAccounts,
         staffAttendance: incomingStaffAttendance.length > 0 ? incomingStaffAttendance : existingStaffAttendance,
         staffLeaves: incomingStaffLeaves.length > 0 ? incomingStaffLeaves : existingStaffLeaves,
+        staffRequisitions: mergedStaffRequisitions,
         staffActivities: incomingStaffActivities.length > 0 ? incomingStaffActivities : existingStaffActivities,
         admissionRequests: incomingAdmissionReqs.length > 0 ? incomingAdmissionReqs : existingAdmissionReqs,
         signupInvites: Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [],
@@ -3834,6 +3917,7 @@ async function startServer() {
       }
       const staffAttendance: any[] = Array.isArray(memoryDb?.staffAttendance) ? memoryDb.staffAttendance : [];
       const staffLeaves: any[] = Array.isArray(memoryDb?.staffLeaves) ? memoryDb.staffLeaves : [];
+      const staffRequisitions: any[] = Array.isArray(memoryDb?.staffRequisitions) ? memoryDb.staffRequisitions : [];
       const staffActivities: any[] = Array.isArray(memoryDb?.staffActivities) ? memoryDb.staffActivities : [];
       const admissionRequests: any[] = Array.isArray(memoryDb?.admissionRequests) ? memoryDb.admissionRequests : [];
       const summary = computeStaffAttendanceSummary(accounts, staffAttendance);
@@ -3843,6 +3927,7 @@ async function startServer() {
         staffAccounts: accounts,
         staffAttendance,
         staffLeaves,
+        staffRequisitions,
         staffActivities,
         admissionRequests,
         summary,
@@ -4094,6 +4179,113 @@ async function startServer() {
       return res.status(400).json({ success: false, message: 'Unknown leave action' });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Leave error' });
+    }
+  });
+
+  // POST Management Requisitions (submit from any staff/official, Principal approve/reject, or cancel pending)
+  app.post('/api/staff/requisitions', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const { type, payload } = req.body || {};
+      const list: any[] = Array.isArray(memoryDb?.staffRequisitions) ? memoryDb.staffRequisitions : [];
+
+      if (type === 'submit_requisition') {
+        if (!payload?.requestedByStaffId || !payload?.title || !payload?.description) {
+          return res.status(400).json({ success: false, message: 'রিকুইজিশনের শিরোনাম ও বিবরণ আবশ্যক।' });
+        }
+        const nowIso = new Date().toISOString();
+        const validCategories = ['recruitment', 'purchase', 'maintenance', 'budget_other'];
+        const parsedCost = Number(payload.estimatedCost);
+        const reqObj = {
+          id: payload.id || `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          category: validCategories.includes(payload.category) ? payload.category : 'purchase',
+          title: String(payload.title).trim().slice(0, 200),
+          description: String(payload.description).trim().slice(0, 1000),
+          ...(Number.isFinite(parsedCost) && parsedCost > 0 ? { estimatedCost: Math.round(parsedCost) } : {}),
+          urgency: payload.urgency === 'urgent' ? 'urgent' : 'normal',
+          requestedByStaffId: String(payload.requestedByStaffId),
+          requestedByNameBn: String(payload.requestedByNameBn || 'স্টাফ'),
+          requestedByDesignationBn: normalizeStaffDesignation(payload.requestedByDesignationBn),
+          requestedByStaffCode: payload.requestedByStaffCode ? String(payload.requestedByStaffCode) : '',
+          status: 'pending',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        const nextList = [reqObj, ...list].slice(0, 500);
+        saveDatabaseToFile({
+          ...(memoryDb || {}),
+          staffRequisitions: nextList,
+          _lastUpdated: nowIso,
+        });
+        broadcastStaffRequisitionsEvent(nextList, 'submitted', reqObj);
+        return res.json({ success: true, requisition: reqObj, staffRequisitions: nextList });
+      }
+
+      if (type === 'review_requisition') {
+        const { requisitionId, status, reviewedByNameBn, reviewNote } = payload || {};
+        if (!requisitionId || !['approved', 'rejected'].includes(status)) {
+          return res.status(400).json({ success: false, message: 'বৈধ requisitionId ও status দিন।' });
+        }
+        const cleanNote =
+          typeof reviewNote === 'string' && reviewNote.trim()
+            ? reviewNote.trim().slice(0, 500)
+            : undefined;
+        const nowIso = new Date().toISOString();
+        let updatedReq: any = null;
+        const nextList = list.map((item) => {
+          if (item.id === requisitionId) {
+            updatedReq = {
+              ...item,
+              status,
+              reviewedByNameBn: reviewedByNameBn || 'প্রিন্সিপাল',
+              ...(cleanNote ? { reviewNote: cleanNote } : { reviewNote: undefined }),
+              updatedAt: nowIso,
+            };
+            return updatedReq;
+          }
+          return item;
+        });
+        if (!updatedReq) {
+          return res.status(404).json({ success: false, message: 'রিকুইজিশন পাওয়া যায়নি।' });
+        }
+        saveDatabaseToFile({
+          ...(memoryDb || {}),
+          staffRequisitions: nextList,
+          _lastUpdated: nowIso,
+        });
+        broadcastStaffRequisitionsEvent(nextList, status, updatedReq);
+        return res.json({ success: true, requisition: updatedReq, staffRequisitions: nextList });
+      }
+
+      if (type === 'cancel_requisition') {
+        const { requisitionId, staffId } = payload || {};
+        if (!requisitionId) {
+          return res.status(400).json({ success: false, message: 'requisitionId আবশ্যক।' });
+        }
+        const target = list.find((r) => r.id === requisitionId);
+        if (!target) {
+          return res.status(404).json({ success: false, message: 'রিকুইজিশন পাওয়া যায়নি।' });
+        }
+        if (staffId && target.requestedByStaffId !== String(staffId)) {
+          return res.status(403).json({ success: false, message: 'অন্যের রিকুইজিশন বাতিল করা যাবে না।' });
+        }
+        if (target.status !== 'pending') {
+          return res.status(400).json({ success: false, message: 'পর্যালোচিত রিকুইজিশন প্রত্যাহার করা যাবে না।' });
+        }
+        const nowIso = new Date().toISOString();
+        const nextList = list.filter((r) => r.id !== requisitionId);
+        saveDatabaseToFile({
+          ...(memoryDb || {}),
+          staffRequisitions: nextList,
+          _lastUpdated: nowIso,
+        });
+        broadcastStaffRequisitionsEvent(nextList, 'cancelled', target);
+        return res.json({ success: true, requisitionId, staffRequisitions: nextList });
+      }
+
+      return res.status(400).json({ success: false, message: 'Unknown requisition action' });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Requisition error' });
     }
   });
 

@@ -42,7 +42,7 @@ import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { PWAInstallButton } from './PWAInstallButton';
-import { resolveStaffCategoryKey } from '../utils/staffDesignations';
+import { isPrincipalAccount, resolveStaffCategoryKey } from '../utils/staffDesignations';
 import { toBengaliNumber } from '../utils/bengali';
 
 interface NavbarProps {
@@ -58,6 +58,7 @@ interface NavbarProps {
   linkedChildrenCount?: number;
   isAlsoTeacher?: boolean;
   isExpatInvestor?: boolean;
+  isDeveloperOfficial?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -73,10 +74,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   linkedChildrenCount = 0,
   isAlsoTeacher = false,
   isExpatInvestor = false,
+  isDeveloperOfficial = false,
 }) => {
   const {
     schoolInfo,
     staffLeaves,
+    staffRequisitions,
     exportDatabaseBackup,
     isServerSyncing,
     serverSyncStatus,
@@ -87,8 +90,20 @@ export const Navbar: React.FC<NavbarProps> = ({
     connectCloudSync,
     disconnectCloudSync,
   } = useSchool();
+  const isPrincipalOfficial =
+    session.role === 'official' &&
+    isPrincipalAccount({
+      categoryKey: session.categoryKey,
+      designationBn: session.designationBn || session.subLabel,
+      role: 'official',
+    });
   const pendingLeaveCount =
-    session.role === 'official' ? staffLeaves.filter((l) => l.status === 'pending').length : 0;
+    isPrincipalOfficial || isDeveloperOfficial
+      ? staffLeaves.filter((l) => l.status === 'pending').length +
+        (isPrincipalOfficial
+          ? staffRequisitions.filter((r) => r.status === 'pending').length
+          : 0)
+      : 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [showOfficeUnlockModal, setShowOfficeUnlockModal] = useState(false);
@@ -123,7 +138,18 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [externalUnlockPromptNonce, isDeviceLocked, onAdminUnlockDevice]);
 
   const officialNavItems = [
-    { id: 'dashboard', label: 'অফিসিয়াল ড্যাশবোর্ড', icon: GraduationCap },
+    {
+      id: 'dashboard',
+      label: isDeveloperOfficial
+        ? 'ডেভেলপার ড্যাশবোর্ড'
+        : isPrincipalOfficial
+        ? 'প্রিন্সিপাল ও অনুমোদন কেন্দ্র'
+        : 'উদ্যোক্তা ও উন্নয়ন কেন্দ্র',
+      icon: GraduationCap,
+    },
+    ...(isDeveloperOfficial
+      ? [{ id: 'executive_overview', label: 'নির্বাহী বিশ্লেষণ', icon: TrendingUp }]
+      : []),
     { id: 'invite_links', label: 'রেফারেল লিংক', icon: Link2 },
     { id: 'my_dashboard', label: 'আমার ড্যাশবোর্ড ও বেতন', icon: Timer },
     { id: 'daily_report', label: 'দৈনিক আদায় রিপোর্ট', icon: Receipt },
@@ -141,8 +167,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'attendance', label: 'উপস্থিতি ও হাজিরা', icon: CalendarCheck },
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
     { id: 'sms', label: 'এসএমএস নোটিশ', icon: MessageSquare },
-    { id: 'students', label: 'শিক্ষার্থী তথ্য', icon: Users },
-    { id: 'bulk_upload', label: 'বাল্ক আপলোড', icon: FileSpreadsheet },
+    {
+      id: 'students',
+      label: isDeveloperOfficial ? 'শিক্ষার্থী তথ্য' : 'শিক্ষার্থী তালিকা (দর্শন)',
+      icon: Users,
+    },
+    ...(isDeveloperOfficial
+      ? [{ id: 'bulk_upload', label: 'বাল্ক আপলোড', icon: FileSpreadsheet }]
+      : []),
     { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
     { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
     { id: 'notes', label: 'ক্লাস নোট', icon: FileText },
@@ -270,9 +302,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     session.role === 'official'
       ? isExpatInvestor
         ? 'প্রবাসী উদ্যোক্তা পোর্টাল'
+        : isDeveloperOfficial
+        ? 'ডেভেলপার পোর্টাল'
+        : isPrincipalOfficial
+        ? 'প্রিন্সিপাল পোর্টাল'
         : isAlsoTeacher
         ? 'উদ্যোক্তা + শিক্ষক'
-        : 'অফিসিয়াল পোর্টাল'
+        : 'শিক্ষা উদ্যোক্তা পোর্টাল'
       : session.role === 'employee'
       ? linkedChildrenCount > 0
         ? 'এমপ্লয়ী ও অভিভাবক'

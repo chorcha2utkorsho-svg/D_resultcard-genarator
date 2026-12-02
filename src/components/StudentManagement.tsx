@@ -55,7 +55,13 @@ import {
   detectClassFromFilename,
 } from '../utils/studentBulkImport';
 
-export const StudentManagement: React.FC = () => {
+interface StudentManagementProps {
+  canModifyStudents?: boolean;
+}
+
+export const StudentManagement: React.FC<StudentManagementProps> = ({
+  canModifyStudents = true,
+}) => {
   const {
     schoolInfo,
     students,
@@ -815,21 +821,35 @@ export const StudentManagement: React.FC = () => {
         </div>
       )}
 
+      {!canModifyStudents && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 flex items-center gap-3 text-xs text-slate-700">
+          <ShieldCheck className="w-5 h-5 text-indigo-700 shrink-0" />
+          <div>
+            <strong className="text-slate-900">নিরাপদ দর্শন মোড (Read-Only):</strong> নতুন শিক্ষার্থী যুক্ত করা, বাল্ক আপলোড, তথ্য পরিবর্তন বা ডিলিট করার ক্ষমতা শুধুমাত্র ডেভেলপারের জন্য সংরক্ষিত। আপনি এখান থেকে সকল শিক্ষার্থীর ছবি, প্রোফাইল ও তথ্য নিশ্চিন্তে দেখতে ও প্রিন্ট করতে পারবেন।
+          </div>
+        </div>
+      )}
+
       {/* Control bar */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 mb-4">
           <div>
             <h2 className="text-xl font-bold text-slate-900 font-serif flex items-center">
               <Users className="w-5 h-5 mr-2 text-indigo-600" />
-              সকল শ্রেণির শিক্ষার্থী তথ্য ও সিএসভি বাল্ক রেজিস্ট্রেশন
+              {canModifyStudents
+                ? 'সকল শ্রেণির শিক্ষার্থী তথ্য ও সিএসভি বাল্ক রেজিস্ট্রেশন'
+                : 'সকল শ্রেণির শিক্ষার্থী ডিরেক্টরি (দর্শন মোড)'}
             </h2>
             <p className="text-xs text-slate-500">
-              শিক্ষার্থীদের তথ্য পরিচালনা, নতুন ভর্তি এবং সিএসভি বা এক্সেল টেমপ্লেট দিয়ে একসাথে সম্পূর্ণ শ্রেণির তথ্য আপলোড করুন।
+              {canModifyStudents
+                ? 'শিক্ষার্থীদের তথ্য পরিচালনা, নতুন ভর্তি এবং সিএসভি বা এক্সেল টেমপ্লেট দিয়ে একসাথে সম্পূর্ণ শ্রেণির তথ্য আপলোড করুন।'
+                : 'শ্রেণি ও শাখা অনুযায়ী সকল শিক্ষার্থীর প্রোফাইল, ছবি এবং পোর্টাল আইডি পরিদর্শন করুন।'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Template Download Dropdown */}
+            {/* Template Download Dropdown (Developer Only) */}
+            {canModifyStudents && (
             <div className="relative">
               <button
                 type="button"
@@ -894,6 +914,7 @@ export const StudentManagement: React.FC = () => {
                 </div>
               )}
             </div>
+            )}
 
             {/* Export to PDF / Excel Dropdown */}
             <div className="relative">
@@ -952,7 +973,7 @@ export const StudentManagement: React.FC = () => {
               )}
             </div>
 
-            {students.length > 0 && (
+            {canModifyStudents && students.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowClearAllModal(true)}
@@ -964,39 +985,45 @@ export const StudentManagement: React.FC = () => {
               </button>
             )}
 
-            <button
-              onClick={() => {
-                setFixSourceClassId(selectedClassId || 'class_play');
-                setSelectedFixStudentIds([]);
-                setFixSuccessMsg(null);
-                setIsFixModalOpen(true);
-              }}
-              className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 shadow-2xs transition cursor-pointer"
-              title="অন্য শ্রেণির শিক্ষার্থী এই ক্লাসে ঢুকে গেলে দ্রুত সঠিক ক্লাসে স্থানান্তর করুন"
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5 mr-1 text-rose-600" />
-              শ্রেণি পুনর্বিন্যাস ও ফিক্স
-            </button>
+            {canModifyStudents && (
+              <button
+                onClick={() => {
+                  setFixSourceClassId(selectedClassId || 'class_play');
+                  setSelectedFixStudentIds([]);
+                  setFixSuccessMsg(null);
+                  setIsFixModalOpen(true);
+                }}
+                className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 shadow-2xs transition cursor-pointer"
+                title="অন্য শ্রেণির শিক্ষার্থী এই ক্লাসে ঢুকে গেলে দ্রুত সঠিক ক্লাসে স্থানান্তর করুন"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                শ্রেণি পুনর্বিন্যাস ও ফিক্স
+              </button>
+            )}
 
-            <button
-              onClick={() => setActiveView('bulk_upload')}
-              className={`inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-xs ${
-                activeView === 'bulk_upload'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-              }`}
-            >
-              <Upload className="w-3.5 h-3.5 mr-1" />
-              বাল্ক সিএসভি আপলোড
-            </button>
+            {canModifyStudents && (
+              <button
+                onClick={() => setActiveView('bulk_upload')}
+                className={`inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-xs ${
+                  activeView === 'bulk_upload'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5 mr-1" />
+                বাল্ক সিএসভি আপলোড
+              </button>
+            )}
 
-            <button
-              onClick={handleOpenAdd}
-              className="inline-flex items-center px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition cursor-pointer"
-            >
-              <UserPlus className="w-3.5 h-3.5 mr-1" />
-              নতুন শিক্ষার্থী যুক্ত করুন
-            </button>
+            {canModifyStudents && (
+              <button
+                onClick={handleOpenAdd}
+                className="inline-flex items-center px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5 mr-1" />
+                নতুন শিক্ষার্থী যুক্ত করুন
+              </button>
+            )}
 
             <button
               type="button"
@@ -1008,7 +1035,7 @@ export const StudentManagement: React.FC = () => {
               আইডি ও পাসওয়ার্ড শিট প্রিন্ট
             </button>
 
-            {!confirmRegenStudentPins ? (
+            {canModifyStudents && (!confirmRegenStudentPins ? (
               <button
                 type="button"
                 onClick={() => setConfirmRegenStudentPins(true)}
@@ -1048,47 +1075,49 @@ export const StudentManagement: React.FC = () => {
                   না
                 </button>
               </div>
-            )}
+            ))}
 
-            <button
-              type="button"
-              disabled={isTogglingGlobalLock}
-              onClick={async () => {
-                setIsTogglingGlobalLock(true);
-                try {
-                  const nextState = await toggleGlobalDeviceLock(
-                    !(schoolInfo.alwaysLockDevices !== false)
-                  );
-                  setPhotoSyncBannerOk(true);
-                  setPhotoSyncBanner(
-                    nextState
-                      ? '✓ সকল শিক্ষার্থী ও স্টাফের স্মার্টফোনে স্থায়ী ড্যাশবোর্ড লক চালু করা হয়েছে।'
-                      : 'সাময়িক আনলক মোড ("স্টে") চালু হয়েছে — ডিভাইসগুলো অস্থায়ীভাবে আনলক হবে।'
-                  );
-                  setTimeout(() => setPhotoSyncBanner(null), 5000);
-                } finally {
-                  setIsTogglingGlobalLock(false);
-                }
-              }}
-              className={`inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold border shadow-2xs transition cursor-pointer disabled:opacity-60 ${
-                schoolInfo.alwaysLockDevices !== false
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                  : 'border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200'
-              }`}
-              title="সকল স্মার্টফোন ড্যাশবোর্ড লক নীতি পরিবর্তন করুন"
-            >
-              {schoolInfo.alwaysLockDevices !== false ? (
-                <>
-                  <Lock className="w-3.5 h-3.5 mr-1 text-emerald-700" />
-                  <span>স্মার্টফোন লক্ড (চালু)</span>
-                </>
-              ) : (
-                <>
-                  <Unlock className="w-3.5 h-3.5 mr-1 text-amber-700" />
-                  <span>সাময়িক আনলক ("স্টে")</span>
-                </>
-              )}
-            </button>
+            {canModifyStudents && (
+              <button
+                type="button"
+                disabled={isTogglingGlobalLock}
+                onClick={async () => {
+                  setIsTogglingGlobalLock(true);
+                  try {
+                    const nextState = await toggleGlobalDeviceLock(
+                      !(schoolInfo.alwaysLockDevices !== false)
+                    );
+                    setPhotoSyncBannerOk(true);
+                    setPhotoSyncBanner(
+                      nextState
+                        ? '✓ সকল শিক্ষার্থী ও স্টাফের স্মার্টফোনে স্থায়ী ড্যাশবোর্ড লক চালু করা হয়েছে।'
+                        : 'সাময়িক আনলক মোড ("স্টে") চালু হয়েছে — ডিভাইসগুলো অস্থায়ীভাবে আনলক হবে।'
+                    );
+                    setTimeout(() => setPhotoSyncBanner(null), 5000);
+                  } finally {
+                    setIsTogglingGlobalLock(false);
+                  }
+                }}
+                className={`inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold border shadow-2xs transition cursor-pointer disabled:opacity-60 ${
+                  schoolInfo.alwaysLockDevices !== false
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                    : 'border-amber-300 bg-amber-100 text-amber-950 hover:bg-amber-200'
+                }`}
+                title="সকল স্মার্টফোন ড্যাশবোর্ড লক নীতি পরিবর্তন করুন"
+              >
+                {schoolInfo.alwaysLockDevices !== false ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 mr-1 text-emerald-700" />
+                    <span>স্মার্টফোন লক্ড (চালু)</span>
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="w-3.5 h-3.5 mr-1 text-amber-700" />
+                    <span>সাময়িক আনলক ("স্টে")</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1097,7 +1126,7 @@ export const StudentManagement: React.FC = () => {
           <button
             onClick={() => setActiveView('list')}
             className={`inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer ${
-              activeView === 'list'
+              activeView === 'list' || !canModifyStudents
                 ? 'bg-indigo-600 text-white'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
             }`}
@@ -1106,22 +1135,24 @@ export const StudentManagement: React.FC = () => {
             শিক্ষার্থী ডিরেক্টরি ও তালিকা ({toBengaliNumber(filtered.length)} জন)
           </button>
 
-          <button
-            onClick={() => setActiveView('bulk_upload')}
-            className={`inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer ${
-              activeView === 'bulk_upload'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-            বাল্ক সিএসভি রেজিস্ট্রেশন মডিউল (Bulk CSV Upload)
-          </button>
+          {canModifyStudents && (
+            <button
+              onClick={() => setActiveView('bulk_upload')}
+              className={`inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer ${
+                activeView === 'bulk_upload'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
+              বাল্ক সিএসভি রেজিস্ট্রেশন মডিউল (Bulk CSV Upload)
+            </button>
+          )}
         </div>
       </div>
 
       {/* Conditionally Render Bulk Upload View OR Student Directory */}
-      {activeView === 'bulk_upload' ? (
+      {canModifyStudents && activeView === 'bulk_upload' ? (
         <BulkStudentRegistration onSuccessNavigate={() => setActiveView('list')} />
       ) : (
         <div className="space-y-6">
@@ -1260,7 +1291,8 @@ export const StudentManagement: React.FC = () => {
             </div>
           </div>
 
-          {/* Emergency Alert & Class Reassignment Banner */}
+          {/* Emergency Alert & Class Reassignment Banner (Developer Only) */}
+          {canModifyStudents && (
           <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-amber-950 text-xs shadow-xs">
             <div className="flex items-start gap-2.5 max-w-2xl">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -1295,6 +1327,7 @@ export const StudentManagement: React.FC = () => {
               </button>
             </div>
           </div>
+          )}
 
       {/* Students Table */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -1348,22 +1381,26 @@ export const StudentManagement: React.FC = () => {
                       সকল ডেমো তথ্য সরিয়ে ফেলা হয়েছে। এখন আপনি আপনার তৈরি করা শ্রেণিভিত্তিক এক্সেল ফাইল থেকে সরাসরি শিক্ষার্থীদের আপলোড করতে পারবেন।
                     </p>
                     <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveView('bulk_upload')}
-                        className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm cursor-pointer transition"
-                      >
-                        <Upload className="w-4 h-4 mr-1.5" />
-                        শ্রেণিভিত্তিক এক্সেল / সিএসভি ফাইল আপলোড করুন
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleOpenAdd}
-                        className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer transition"
-                      >
-                        <UserPlus className="w-4 h-4 mr-1.5" />
-                        ম্যানুয়ালি শিক্ষার্থী যুক্ত করুন
-                      </button>
+                      {canModifyStudents && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setActiveView('bulk_upload')}
+                            className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm cursor-pointer transition"
+                          >
+                            <Upload className="w-4 h-4 mr-1.5" />
+                            শ্রেণিভিত্তিক এক্সেল / সিএসভি ফাইল আপলোড করুন
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleOpenAdd}
+                            className="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer transition"
+                          >
+                            <UserPlus className="w-4 h-4 mr-1.5" />
+                            ম্যানুয়ালি শিক্ষার্থী যুক্ত করুন
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         disabled={isScanningRecovery}
@@ -1468,49 +1505,53 @@ export const StudentManagement: React.FC = () => {
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(std)}
-                          className="p-1.5 text-amber-600 hover:bg-amber-100 rounded-lg transition cursor-pointer"
-                          title="সম্পাদনা করুন"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={unlockingStudentId === std.id}
-                          onClick={async () => {
-                            setUnlockingStudentId(std.id);
-                            try {
-                              const nextEpoch = await remoteUnlockAccount('student', std.id);
-                              if (nextEpoch !== null) {
-                                setPhotoSyncBannerOk(true);
-                                setPhotoSyncBanner(
-                                  `✓ "${std.nameBn}"-এর স্মার্টফোন রিমোট আনলক সিগন্যাল (ধাপ ${toBengaliNumber(nextEpoch)}) পাঠানো হয়েছে।`
-                                );
-                                setTimeout(() => setPhotoSyncBanner(null), 5000);
-                              }
-                            } finally {
-                              setUnlockingStudentId(null);
-                            }
-                          }}
-                          className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-lg transition cursor-pointer disabled:opacity-50"
-                          title="এই শিক্ষার্থীর স্মার্টফোনে রিমোট আনলক সিগন্যাল পাঠান"
-                        >
-                          <Unlock className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (confirm(`আপনি কি "${std.nameBn}" কে ডিলিট করতে চান?`)) {
-                              deleteStudent(std.id);
-                            }
-                          }}
-                          className="p-1.5 text-rose-600 hover:bg-rose-100 rounded-lg transition cursor-pointer"
-                          title="মুছে ফেলুন"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {canModifyStudents && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(std)}
+                              className="p-1.5 text-amber-600 hover:bg-amber-100 rounded-lg transition cursor-pointer"
+                              title="সম্পাদনা করুন"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={unlockingStudentId === std.id}
+                              onClick={async () => {
+                                setUnlockingStudentId(std.id);
+                                try {
+                                  const nextEpoch = await remoteUnlockAccount('student', std.id);
+                                  if (nextEpoch !== null) {
+                                    setPhotoSyncBannerOk(true);
+                                    setPhotoSyncBanner(
+                                      `✓ "${std.nameBn}"-এর স্মার্টফোন রিমোট আনলক সিগন্যাল (ধাপ ${toBengaliNumber(nextEpoch)}) পাঠানো হয়েছে।`
+                                    );
+                                    setTimeout(() => setPhotoSyncBanner(null), 5000);
+                                  }
+                                } finally {
+                                  setUnlockingStudentId(null);
+                                }
+                              }}
+                              className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-lg transition cursor-pointer disabled:opacity-50"
+                              title="এই শিক্ষার্থীর স্মার্টফোনে রিমোট আনলক সিগন্যাল পাঠান"
+                            >
+                              <Unlock className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`আপনি কি "${std.nameBn}" কে ডিলিট করতে চান?`)) {
+                                  deleteStudent(std.id);
+                                }
+                              }}
+                              className="p-1.5 text-rose-600 hover:bg-rose-100 rounded-lg transition cursor-pointer"
+                              title="মুছে ফেলুন"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -2729,17 +2770,19 @@ export const StudentManagement: React.FC = () => {
             </div>
 
             <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => {
-                  setDetailStudent(null);
-                  handleOpenEdit(detailStudent);
-                }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-                <span>তথ্য সম্পাদনা করুন</span>
-              </button>
+              {canModifyStudents && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailStudent(null);
+                    handleOpenEdit(detailStudent);
+                  }}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  <span>তথ্য সম্পাদনা করুন</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setDetailStudent(null)}

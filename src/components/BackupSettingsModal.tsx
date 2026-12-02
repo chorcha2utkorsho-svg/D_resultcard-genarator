@@ -26,9 +26,14 @@ import { toBengaliNumber } from '../utils/bengali';
 interface BackupSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isDeveloper?: boolean;
 }
 
-export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen, onClose }) => {
+export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
+  isOpen,
+  onClose,
+  isDeveloper = true,
+}) => {
   const {
     schoolInfo,
     updateSchoolInfo,
@@ -488,8 +493,9 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
               </div>
               <button
                 type="button"
-                disabled={isTogglingLock}
+                disabled={isTogglingLock || !isDeveloper}
                 onClick={async () => {
+                  if (!isDeveloper) return;
                   setIsTogglingLock(true);
                   try {
                     const target = !(schoolInfo.alwaysLockDevices !== false);
@@ -507,7 +513,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                     setIsTogglingLock(false);
                   }
                 }}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition ${
                   schoolInfo.alwaysLockDevices !== false
                     ? 'bg-amber-700 hover:bg-amber-800 text-white'
                     : 'bg-slate-700 hover:bg-slate-800 text-white'
@@ -516,12 +522,12 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                 {schoolInfo.alwaysLockDevices !== false ? (
                   <>
                     <Unlock className="w-3.5 h-3.5" />
-                    <span>ডিভাইস লক বন্ধ করুন</span>
+                    <span>{isDeveloper ? 'ডিভাইস লক বন্ধ করুন' : 'ডেভেলপার নিয়ন্ত্রিত'}</span>
                   </>
                 ) : (
                   <>
                     <Lock className="w-3.5 h-3.5" />
-                    <span>প্রয়োজনে ডিভাইস লক চালু করুন</span>
+                    <span>{isDeveloper ? 'প্রয়োজনে ডিভাইস লক চালু করুন' : 'ডেভেলপার নিয়ন্ত্রিত'}</span>
                   </>
                 )}
               </button>
@@ -596,43 +602,47 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({ isOpen
                 </button>
               </div>
 
-              {/* Import Restore Card */}
-              <div className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50">
-                <h4 className="font-bold text-slate-900 text-sm flex items-center">
-                  <Upload className="w-4 h-4 mr-1.5 text-indigo-600" /> ডাটাবেস রিস্টোর
-                </h4>
-                <p className="text-xs text-slate-600">
-                  পূর্বে সেভ করা ব্যাকআপ JSON ফাইল সিলেক্ট করে ডাটা রিস্টোর করুন।
-                </p>
-                <label className="block w-full text-center py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-xs transition">
-                  ব্যাকআপ ফাইল আপলোড করুন
-                  <input
-                    type="file"
-                    accept=".json"
-                    onChange={handleRestoreFile}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+              {/* Import Restore Card (Developer Only) */}
+              {isDeveloper && (
+                <div className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50">
+                  <h4 className="font-bold text-slate-900 text-sm flex items-center">
+                    <Upload className="w-4 h-4 mr-1.5 text-indigo-600" /> ডাটাবেস রিস্টোর
+                  </h4>
+                  <p className="text-xs text-slate-600">
+                    পূর্বে সেভ করা ব্যাকআপ JSON ফাইল সিলেক্ট করে ডাটা রিস্টোর করুন।
+                  </p>
+                  <label className="block w-full text-center py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-xs transition">
+                    ব্যাকআপ ফাইল আপলোড করুন
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={handleRestoreFile}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              )}
             </div>
 
-            {/* Reset data */}
-            <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-xs">
-              <span className="text-slate-500">প্রয়োজনে ডেমো ডাটাবেসে রিসেট করুন:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm('আপনি কি নিশ্চিত যে সকল ডাটা রিসেট করে ডিফল্ট অবস্থায় ফিরিয়ে নিতে চান?')) {
-                    resetToDefaultData();
-                    alert('ডাটা সফলভাবে রিসেট করা হয়েছে!');
-                  }
-                }}
-                className="text-rose-600 hover:underline flex items-center font-semibold"
-              >
-                <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                ফ্যাক্টরি রিসেট
-              </button>
-            </div>
+            {/* Reset data (Developer Only) */}
+            {isDeveloper && (
+              <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-xs">
+                <span className="text-slate-500">প্রয়োজনে ডেমো ডাটাবেসে রিসেট করুন:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm('আপনি কি নিশ্চিত যে সকল ডাটা রিসেট করে ডিফল্ট অবস্থায় ফিরিয়ে নিতে চান?')) {
+                      resetToDefaultData();
+                      alert('ডাটা সফলভাবে রিসেট করা হয়েছে!');
+                    }
+                  }}
+                  className="text-rose-600 hover:underline flex items-center font-semibold"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                  ফ্যাক্টরি রিসেট
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

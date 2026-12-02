@@ -60,6 +60,7 @@ import {
 } from '../utils/staffDesignations';
 import { resolveLinkedChildrenForAccount } from '../utils/linkedChildren';
 import { Heart } from 'lucide-react';
+import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
@@ -849,6 +850,17 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                     </span>
                   )}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById('management-requisition-module');
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>রিকুইজিশন ও দাবি</span>
+                </button>
                 {isDeviceLocked ? (
                   onRequestOfficeUnlock && (
                     <button
@@ -1589,6 +1601,14 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           )}
         </div>
       </section>
+
+      {/* 6. Management Requisition Submission (Job, Purchase, Maintenance, Budget) -> Principal Approval */}
+      <ManagementRequisitionSection
+        staffId={staffProfile.id}
+        staffNameBn={staffProfile.nameBn}
+        designationBn={designationMeta.labelBn}
+        staffCode={staffProfile.staffCode}
+      />
     </div>
   );
 };

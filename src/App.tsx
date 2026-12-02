@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { Navbar } from './components/Navbar';
 import { PortalHomeView } from './components/PortalHomeView';
-import { DashboardView } from './components/DashboardView';
+import { DashboardView, DevPreviewMode } from './components/DashboardView';
 import { EmployeeDashboardView } from './components/EmployeeDashboardView';
 import { CategoryStaffDashboardView } from './components/CategoryStaffDashboardView';
 import { StaffManagementView } from './components/StaffManagementView';
@@ -31,6 +31,7 @@ import { ClassPartyBadgeView } from './components/ClassPartyBadgeView';
 import { InviteSignupView } from './components/InviteSignupView';
 import { InviteLinkManager } from './components/InviteLinkManager';
 import { ExpatEntrepreneurView } from './components/ExpatEntrepreneurView';
+import { OfficialExecutiveDashboard } from './components/OfficialExecutiveDashboard';
 import { PortalAuthSession, Student } from './types';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber } from './utils/bengali';
 import { resolveLinkedChildrenForAccount } from './utils/linkedChildren';
@@ -48,7 +49,13 @@ import {
   resetStudentAppIcon,
 } from './utils/studentAppIcon';
 import { getLocalStaffAccounts, getOfficialAuthHeaders, safeFetchJson } from './utils/portalAuthFallback';
-import { isOfficialAuthorizerAccount, resolveStaffCategoryKey } from './utils/staffDesignations';
+import {
+  isDeveloperOfficialAccount,
+  isOfficialAuthorizerAccount,
+  isPrincipalAccount,
+  normalizeStaffDesignation,
+  resolveStaffCategoryKey,
+} from './utils/staffDesignations';
 import { useGatepassRealtime } from './hooks/useGatepassRealtime';
 import {
   isMobileAudioUnlocked,
@@ -68,7 +75,7 @@ import {
   isPwaStandaloneInstalled,
 } from './utils/inviteToken';
 import { upsertDevicePresenceInFirestore } from './services/firestoreSyncService';
-import { BellRing, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { BellRing, Eye, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
 
@@ -126,24 +133,215 @@ function MainContent() {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [unlockPromptNonce, setUnlockPromptNonce] = useState<number>(0);
 
-  const signedInStaffObj =
+  // Exclusive Developer-only Live Dashboard Preview state (NEVER saved to localStorage or visible to others)
+  const [devPreview, setDevPreview] = useState<{
+    mode: DevPreviewMode;
+    targetId?: string;
+  }>({ mode: 'developer' });
+
+  const realSignedInStaffObj =
     authSession && authSession.role !== 'student'
       ? staffAccounts.find((a) => a.id === authSession.accountId)
       : undefined;
 
+  const isTrueDeveloper = Boolean(
+    authSession?.role === 'official' &&
+      isDeveloperOfficialAccount({
+        id: realSignedInStaffObj?.id || authSession?.accountId,
+        accountId: authSession?.accountId,
+        staffCode: realSignedInStaffObj?.staffCode || authSession?.staffCode,
+        indexNo: realSignedInStaffObj?.indexNo || authSession?.indexNo,
+        role: authSession?.role,
+      })
+  );
+
+  const previewPrincipals = React.useMemo(
+    () =>
+      staffAccounts.filter(
+        (s) => s.role === 'official' && s.status !== 'pending' && isPrincipalAccount(s)
+      ),
+    [staffAccounts]
+  );
+
+  const previewEntrepreneurs = React.useMemo(
+    () =>
+      staffAccounts.filter(
+        (s) =>
+          s.role === 'official' &&
+          s.status !== 'pending' &&
+          !isDeveloperOfficialAccount(s) &&
+          !isPrincipalAccount(s)
+      ),
+    [staffAccounts]
+  );
+
+  const previewEmployees = React.useMemo(
+    () => staffAccounts.filter((s) => s.role === 'employee' && s.status !== 'pending'),
+    [staffAccounts]
+  );
+
+  const previewStudents = React.useMemo(
+    () =>
+      [...students].sort(
+        (a, b) => a.classId.localeCompare(b.classId) || Number(a.roll) - Number(b.roll)
+      ),
+    [students]
+  );
+
+  const isPreviewingRole = isTrueDeveloper && devPreview.mode !== 'developer';
+
+  const handleSelectDevPreview = (mode: DevPreviewMode, targetId?: string) => {
+    if (!isTrueDeveloper) return;
+    setDevPreview({ mode, targetId });
+    setCurrentTab('dashboard');
+  };
+
+  const effectiveSession: PortalAuthSession | null = React.useMemo(() => {
+    if (!authSession) return null;
+    if (!isPreviewingRole) return authSession;
+
+    if (devPreview.mode === 'principal') {
+      const target =
+        previewPrincipals.find((p) => p.id === devPreview.targetId) || previewPrincipals[0];
+      if (target) {
+        return {
+          role: 'official',
+          accountId: target.id,
+          displayName: target.nameBn,
+          subLabel: normalizeStaffDesignation(target.designationBn),
+          designationBn: normalizeStaffDesignation(target.designationBn),
+          categoryKey: target.categoryKey || 'principal',
+          staffCode: target.staffCode,
+          indexNo: target.indexNo,
+          isAlsoTeacher: target.isAlsoTeacher,
+          isExpatInvestor: false,
+          linkedStudentIds: target.linkedStudentIds,
+        };
+      }
+      return {
+        role: 'official',
+        accountId: 'staff_principal_mitu',
+        displayName: 'মিতু আক্তার',
+        subLabel: 'প্রিন্সিপাল',
+        designationBn: 'প্রিন্সিপাল',
+        categoryKey: 'principal',
+        staffCode: 'DL-PRN-01',
+      };
+    }
+
+    if (devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') {
+      const target =
+        previewEntrepreneurs.find((e) => e.id === devPreview.targetId) || previewEntrepreneurs[0];
+      const forceExpat = devPreview.mode === 'expat_entrepreneur';
+      if (target) {
+        return {
+          role: 'official',
+          accountId: target.id,
+          displayName: target.nameBn,
+          subLabel: normalizeStaffDesignation(target.designationBn),
+          designationBn: normalizeStaffDesignation(target.designationBn),
+          categoryKey: target.categoryKey || 'education_entrepreneur',
+          staffCode: target.staffCode,
+          indexNo: target.indexNo,
+          isAlsoTeacher: target.isAlsoTeacher,
+          isExpatInvestor: forceExpat,
+          linkedStudentIds: target.linkedStudentIds,
+        };
+      }
+      return {
+        role: 'official',
+        accountId: 'staff_ent_didar',
+        displayName: 'দিদার',
+        subLabel: 'শিক্ষা উদ্যোক্তা',
+        designationBn: 'শিক্ষা উদ্যোক্তা',
+        categoryKey: 'education_entrepreneur',
+        staffCode: 'DL-DIR-01',
+        isExpatInvestor: forceExpat,
+      };
+    }
+
+    if (devPreview.mode === 'employee') {
+      const target =
+        previewEmployees.find((e) => e.id === devPreview.targetId) || previewEmployees[0];
+      if (target) {
+        return {
+          role: 'employee',
+          accountId: target.id,
+          displayName: target.nameBn,
+          subLabel: normalizeStaffDesignation(target.designationBn),
+          designationBn: normalizeStaffDesignation(target.designationBn),
+          categoryKey: target.categoryKey,
+          staffCode: target.staffCode,
+          indexNo: target.indexNo,
+          isAlsoTeacher: target.isAlsoTeacher,
+          linkedStudentIds: target.linkedStudentIds,
+        };
+      }
+      return {
+        role: 'employee',
+        accountId: 'preview_teacher',
+        displayName: 'নমুনা শিক্ষক',
+        subLabel: 'শিক্ষক',
+        designationBn: 'শিক্ষক',
+        categoryKey: 'teacher',
+        staffCode: 'DL-EMP-01',
+      };
+    }
+
+    if (devPreview.mode === 'student') {
+      const target =
+        previewStudents.find((s) => s.id === devPreview.targetId) || previewStudents[0];
+      if (target) {
+        const clsName = classes.find((c) => c.id === target.classId)?.nameBn || target.classId;
+        return {
+          role: 'student',
+          accountId: target.id,
+          displayName: target.nameBn,
+          subLabel: `${clsName} · রোল ${toBengaliNumber(target.roll)}`,
+          staffCode: getStudentPortalId(target),
+        };
+      }
+      return {
+        role: 'student',
+        accountId: 'preview_student',
+        displayName: 'নমুনা শিক্ষার্থী',
+        subLabel: 'প্লে · রোল ১',
+        staffCode: 'DL-PL-01',
+      };
+    }
+
+    return authSession;
+  }, [
+    authSession,
+    isPreviewingRole,
+    devPreview.mode,
+    devPreview.targetId,
+    previewPrincipals,
+    previewEntrepreneurs,
+    previewEmployees,
+    previewStudents,
+    classes,
+  ]);
+
+  const signedInStaffObj =
+    effectiveSession && effectiveSession.role !== 'student'
+      ? staffAccounts.find((a) => a.id === effectiveSession.accountId)
+      : undefined;
+
   const signedInStudentObj =
-    authSession?.role === 'student'
+    effectiveSession?.role === 'student'
       ? students.find(
           (s) =>
-            s.id === authSession.accountId ||
-            (authSession.staffCode && getStudentPortalId(s).toUpperCase() === authSession.staffCode.toUpperCase())
+            s.id === effectiveSession.accountId ||
+            (effectiveSession.staffCode &&
+              getStudentPortalId(s).toUpperCase() === effectiveSession.staffCode.toUpperCase())
         )
       : undefined;
 
   const effectiveLinkedChildren = React.useMemo(() => {
-    if (!authSession) return [];
+    if (!effectiveSession) return [];
     const resolved =
-      authSession.role === 'student'
+      effectiveSession.role === 'student'
         ? resolveLinkedChildrenForAccount({
             students,
             classes,
@@ -155,8 +353,8 @@ function MainContent() {
             staffAccount: signedInStaffObj || null,
           });
     if (resolved.length > 0) return resolved;
-    return Array.isArray(authSession.linkedChildren) ? authSession.linkedChildren : [];
-  }, [authSession, students, classes, signedInStudentObj, signedInStaffObj]);
+    return Array.isArray(effectiveSession.linkedChildren) ? effectiveSession.linkedChildren : [];
+  }, [effectiveSession, students, classes, signedInStudentObj, signedInStaffObj]);
 
   const effectiveLinkedIds = React.useMemo(
     () => effectiveLinkedChildren.map((c) => c.studentId),
@@ -169,7 +367,7 @@ function MainContent() {
   });
 
   useEffect(() => {
-    if (!authSession) {
+    if (!effectiveSession) {
       setActiveChildId('');
       return;
     }
@@ -177,26 +375,27 @@ function MainContent() {
       const stillValid = effectiveLinkedChildren.some((c) => c.studentId === activeChildId);
       if (!stillValid) {
         setActiveChildId(
-          authSession.role === 'student'
-            ? authSession.accountId
+          effectiveSession.role === 'student'
+            ? effectiveSession.accountId
             : effectiveLinkedChildren[0].studentId
         );
       }
-    } else if (authSession.role === 'student') {
-      setActiveChildId(authSession.accountId);
+    } else if (effectiveSession.role === 'student') {
+      setActiveChildId(effectiveSession.accountId);
     } else {
       setActiveChildId('');
     }
-  }, [authSession?.accountId, authSession?.role, effectiveLinkedChildren, activeChildId]);
+  }, [effectiveSession?.accountId, effectiveSession?.role, effectiveLinkedChildren, activeChildId]);
 
   const activeChildStudentObj = React.useMemo(() => {
-    const targetId = activeChildId || (authSession?.role === 'student' ? authSession.accountId : '');
+    const targetId =
+      activeChildId || (effectiveSession?.role === 'student' ? effectiveSession.accountId : '');
     if (!targetId) return signedInStudentObj;
     return students.find((s) => s.id === targetId) || signedInStudentObj;
-  }, [activeChildId, authSession?.role, authSession?.accountId, students, signedInStudentObj]);
+  }, [activeChildId, effectiveSession?.role, effectiveSession?.accountId, students, signedInStudentObj]);
 
   useEffect(() => {
-    if (!cloudUser?.emailVerified || !authSession) return;
+    if (!cloudUser?.emailVerified || !authSession || isPreviewingRole) return;
     const targets = new Map<string, Student>();
     if (signedInStudentObj) {
       targets.set(signedInStudentObj.id, signedInStudentObj);
@@ -226,6 +425,7 @@ function MainContent() {
   }, [
     cloudUser?.uid,
     cloudUser?.emailVerified,
+    isPreviewingRole,
     authSession?.role,
     authSession?.accountId,
     authSession?.staffCode,
@@ -236,11 +436,22 @@ function MainContent() {
   ]);
 
   const effectiveIsAlsoTeacher = Boolean(
-    signedInStaffObj?.isAlsoTeacher ?? authSession?.isAlsoTeacher
+    signedInStaffObj?.isAlsoTeacher ?? effectiveSession?.isAlsoTeacher
   );
-  const effectiveIsExpatInvestor = Boolean(
-    authSession?.role === 'official' &&
-      (signedInStaffObj?.isExpatInvestor ?? authSession?.isExpatInvestor)
+  const effectiveIsExpatInvestor = isPreviewingRole
+    ? devPreview.mode === 'expat_entrepreneur'
+    : Boolean(
+        effectiveSession?.role === 'official' &&
+          (signedInStaffObj?.isExpatInvestor ?? effectiveSession?.isExpatInvestor)
+      );
+  const isDeveloperOfficial = isTrueDeveloper && !isPreviewingRole;
+  const isEffectivePrincipal = Boolean(
+    effectiveSession?.role === 'official' &&
+      isPrincipalAccount({
+        categoryKey: effectiveSession.categoryKey,
+        designationBn: effectiveSession.designationBn || effectiveSession.subLabel,
+        role: 'official',
+      })
   );
 
   const {
@@ -254,23 +465,23 @@ function MainContent() {
     reconnectRealtime,
     clearDiagnosticLogs,
   } = useGatepassRealtime({
-    role: authSession?.role,
+    role: effectiveSession?.role,
     studentId:
-      authSession?.role === 'student'
-        ? activeChildStudentObj?.id || authSession.accountId
+      effectiveSession?.role === 'student'
+        ? activeChildStudentObj?.id || effectiveSession.accountId
         : activeChildStudentObj?.id || null,
     portalId:
-      authSession?.role === 'student'
+      effectiveSession?.role === 'student'
         ? activeChildStudentObj
           ? getStudentPortalId(activeChildStudentObj)
-          : authSession.staffCode
+          : effectiveSession.staffCode
         : activeChildStudentObj
         ? getStudentPortalId(activeChildStudentObj)
         : null,
     classId: activeChildStudentObj?.classId || null,
     roll: activeChildStudentObj?.roll || null,
     linkedStudentIds: effectiveLinkedIds,
-    enabled: Boolean(authSession),
+    enabled: Boolean(effectiveSession),
   });
 
   const [pendingBlockedAlert, setPendingBlockedAlert] = useState<{
@@ -734,6 +945,7 @@ function MainContent() {
     if (isDeviceLocked) return;
     setGuardianLiveWatchActive(false);
     resetStudentAppIcon();
+    setDevPreview({ mode: 'developer' });
     setAuthSession(null);
     setCurrentTab('dashboard');
     setIsSettingsOpen(false);
@@ -761,7 +973,7 @@ function MainContent() {
   }
 
   // PUBLIC GATEWAY: Clean aesthetic Home Page with 3 Portal Sign-In & Sign-Up options
-  if (!authSession) {
+  if (!authSession || !effectiveSession) {
     return (
       <div className="min-h-screen flex flex-col bg-[#F7F6F2]">
         <PortalHomeView
@@ -787,7 +999,7 @@ function MainContent() {
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-800">
       {/* Role-Scoped Navbar */}
       <Navbar
-        session={authSession}
+        session={effectiveSession}
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -799,13 +1011,153 @@ function MainContent() {
         linkedChildrenCount={effectiveLinkedChildren.length}
         isAlsoTeacher={effectiveIsAlsoTeacher}
         isExpatInvestor={effectiveIsExpatInvestor}
+        isDeveloperOfficial={isDeveloperOfficial}
       />
 
       {/* Strictly Role-Isolated Workspace Views */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8">
+        {/* EXCLUSIVE DEVELOPER-ONLY LIVE DASHBOARD PREVIEW & SWITCHER TOOLBAR */}
+        {isTrueDeveloper && (
+          <div
+            data-testid="developer-preview-toolbar"
+            className={`no-print mb-4 rounded-xl border px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 ${
+              isPreviewingRole
+                ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                : 'bg-white text-slate-800 border-slate-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+              <Eye
+                className={`w-4 h-4 shrink-0 ${
+                  isPreviewingRole ? 'text-amber-300' : 'text-indigo-700'
+                }`}
+              />
+              <span className="font-bold whitespace-nowrap">
+                ডেভেলপার এক্সক্লুসিভ প্রিভিউ
+              </span>
+              <span
+                className={isPreviewingRole ? 'text-slate-400' : 'text-slate-300'}
+                aria-hidden="true"
+              >
+                ·
+              </span>
+              <span className={`truncate ${isPreviewingRole ? 'text-amber-200' : 'text-slate-600'}`}>
+                {isPreviewingRole
+                  ? `বর্তমান প্রিভিউ: ${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
+                  : 'যেকোনো ড্যাশবোর্ডে সরাসরি গিয়ে UI ও ফ্লো টেস্ট করুন'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {(
+                [
+                  { id: 'developer', label: 'নিজস্ব ডেভেলপার' },
+                  { id: 'principal', label: 'প্রিন্সিপাল' },
+                  { id: 'entrepreneur', label: 'শিক্ষা উদ্যোক্তা' },
+                  { id: 'expat_entrepreneur', label: 'প্রবাসী উদ্যোক্তা' },
+                  { id: 'employee', label: 'এমপ্লয়ী / শিক্ষক' },
+                  { id: 'student', label: 'অভিভাবক / শিক্ষার্থী' },
+                ] as Array<{ id: DevPreviewMode; label: string }>
+              ).map((item) => {
+                const active = devPreview.mode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectDevPreview(item.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer transition ${
+                      active
+                        ? isPreviewingRole
+                          ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                        : isPreviewingRole
+                        ? 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+
+              {(devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
+                previewEntrepreneurs.length > 0 && (
+                  <select
+                    aria-label="উদ্যোক্তা নির্বাচন"
+                    value={effectiveSession.accountId}
+                    onChange={(e) => handleSelectDevPreview(devPreview.mode, e.target.value)}
+                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
+                  >
+                    {previewEntrepreneurs.map((ent) => (
+                      <option key={ent.id} value={ent.id}>
+                        {ent.nameBn} ({ent.staffCode})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+              {devPreview.mode === 'principal' && previewPrincipals.length > 1 && (
+                <select
+                  aria-label="প্রিন্সিপাল নির্বাচন"
+                  value={effectiveSession.accountId}
+                  onChange={(e) => handleSelectDevPreview('principal', e.target.value)}
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
+                >
+                  {previewPrincipals.map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.nameBn} ({pr.staffCode})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {devPreview.mode === 'employee' && previewEmployees.length > 0 && (
+                <select
+                  aria-label="এমপ্লয়ী নির্বাচন"
+                  value={effectiveSession.accountId}
+                  onChange={(e) => handleSelectDevPreview('employee', e.target.value)}
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
+                >
+                  {previewEmployees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.nameBn} ({normalizeStaffDesignation(emp.designationBn)})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {devPreview.mode === 'student' && previewStudents.length > 0 && (
+                <select
+                  aria-label="শিক্ষার্থী নির্বাচন"
+                  value={effectiveSession.accountId}
+                  onChange={(e) => handleSelectDevPreview('student', e.target.value)}
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300 max-w-[190px]"
+                >
+                  {previewStudents.slice(0, 60).map((std) => (
+                    <option key={std.id} value={std.id}>
+                      {std.nameBn} (রোল {toBengaliNumber(std.roll)})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {isPreviewingRole && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectDevPreview('developer')}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>ডেভেলপার মোডে ফিরুন</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Global Multi-Child Live Alert Banner for Teacher/Staff-Guardians or Student Multi-View */}
         {(liveRingingAlert || pendingBlockedAlert) &&
-          (authSession.role !== 'student' ? effectiveLinkedChildren.length > 0 : currentTab !== 'dashboard') && (
+          (effectiveSession.role !== 'student' ? effectiveLinkedChildren.length > 0 : currentTab !== 'dashboard') && (
             <div className="mb-4 bg-slate-900 text-white rounded-2xl p-4 border-2 border-amber-400 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="text-sm font-bold text-amber-300 flex items-center gap-2">
@@ -821,7 +1173,7 @@ function MainContent() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {authSession.role !== 'student' && liveRingingAlert?.log?.studentId && (
+                {effectiveSession.role !== 'student' && liveRingingAlert?.log?.studentId && (
                   <button
                     type="button"
                     onClick={() => {
@@ -857,9 +1209,9 @@ function MainContent() {
                         students.find((s) => s.id === liveRingingAlert.log.studentId) ||
                         activeChildStudentObj ||
                         ({
-                          id: authSession.accountId,
+                          id: effectiveSession.accountId,
                           nameBn:
-                            liveRingingAlert.log.studentNameBn || authSession.displayName,
+                            liveRingingAlert.log.studentNameBn || effectiveSession.displayName,
                         } as Student);
                       speakRepeatedGuardianAlert(
                         matchedStd,
@@ -894,7 +1246,7 @@ function MainContent() {
           )}
 
         {/* ================= 1. STUDENT & GUARDIAN WORKSPACE ================= */}
-        {authSession.role === 'student' && (
+        {effectiveSession.role === 'student' && (
           <>
             {effectiveLinkedChildren.length > 1 && (
               <div className="mb-4 bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -906,7 +1258,7 @@ function MainContent() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {effectiveLinkedChildren.map((child, idx) => {
-                    const isSelected = (activeChildId || authSession.accountId) === child.studentId;
+                    const isSelected = (activeChildId || effectiveSession.accountId) === child.studentId;
                     return (
                       <button
                         key={child.studentId}
@@ -936,14 +1288,14 @@ function MainContent() {
                 mode="student"
                 defaultClassId={
                   activeChildStudentObj?.classId ||
-                  students.find((s) => s.id === authSession.accountId)?.classId
+                  students.find((s) => s.id === effectiveSession.accountId)?.classId
                 }
               />
             ) : (
               <DigitalSecurityGatepassView
                 initialTab="guardian_portal"
                 restrictedMode="student_only"
-                forcedStudentId={activeChildId || authSession.accountId}
+                forcedStudentId={activeChildId || effectiveSession.accountId}
                 externalLiveRingingAlert={liveRingingAlert}
                 onDismissExternalRingingAlert={dismissLiveRingingAlert}
                 realtimeTransport={connectionTransport}
@@ -954,8 +1306,8 @@ function MainContent() {
                 onReconnectRealtime={reconnectRealtime}
                 onClearDiagnosticLogs={clearDiagnosticLogs}
                 onRoleLogout={handleLogout}
-                isDeviceLocked={isDeviceLocked}
-                onInstallLockedDashboard={handleInstallLockedDashboard}
+                isDeviceLocked={isPreviewingRole ? false : isDeviceLocked}
+                onInstallLockedDashboard={isPreviewingRole ? undefined : handleInstallLockedDashboard}
                 onAdminUnlockDevice={handleAdminUnlockDevice}
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
               />
@@ -964,13 +1316,13 @@ function MainContent() {
         )}
 
         {/* ================= 2. EMPLOYEE / TEACHER WORKSPACE ================= */}
-        {authSession.role === 'employee' && (
+        {effectiveSession.role === 'employee' && (
           <>
             {currentTab === 'dashboard' && (
               <EmployeeDashboardView
-                session={authSession}
+                session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
-                isDeviceLocked={isDeviceLocked}
+                isDeviceLocked={isPreviewingRole ? false : isDeviceLocked}
                 onLogout={handleLogout}
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
               />
@@ -989,11 +1341,11 @@ function MainContent() {
             )}
             {resolveStaffCategoryKey(
               {
-                categoryKey: authSession.categoryKey,
-                designationBn: authSession.designationBn || authSession.subLabel,
+                categoryKey: effectiveSession.categoryKey,
+                designationBn: effectiveSession.designationBn || effectiveSession.subLabel,
                 role: 'employee',
               },
-              authSession.designationBn || authSession.subLabel
+              effectiveSession.designationBn || effectiveSession.subLabel
             ) === 'accountant_clerk' && (
               <>
                 {currentTab === 'fees' && (
@@ -1016,7 +1368,7 @@ function MainContent() {
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
                 mode="manage"
-                uploaderName={authSession.displayName}
+                uploaderName={effectiveSession.displayName}
                 uploaderRole="employee"
               />
             )}
@@ -1077,32 +1429,46 @@ function MainContent() {
         )}
 
         {/* ================= 3. OFFICIAL EXECUTIVE WORKSPACE ================= */}
-        {authSession.role === 'official' && (
+        {effectiveSession.role === 'official' && (
           <>
             {currentTab === 'dashboard' &&
               (effectiveIsExpatInvestor ? (
                 <ExpatEntrepreneurView
-                  session={authSession}
+                  session={effectiveSession}
                   onNavigate={(tab) => setCurrentTab(tab)}
                   linkedChildrenCount={effectiveLinkedChildren.length}
                 />
-              ) : (
+              ) : isDeveloperOfficial ? (
                 <DashboardView
                   onNavigate={(tab) => setCurrentTab(tab)}
                   onOpenSettings={() => setIsSettingsOpen(true)}
+                  onSelectPreview={isTrueDeveloper ? handleSelectDevPreview : undefined}
                   reviewerNameBn={
-                    authSession.displayName
-                      ? `${authSession.displayName}${
-                          authSession.designationBn ? ` (${authSession.designationBn})` : ''
+                    effectiveSession.displayName
+                      ? `${effectiveSession.displayName}${
+                          effectiveSession.designationBn ? ` (${effectiveSession.designationBn})` : ''
                         }`
-                      : 'প্রিন্সিপাল'
+                      : 'ডেভেলপার'
                   }
                 />
+              ) : (
+                <OfficialExecutiveDashboard
+                  session={effectiveSession}
+                  onNavigate={(tab) => setCurrentTab(tab)}
+                  linkedChildrenCount={effectiveLinkedChildren.length}
+                />
               ))}
+            {currentTab === 'executive_overview' && (
+              <OfficialExecutiveDashboard
+                session={effectiveSession}
+                onNavigate={(tab) => setCurrentTab(tab)}
+                linkedChildrenCount={effectiveLinkedChildren.length}
+              />
+            )}
             {currentTab === 'invite_links' && <InviteLinkManager />}
             {currentTab === 'my_dashboard' && (
               <CategoryStaffDashboardView
-                session={authSession}
+                session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
               />
             )}
@@ -1157,7 +1523,9 @@ function MainContent() {
                 />
               </div>
             )}
-            {currentTab === 'staff_management' && <StaffManagementView />}
+            {currentTab === 'staff_management' && (
+              <StaffManagementView canApproveLeaves={isEffectivePrincipal} />
+            )}
             {currentTab === 'subjects' && (
               <SubjectManagementView onNavigate={(tab) => setCurrentTab(tab)} />
             )}
@@ -1192,17 +1560,22 @@ function MainContent() {
             )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
             {currentTab === 'sms' && <SMSNotificationView />}
-            {currentTab === 'students' && <StudentManagement />}
-            {currentTab === 'bulk_upload' && (
-              <BulkStudentRegistration onSuccessNavigate={() => setCurrentTab('students')} />
+            {currentTab === 'students' && (
+              <StudentManagement canModifyStudents={isDeveloperOfficial} />
             )}
+            {currentTab === 'bulk_upload' &&
+              (isDeveloperOfficial ? (
+                <BulkStudentRegistration onSuccessNavigate={() => setCurrentTab('students')} />
+              ) : (
+                <StudentManagement canModifyStudents={false} />
+              ))}
             {currentTab === 'syllabus' && <SyllabusView />}
             {currentTab === 'question_papers' && <QuestionPaperGenerator />}
             {currentTab === 'notes' && <NotesView />}
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
                 mode="manage"
-                uploaderName={authSession.displayName}
+                uploaderName={effectiveSession.displayName}
                 uploaderRole="official"
               />
             )}
@@ -1211,10 +1584,11 @@ function MainContent() {
       </main>
 
       {/* Settings & Backup Modal (Official Admin Only) */}
-      {authSession.role === 'official' && (
+      {effectiveSession.role === 'official' && (
         <BackupSettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
+          isDeveloper={isDeveloperOfficial}
         />
       )}
 

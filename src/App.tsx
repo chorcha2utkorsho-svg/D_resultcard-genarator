@@ -72,7 +72,15 @@ function MainContent() {
     return <StandaloneVoucherPrintView />;
   }
 
-  const { schoolInfo, updateSchoolInfo, students, classes, staffAccounts } = useSchool();
+  const {
+    schoolInfo,
+    updateSchoolInfo,
+    students,
+    classes,
+    staffAccounts,
+    cloudUser,
+    registerGuardianCloudSubscription,
+  } = useSchool();
   const alwaysLockDevices = schoolInfo.alwaysLockDevices !== false;
   const urlGuardianParam = urlParams.get('guardian') || '';
   const [activeInviteToken, setActiveInviteToken] = useState<string>(() =>
@@ -178,6 +186,46 @@ function MainContent() {
     if (!targetId) return signedInStudentObj;
     return students.find((s) => s.id === targetId) || signedInStudentObj;
   }, [activeChildId, authSession?.role, authSession?.accountId, students, signedInStudentObj]);
+
+  useEffect(() => {
+    if (!cloudUser?.emailVerified || !authSession) return;
+    const targets = new Map<string, Student>();
+    if (signedInStudentObj) {
+      targets.set(signedInStudentObj.id, signedInStudentObj);
+    }
+    if (activeChildStudentObj) {
+      targets.set(activeChildStudentObj.id, activeChildStudentObj);
+    }
+    for (const child of effectiveLinkedChildren) {
+      const matched = students.find((s) => s.id === child.studentId);
+      if (matched) {
+        targets.set(matched.id, matched);
+      } else if (child.studentId) {
+        targets.set(child.studentId, {
+          id: child.studentId,
+          nameBn: child.nameBn || 'শিক্ষার্থী',
+          roll: child.roll || 0,
+          classId: child.classId || '',
+          section: 'ক',
+          academicYear: '2026',
+          portalUserId: authSession.staffCode || '',
+        });
+      }
+    }
+    for (const targetStd of targets.values()) {
+      void registerGuardianCloudSubscription(targetStd);
+    }
+  }, [
+    cloudUser?.uid,
+    cloudUser?.emailVerified,
+    authSession?.role,
+    authSession?.accountId,
+    authSession?.staffCode,
+    signedInStudentObj?.id,
+    activeChildStudentObj?.id,
+    effectiveLinkedIds.join(','),
+    registerGuardianCloudSubscription,
+  ]);
 
   const effectiveIsAlsoTeacher = Boolean(
     signedInStaffObj?.isAlsoTeacher ?? authSession?.isAlsoTeacher

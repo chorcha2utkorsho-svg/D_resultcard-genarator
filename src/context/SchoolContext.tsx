@@ -77,6 +77,7 @@ import { numberToBengaliWords } from '../utils/bengaliWords';
 import {
   auth,
   onAuthStateChanged,
+  resolvePendingGoogleRedirect,
   signInWithGoogleCloudSync,
   signOutCloudSync,
   User,
@@ -920,6 +921,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [cloudPhotoSyncProgress, setCloudPhotoSyncProgress] = useState<{ done: number; total: number } | null>(null);
 
   useEffect(() => {
+    let active = true;
+    resolvePendingGoogleRedirect().then((redir) => {
+      if (!active) return;
+      if (redir.unauthorizedDomain) {
+        setCloudUnauthorizedDomain(redir.unauthorizedDomain);
+      }
+      if (redir.errorMessage) {
+        setCloudSyncError(redir.errorMessage);
+      }
+    });
     const unsub = onAuthStateChanged(auth, (user) => {
       setCloudUser(user);
       cloudReconnectAttemptsRef.current = 0;
@@ -934,7 +945,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCloudGuardianBindingState({ status: 'idle' });
       }
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const mergeCloudStudentPhotos = useCallback((cloudRecords: Partial<Student>[]): { pulledCount: number; mergedList: Student[]; pulledStudents: Student[] } => {
@@ -2624,6 +2638,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCloudSyncError(null);
     setCloudUnauthorizedDomain(null);
     const res = await signInWithGoogleCloudSync();
+    if (res.redirecting) {
+      return true;
+    }
     if (!res.ok) {
       setCloudSyncError(res.message || 'ক্লাউড সিঙ্ক ব্যর্থ হয়েছে।');
       if (res.unauthorizedDomain) {
@@ -3828,7 +3845,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       setStudents((prev) => {
-        const next = prev.map((s) => (s.id === finalStudent.id ? finalStudent : s));
+        const exists = prev.some((s) => s.id === finalStudent.id);
+        const next = exists
+          ? prev.map((s) => (s.id === finalStudent.id ? finalStudent : s))
+          : [...prev, finalStudent];
         idbSet(`${STORAGE_KEY}_students`, next);
         persistStudentPhotoMapToIdb(next);
         return next;

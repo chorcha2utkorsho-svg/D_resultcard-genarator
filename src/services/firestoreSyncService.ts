@@ -164,96 +164,191 @@ export function subscribeBootstrapGuardianSubscribersMirror(
   getLocalStudents: () => Student[],
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (!user.emailVerified || user.email !== BOOTSTRAP_ADMIN_EMAIL) {
+  if (!user.emailVerified) {
     return () => {};
   }
-  const subCol = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers');
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
 
-  return onSnapshot(
-    query(subCol, limit(500)),
-    async (snapshot) => {
-      if (snapshot.empty) return;
-      const localList = getLocalStudents();
-      const localById = new Map<string, Student>();
-      const portalToStudentIds = new Map<string, string[]>();
-      for (const s of localList) {
-        const cleanId = safeId(s.id);
-        localById.set(cleanId, s);
-        const rawPortal = typeof s.portalUserId === 'string' && s.portalUserId.trim() ? s.portalUserId.trim() : '';
-        if (rawPortal) {
-          const pKey = rawPortal.toUpperCase();
-          const arr = portalToStudentIds.get(pKey) || [];
-          arr.push(cleanId);
-          portalToStudentIds.set(pKey, arr);
-        }
-      }
+  const startMirror = () => {
+    if (cancelled) return;
+    const subCol = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers');
+    const logsCol = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'securityLogs');
 
-      const byStudent = new Map<string, Set<string>>();
-      for (const d of snapshot.docs) {
-        const data = d.data();
-        const gUid =
-          typeof data.guardianUid === 'string' && data.guardianUid.trim()
-            ? safeId(data.guardianUid.trim())
-            : '';
-        if (!gUid) continue;
-        if (typeof data.studentId === 'string' && data.studentId.trim()) {
-          const sid = safeId(data.studentId.trim());
-          if (!byStudent.has(sid)) byStudent.set(sid, new Set<string>());
-          byStudent.get(sid)!.add(gUid);
+    innerUnsub = onSnapshot(
+      query(subCol, limit(500)),
+      async (snapshot) => {
+        if (snapshot.empty || cancelled) return;
+        const localList = getLocalStudents();
+        const localById = new Map<string, Student>();
+        const portalToStudentIds = new Map<string, string[]>();
+        for (const s of localList) {
+          const cleanId = safeId(s.id);
+          localById.set(cleanId, s);
+          const rawPortal = typeof s.portalUserId === 'string' && s.portalUserId.trim() ? s.portalUserId.trim() : '';
+          if (rawPortal) {
+            const pKey = rawPortal.toUpperCase();
+            const arr = portalToStudentIds.get(pKey) || [];
+            arr.push(cleanId);
+            portalToStudentIds.set(pKey, arr);
+          }
         }
-        if (typeof data.portalUserId === 'string' && data.portalUserId.trim()) {
-          const matchedSids = portalToStudentIds.get(data.portalUserId.trim().toUpperCase()) || [];
-          for (const sid of matchedSids) {
+
+        const byStudent = new Map<string, Set<string>>();
+        const byPortal = new Map<string, Set<string>>();
+        for (const d of snapshot.docs) {
+          const data = d.data();
+          const gUid =
+            typeof data.guardianUid === 'string' && data.guardianUid.trim()
+              ? safeId(data.guardianUid.trim())
+              : '';
+          if (!gUid) continue;
+          if (typeof data.studentId === 'string' && data.studentId.trim()) {
+            const sid = safeId(data.studentId.trim());
             if (!byStudent.has(sid)) byStudent.set(sid, new Set<string>());
             byStudent.get(sid)!.add(gUid);
           }
-        }
-      }
-
-      for (const [sid, uidSet] of byStudent.entries()) {
-        const nextUids = Array.from(uidSet).slice(0, 10);
-        if (nextUids.length === 0) continue;
-        try {
-          const stRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', sid);
-          const stSnap = await getDoc(stRef);
-          if (!stSnap.exists()) {
-            const localStd = localById.get(sid);
-            if (!localStd) continue;
-            const payload = buildStudentFirestorePayload(
-              { ...localStd, guardianUid: nextUids[0], guardianUids: nextUids },
-              user
-            );
-            await setDoc(stRef, payload);
-            continue;
-          }
-          const stData = stSnap.data();
-          const curUids = Array.isArray(stData?.guardianUids)
-            ? stData.guardianUids.filter((u: unknown) => typeof u === 'string')
-            : [];
-          if (typeof stData?.guardianUid === 'string' && stData.guardianUid.trim()) {
-            if (!nextUids.includes(stData.guardianUid.trim()) && nextUids.length < 10) {
-              nextUids.push(stData.guardianUid.trim());
+          if (typeof data.portalUserId === 'string' && data.portalUserId.trim()) {
+            const pKey = data.portalUserId.trim().toUpperCase();
+            if (!byPortal.has(pKey)) byPortal.set(pKey, new Set<string>());
+            byPortal.get(pKey)!.add(gUid);
+            const matchedSids = portalToStudentIds.get(pKey) || [];
+            for (const sid of matchedSids) {
+              if (!byStudent.has(sid)) byStudent.set(sid, new Set<string>());
+              byStudent.get(sid)!.add(gUid);
             }
           }
-          const needsUpdate =
-            nextUids.some((u) => !curUids.includes(u)) ||
-            (!stData?.guardianUid && nextUids.length > 0);
-          if (needsUpdate) {
-            await updateDoc(stRef, {
-              guardianUid: stData?.guardianUid || nextUids[0],
-              guardianUids: nextUids.slice(0, 10),
-              updatedAt: serverTimestamp(),
-            });
+        }
+
+        for (const [sid, uidSet] of byStudent.entries()) {
+          if (cancelled) break;
+          const nextUids = Array.from(uidSet).slice(0, 10);
+          if (nextUids.length === 0) continue;
+          try {
+            const stRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', sid);
+            const stSnap = await getDoc(stRef);
+            if (!stSnap.exists()) {
+              const localStd = localById.get(sid);
+              if (localStd) {
+                const payload = buildStudentFirestorePayload(
+                  { ...localStd, guardianUid: nextUids[0], guardianUids: nextUids },
+                  user
+                );
+                await setDoc(stRef, payload);
+              }
+            } else {
+              const stData = stSnap.data();
+              const curUids = Array.from(
+                new Set([
+                  ...(typeof stData?.guardianUid === 'string' && stData.guardianUid.trim()
+                    ? [safeId(stData.guardianUid.trim())]
+                    : []),
+                  ...(Array.isArray(stData?.guardianUids)
+                    ? stData.guardianUids
+                        .filter((u: unknown) => typeof u === 'string' && u.trim())
+                        .map((u: string) => safeId(u.trim()))
+                    : []),
+                ])
+              );
+              const merged = Array.from(new Set([...curUids, ...nextUids])).slice(0, 10);
+              const needsUpdate =
+                merged.some((u) => !curUids.includes(u)) ||
+                (!stData?.guardianUid && merged.length > 0);
+              if (needsUpdate) {
+                await updateDoc(stRef, {
+                  guardianUid: stData?.guardianUid || merged[0],
+                  guardianUids: merged,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+          } catch {
+            // Non-fatal mirror skip
+          }
+        }
+
+        // Backfill recent unacknowledged gatepass logs (last 20 mins) when a guardian links slightly after a scan
+        try {
+          const recentLogsSnap = await getDocs(
+            query(logsCol, orderBy('timestamp', 'desc'), limit(35))
+          );
+          const cutoffMs = Date.now() - 20 * 60 * 1000;
+          for (const logDoc of recentLogsSnap.docs) {
+            if (cancelled) break;
+            const lData = logDoc.data();
+            if (lData?.guardianAcknowledged === true) continue;
+            const logMs =
+              typeof lData?.serverTimestamp === 'number'
+                ? lData.serverTimestamp
+                : lData?.createdAt && typeof lData.createdAt.toMillis === 'function'
+                ? lData.createdAt.toMillis()
+                : new Date(lData?.timestamp || '').getTime() || 0;
+            if (logMs < cutoffMs) continue;
+
+            const sid = typeof lData?.studentId === 'string' ? safeId(lData.studentId) : '';
+            const pKey =
+              typeof lData?.portalUserId === 'string' && lData.portalUserId.trim()
+                ? lData.portalUserId.trim().toUpperCase()
+                : '';
+            const candidateSet = new Set<string>();
+            if (sid && byStudent.has(sid)) {
+              byStudent.get(sid)!.forEach((u) => candidateSet.add(u));
+            }
+            if (pKey && byPortal.has(pKey)) {
+              byPortal.get(pKey)!.forEach((u) => candidateSet.add(u));
+            }
+            if (candidateSet.size === 0) continue;
+
+            const existingUids = Array.from(
+              new Set([
+                ...(typeof lData?.guardianUid === 'string' && lData.guardianUid.trim()
+                  ? [safeId(lData.guardianUid.trim())]
+                  : []),
+                ...(Array.isArray(lData?.guardianUids)
+                  ? lData.guardianUids
+                      .filter((u: unknown) => typeof u === 'string' && u.trim())
+                      .map((u: string) => safeId(u.trim()))
+                  : []),
+              ])
+            );
+            const mergedLogUids = Array.from(new Set([...existingUids, ...candidateSet])).slice(0, 10);
+            const missingAny =
+              mergedLogUids.some((u) => !existingUids.includes(u)) ||
+              (!lData?.guardianUid && mergedLogUids.length > 0);
+            if (missingAny) {
+              updateDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'securityLogs', logDoc.id), {
+                guardianUid: lData?.guardianUid || mergedLogUids[0],
+                guardianUids: mergedLogUids,
+                updatedAt: serverTimestamp(),
+              }).catch(() => {});
+            }
           }
         } catch {
-          // Non-fatal mirror skip
+          // Non-fatal recent scan backfill
         }
+      },
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
       }
-    },
-    (err) => {
-      onError?.(err instanceof Error ? err : new Error(String(err)));
-    }
-  );
+    );
+  };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    startMirror();
+  } else {
+    getDoc(doc(db, 'admins', safeId(user.uid)))
+      .then((snap) => {
+        if (!cancelled && snap.exists()) {
+          startMirror();
+        }
+      })
+      .catch(() => {});
+  }
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
 }
 
 export async function registerGuardianSubscription(
@@ -434,8 +529,18 @@ export async function pushSecurityLogToFirestore(
     // Non-fatal
   }
 
-  // Bootstrap admin also queries live guardianSubscribers collection (both studentId & portalUserId)
-  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+  // Any authorized admin (bootstrap or /admins/{uid}) queries live guardianSubscribers collection (both studentId & portalUserId)
+  let isAdminScanner = user.email === BOOTSTRAP_ADMIN_EMAIL;
+  if (!isAdminScanner) {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', safeId(user.uid)));
+      isAdminScanner = adminSnap.exists();
+    } catch {
+      isAdminScanner = false;
+    }
+  }
+
+  if (isAdminScanner) {
     const subCol = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers');
     const discoveredFromSubs: string[] = [];
     try {
@@ -467,12 +572,13 @@ export async function pushSecurityLogToFirestore(
       }
     }
 
-    // Opportunistically mirror discovered guardian UIDs back onto students/{studentId} for secondary scanners
+    // Opportunistically mirror discovered guardian UIDs back onto students/{studentId}
     if (studentDocExists && discoveredFromSubs.length > 0) {
       const mergedForStudent = Array.from(uidSet).slice(0, 10);
       const missingOnStudent = mergedForStudent.some((u) => !studentDocGuardianUids.includes(u));
       if (missingOnStudent) {
         updateDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId), {
+          guardianUid: mergedForStudent[0],
           guardianUids: mergedForStudent,
           updatedAt: serverTimestamp(),
         }).catch(() => {});
@@ -500,6 +606,19 @@ export async function pushSecurityLogToFirestore(
     updatedAt: serverTimestamp(),
   };
 
+  if (log.scanPurpose === 'gatepass' || log.scanPurpose === 'exam_attendance') {
+    payload.scanPurpose = log.scanPurpose;
+  }
+  if (log.examDetails) {
+    try {
+      const serialized = JSON.stringify(log.examDetails);
+      if (serialized.length <= 4000) {
+        payload.examDetailsJson = serialized;
+      }
+    } catch {
+      // Ignore unserializable examDetails
+    }
+  }
   if (log.portalUserId) payload.portalUserId = clampStr(log.portalUserId, 64);
   if (log.classId) payload.classId = clampStr(log.classId, 64);
   if (log.guardianResponse) payload.guardianResponse = clampStr(log.guardianResponse, 300);
@@ -772,6 +891,14 @@ export function subscribeCloudSecurityLogs(
         : data.createdAt && typeof data.createdAt.toMillis === 'function'
         ? data.createdAt.toMillis()
         : undefined;
+    let parsedExamDetails: SecurityGatepassLog['examDetails'];
+    if (typeof data.examDetailsJson === 'string' && data.examDetailsJson.trim()) {
+      try {
+        parsedExamDetails = JSON.parse(data.examDetailsJson);
+      } catch {
+        parsedExamDetails = undefined;
+      }
+    }
     return {
       id: data.id || d.id,
       studentId: data.studentId,
@@ -786,6 +913,10 @@ export function subscribeCloudSecurityLogs(
       guardianPhone: '',
       voiceDispatched: Boolean(data.voiceDispatched),
       smsDispatched: Boolean(data.smsDispatched),
+      ...(data.scanPurpose === 'exam_attendance' || data.scanPurpose === 'gatepass'
+        ? { scanPurpose: data.scanPurpose }
+        : {}),
+      ...(parsedExamDetails ? { examDetails: parsedExamDetails } : {}),
       status: data.status === 'flagged' ? 'flagged' : 'verified',
       guardianAcknowledged: Boolean(data.guardianAcknowledged),
       guardianResponse: data.guardianResponse,
@@ -888,6 +1019,14 @@ export async function pullLatestCloudSecurityLogs(
         : data.createdAt && typeof data.createdAt.toMillis === 'function'
         ? data.createdAt.toMillis()
         : undefined;
+    let parsedExamDetails: SecurityGatepassLog['examDetails'];
+    if (typeof data.examDetailsJson === 'string' && data.examDetailsJson.trim()) {
+      try {
+        parsedExamDetails = JSON.parse(data.examDetailsJson);
+      } catch {
+        parsedExamDetails = undefined;
+      }
+    }
     return {
       id: data.id || d.id,
       studentId: data.studentId,
@@ -902,6 +1041,10 @@ export async function pullLatestCloudSecurityLogs(
       guardianPhone: '',
       voiceDispatched: Boolean(data.voiceDispatched),
       smsDispatched: Boolean(data.smsDispatched),
+      ...(data.scanPurpose === 'exam_attendance' || data.scanPurpose === 'gatepass'
+        ? { scanPurpose: data.scanPurpose }
+        : {}),
+      ...(parsedExamDetails ? { examDetails: parsedExamDetails } : {}),
       status: data.status === 'flagged' ? 'flagged' : 'verified',
       guardianAcknowledged: Boolean(data.guardianAcknowledged),
       guardianResponse: data.guardianResponse,

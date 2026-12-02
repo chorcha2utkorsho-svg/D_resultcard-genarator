@@ -272,6 +272,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     serverInstanceId?: string;
     verifiedAt: string;
     logPayload?: SecurityGatepassLog;
+    viaCloudOnly?: boolean;
     syncError?: 'auth_redirect' | 'static_host' | 'network_error' | 'cloud_permission_denied' | null;
     isSending?: boolean;
   } | null>(null);
@@ -814,6 +815,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             serverHost: currentServerHost,
             verifiedAt: nowIso,
             logPayload: newLogRecord,
+            viaCloudOnly: cloudRes.ok,
             syncError: cloudDenied
               ? 'cloud_permission_denied'
               : cloudRes.ok || mirrorDelivered > 0
@@ -2782,6 +2784,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             ? `✓ অভিভাবকের উত্তর এসেছে (${liveLog.acknowledgedBy || 'অভিভাবক'}): "${liveLog.guardianResponse || 'নিশ্চিত'}"`
                             : lastScanDispatchInfo.deliveredCount > 0
                             ? `✓ ${lastScanDispatchInfo.student.nameBn}-এর ফোনে লাইভ এলার্ম পাঠানো হয়েছে (${toBengaliNumber(lastScanDispatchInfo.deliveredCount)} জন অনলাইন)!`
+                            : lastScanDispatchInfo.viaCloudOnly
+                            ? `☁ ক্লাউডে স্ক্যান সেভ হয়েছে — তবে ${lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ফোনে এখনো "Google ক্লাউড সিঙ্ক" যুক্ত করা হয়নি!`
                             : `⚠ সার্ভারে সেভ হয়েছে — তবে এই সার্ভারে ${lastScanDispatchInfo.student.nameBn}-এর ফোন অনলাইন নেই!`}
                         </div>
                       );
@@ -3607,6 +3611,15 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             <div className="font-bold">
                               ✓ {toBengaliNumber(lastScanDispatchInfo.deliveredCount)}টি সংযুক্ত অভিভাবক ড্যাশবোর্ডে লাইভ এলার্ম পাঠানো হয়েছে — অভিভাবকের উত্তরের অপেক্ষায়...
                             </div>
+                          ) : lastScanDispatchInfo.viaCloudOnly ? (
+                            <>
+                              <div className="font-bold">
+                                ☁ Google ক্লাউডে স্ক্যান ও হাজিরা সেভ হয়েছে — তবে {lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ফোনে এখনো "Google ক্লাউড সিঙ্ক" যুক্ত হয়নি!
+                              </div>
+                              <div className="text-[11px] opacity-90">
+                                অভিভাবক উনার ফোনে অ্যাপ খুলে "ধাপ ১ · Google ক্লাউড সিঙ্ক চালু করুন" এবং "ধাপ ২ · ভয়েস এলার্ম চালু করুন" বাটনে একবার ট্যাপ করলেই প্রতিটি স্ক্যান সরাসরি বেজে উঠবে।
+                              </div>
+                            </>
                           ) : (
                             <>
                               <div className="font-bold">

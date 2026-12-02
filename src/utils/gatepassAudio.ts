@@ -648,6 +648,27 @@ export function showGuardianSystemNotification(title: string, body: string): voi
 export function unlockMobileAudioAndSpeech(skipSpeechPrime = false): boolean {
   if (typeof window === 'undefined') return false;
 
+  const replayQueuedIfUnlocked = () => {
+    if (
+      pendingBlockedAlert &&
+      (audioUnlockedInSession || (sharedAudioCtx && sharedAudioCtx.state === 'running'))
+    ) {
+      const queued = pendingBlockedAlert;
+      setPendingBlockedSpeech(null);
+      playAlarmChime();
+      if (queued.studentNameBn && queued.action) {
+        speakRepeatedGuardianAlert(
+          { nameBn: queued.studentNameBn },
+          queued.action,
+          queued.dailySchedule ?? null,
+          { delayMs: 220, repeatCount: 6, examDetails: queued.examDetails ?? null }
+        );
+      } else {
+        speakBengaliSpeech(queued.message, { delayMs: 220 });
+      }
+    }
+  };
+
   try {
     const ctx = getSharedAudioContext();
     if (ctx) {
@@ -664,6 +685,7 @@ export function unlockMobileAudioAndSpeech(skipSpeechPrime = false): boolean {
               startSubAudibleKeepAlive(ctx);
             }
             notifyUnlockSubscribers();
+            replayQueuedIfUnlocked();
           }
         } catch {
           // Non-fatal
@@ -710,6 +732,7 @@ export function unlockMobileAudioAndSpeech(skipSpeechPrime = false): boolean {
               emitAudioDiagnostic('unlock', 'ok', 'HTML5 Audio ও সেশন অডিও আনলক সম্পন্ন হয়েছে');
               notifyUnlockSubscribers();
             }
+            replayQueuedIfUnlocked();
           })
           .catch((err: any) => {
             // Do NOT mark unlocked on failed silent prime (e.g. passive scroll rejected by Chrome)
@@ -746,21 +769,7 @@ export function unlockMobileAudioAndSpeech(skipSpeechPrime = false): boolean {
   }
 
   // If an alert arrived before user tapped screen, replay immediately once unlocked
-  if (pendingBlockedAlert && (audioUnlockedInSession || (sharedAudioCtx && sharedAudioCtx.state === 'running'))) {
-    const queued = pendingBlockedAlert;
-    setPendingBlockedSpeech(null);
-    playAlarmChime();
-    if (queued.studentNameBn && queued.action) {
-      speakRepeatedGuardianAlert(
-        { nameBn: queued.studentNameBn },
-        queued.action,
-        queued.dailySchedule ?? null,
-        { delayMs: 220, repeatCount: 6, examDetails: queued.examDetails ?? null }
-      );
-    } else {
-      speakBengaliSpeech(queued.message, { delayMs: 220 });
-    }
-  }
+  replayQueuedIfUnlocked();
 
   return audioUnlockedInSession;
 }
@@ -1339,11 +1348,16 @@ export interface SpeakBengaliOptions {
   studentNameBn?: string;
 }
 
+let ttsNonAudioCooldownUntil = 0;
+
 async function fetchSingleChunkTtsBuffer(chunk: string): Promise<ArrayBuffer> {
   const key = chunk.slice(0, 200);
   const cached = ttsArrayBufferCache.get(key);
   if (cached && cached.byteLength > 0) {
     return cached.slice(0);
+  }
+  if (Date.now() < ttsNonAudioCooldownUntil) {
+    throw new Error('TTS endpoint cooldown after non-audio response');
   }
 
   const url = `/api/tts/bn?text=${encodeURIComponent(key)}`;
@@ -1362,6 +1376,7 @@ async function fetchSingleChunkTtsBuffer(chunk: string): Promise<ArrayBuffer> {
       (resp.url || '').includes('__cookie_check') ||
       (contentType && !contentType.includes('audio') && !contentType.includes('octet-stream'))
     ) {
+      ttsNonAudioCooldownUntil = Date.now() + 20000;
       throw new Error('TTS returned non-audio response (auth/proxy redirect)');
     }
     const buf = await resp.arrayBuffer();

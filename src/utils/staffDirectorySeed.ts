@@ -39,7 +39,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     staffCode: 'DL-DIR-02',
     role: 'official',
     categoryKey: 'education_entrepreneur',
-    nameBn: 'মোশাররফ',
+    nameBn: 'আলতাফ প্রধান',
     designationBn: 'শিক্ষা উদ্যোক্তা',
     phone: '01710000102',
     password: 'DR7391',
@@ -409,7 +409,10 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
     const resolvedNameBn =
       seed.id === 'staff_ent_prince' && (!prev?.nameBn || prev.nameBn.trim() === 'প্রিন্স')
         ? 'প্রিন্স_আকাশমেলা'
-        : prev?.nameBn || seed.nameBn;
+        : seed.id === 'staff_ent_mosharraf' &&
+            (!prev?.nameBn || prev.nameBn.trim() === 'মোশাররফ' || prev.nameBn.trim() === 'মোশারফ')
+          ? 'আলতাফ প্রধান'
+          : prev?.nameBn || seed.nameBn;
     const resolvedIndexNo = prev?.indexNo || seed.indexNo;
     const mergedItem: StaffAccount = prev
       ? {

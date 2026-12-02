@@ -103,7 +103,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'studentId', 'portalUserId', 'classId', 'studentNameBn', 'studentRoll', 'classNameBn',
           'action', 'timestamp', 'serverTimestamp', 'status', 'voiceDispatched',
-          'smsDispatched', 'guardianAcknowledged', 'guardianResponse',
+          'smsDispatched', 'scanPurpose', 'examDetailsJson', 'guardianAcknowledged', 'guardianResponse',
           'acknowledgedAt', 'acknowledgedBy', 'ownerUid', 'guardianUid', 'guardianUids',
           'createdAt', 'updatedAt'
         ]) &&
@@ -120,6 +120,8 @@ service cloud.firestore {
         data.status in ['verified', 'flagged'] &&
         (!('voiceDispatched' in data) || data.voiceDispatched is bool) &&
         (!('smsDispatched' in data) || data.smsDispatched is bool) &&
+        (!('scanPurpose' in data) || data.scanPurpose in ['gatepass', 'exam_attendance']) &&
+        (!('examDetailsJson' in data) || (data.examDetailsJson is string && data.examDetailsJson.size() <= 4000)) &&
         (!('guardianAcknowledged' in data) || data.guardianAcknowledged is bool) &&
         (!('guardianResponse' in data) || (data.guardianResponse is string && data.guardianResponse.size() <= 300)) &&
         (!('acknowledgedAt' in data) || (data.acknowledgedAt is string && data.acknowledgedAt.size() <= 64)) &&
@@ -406,7 +408,7 @@ service cloud.firestore {
             (resource != null && (existing().guardianUid == request.auth.uid ||
               (exists(/databases/$(database)/documents/schools/$(schoolId)) &&
                 get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid))));
-        allow list: if isBootstrappedAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAdmin() ||
           (isSignedIn() && resource.data.guardianUid == request.auth.uid);
         allow create: if isSignedIn() && isValidId(schoolId) && isValidBindingId(bindingId) &&
           isValidGuardianSubscriber(incoming()) &&
@@ -439,7 +441,7 @@ service cloud.firestore {
               get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
             (resource != null && (existing().ownerUid == request.auth.uid || existing().guardianUid == request.auth.uid ||
               ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids))));
-        allow list: if isBootstrappedAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAdmin() ||
           (isSignedIn() && (
             resource.data.ownerUid == request.auth.uid ||
             resource.data.guardianUid == request.auth.uid ||

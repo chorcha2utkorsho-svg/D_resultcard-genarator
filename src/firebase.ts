@@ -2,7 +2,11 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  browserLocalPersistence,
+  getRedirectResult,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   onAuthStateChanged,
   User,
@@ -79,16 +83,90 @@ async function testConnection() {
 }
 testConnection();
 
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {});
+}
+
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+let pendingRedirectResultPromise: Promise<{
+  user?: User;
+  errorMessage?: string;
+  unauthorizedDomain?: string;
+}> | null = null;
+
+export function resolvePendingGoogleRedirect(): Promise<{
+  user?: User;
+  errorMessage?: string;
+  unauthorizedDomain?: string;
+}> {
+  if (typeof window === 'undefined') return Promise.resolve({});
+  if (!pendingRedirectResultPromise) {
+    pendingRedirectResultPromise = getRedirectResult(auth)
+      .then((res) => ({ user: res?.user || undefined }))
+      .catch((err: any) => {
+        const code = err?.code || '';
+        const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+        if (code === 'auth/unauthorized-domain') {
+          return {
+            unauthorizedDomain: hostname,
+            errorMessage: `ডোমেইন (${hostname}) Firebase Console-এ অনুমোদিত তালিকায় যুক্ত করতে হবে।`,
+          };
+        }
+        return {
+          errorMessage: err?.message || 'গুগল ক্লাউড সিঙ্ক রিডাইরেক্ট সম্পন্ন হয়নি।',
+        };
+      });
+  }
+  return pendingRedirectResultPromise;
+}
+
+if (typeof window !== 'undefined') {
+  void resolvePendingGoogleRedirect();
+}
+
+function isRunningInsideIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isStandalonePwaWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true
+    );
+  } catch {
+    return false;
+  }
+}
 
 export async function signInWithGoogleCloudSync(): Promise<{
   ok: boolean;
   user?: User;
+  redirecting?: boolean;
   unauthorizedDomain?: string;
   message?: string;
 }> {
+  const insideIframe = isRunningInsideIframe();
+  const isStandalonePwa = isStandalonePwaWindow();
+
   try {
+    await setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+    // Installed Android/iOS standalone PWAs frequently block or break OAuth popups;
+    // outside an iframe, signInWithRedirect completes reliably and preserves auth in standalone mode.
+    if (isStandalonePwa && !insideIframe) {
+      await signInWithRedirect(auth, googleProvider);
+      return { ok: true, redirecting: true };
+    }
+
     const result = await signInWithPopup(auth, googleProvider);
     return { ok: true, user: result.user };
   } catch (err: any) {
@@ -101,6 +179,25 @@ export async function signInWithGoogleCloudSync(): Promise<{
         message: `ডোমেইন (${hostname}) Firebase Console-এ অনুমোদিত তালিকায় যুক্ত করতে হবে।`,
       };
     }
+
+    // Outside AI Studio iframe, fall back to redirect when popup is blocked or unsupported on mobile
+    if (
+      !insideIframe &&
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/cancelled-popup-request')
+    ) {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return { ok: true, redirecting: true };
+      } catch (redirErr: any) {
+        return {
+          ok: false,
+          message: redirErr?.message || 'মোবাইল গুগল সাইন-ইন শুরু করা যায়নি।',
+        };
+      }
+    }
+
     if (code === 'auth/popup-closed-by-user') {
       return { ok: false, message: 'গুগল সাইন-ইন পপআপ বন্ধ করা হয়েছে।' };
     }

@@ -1063,16 +1063,16 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         </div>
       </section>
 
-      {/* Honest Server Sync Warning Banner (shown when server connection is auth-blocked/missing and Cloud Sync isn't bound yet) */}
+      {/* Unified Guardian Live Alarm Setup & Sync Banner */}
       {(isServerBlockedOrMissing || isCloudNeedsOfficialInit || isCloudBindingError || isCloudReconnecting) && !isCloudActive && (
         <div
           data-testid="guardian-sync-warning-banner"
-          className="bg-rose-50 border border-rose-300 rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs"
         >
           <div className="flex items-start gap-2.5 text-xs sm:text-sm text-rose-950">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <div className="font-bold">
+              <div className="font-bold text-sm sm:text-base">
                 {isCloudNeedsOfficialInit
                   ? 'স্কুল অফিস থেকে এখনো প্রথমবার Google ক্লাউড পুশ চালু করা হয়নি!'
                   : isCloudBindingError
@@ -1082,10 +1082,10 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                   : realtimeSyncHealth === 'auth_redirect'
                   ? 'এই ফোনে লাইভ সার্ভার সেশন অনুমতি (কুকি) অনুপস্থিত — অফিসের স্ক্যান এখনো পৌঁছাচ্ছে না!'
                   : realtimeSyncHealth === 'static_host'
-                  ? 'এই প্রিভিউ লিংকে লাইভ সার্ভার চালু নেই — Google ক্লাউড সিঙ্ক বা মূল সার্ভার লিংক ব্যবহার করুন।'
+                  ? 'ফোনে স্ক্যান এলার্ম বাজতে নিচের ২টি ধাপ একবার সম্পূর্ণ করুন:'
                   : 'বিদ্যালয় সার্ভারের সাথে লাইভ সংযোগ বিচ্ছিন্ন রয়েছে — তাই কার্ড স্ক্যানের সিগন্যাল আসছে না।'}
               </div>
-              <p className="text-xs text-rose-800">
+              <p className="text-xs text-rose-900 leading-relaxed">
                 {isCloudNeedsOfficialInit
                   ? `আপনার Gmail (${cloudUser?.email}) প্রস্তুত আছে। স্কুলের স্ক্যানার ফোন থেকে অফিসের মূল Gmail দিয়ে একবার "Google ক্লাউড পুশ চালু করুন" চাপলেই এই ফোনে অ্যালার্ম যাবে।`
                   : isCloudBindingError
@@ -1094,47 +1094,93 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                   ? 'ডিভাইসের ইন্টারনেট স্থিতিশীল হলেই ক্লাউড রিয়েলটাইম সিঙ্ক স্বয়ংক্রিয়ভাবে আবার যুক্ত হবে।'
                   : realtimeSyncHealth === 'auth_redirect'
                   ? 'এই ব্রাউজারে সেশন চালু করতে "সেশন সক্রিয় করুন" চাপুন অথবা অফিস ও অভিভাবক উভয় ফোনে "Google ক্লাউড সিঙ্ক" যুক্ত করুন।'
-                  : 'অন্য লিংক বা নেটওয়ার্ক থেকে তাৎক্ষণিক এলার্ম পেতে "Google ক্লাউড সিঙ্ক চালু করুন" অথবা পুনরায় সংযুক্ত করুন।'}
+                  : 'এই ওয়েব লিংকে সরাসরি লাইভ সার্ভার না থাকায় আপনার Gmail দিয়ে Google ক্লাউড সিঙ্ক যুক্ত করতে হবে এবং ভয়েস এলার্ম চালু করতে হবে।'}
               </p>
               {cloudSyncError && (
                 <p className="text-[11px] font-semibold text-rose-700">{cloudSyncError}</p>
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isCloudSignedIn ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void reconnectCloudSync();
-                  void registerGuardianCloudSubscription(student);
-                }}
-                className="px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>অভিভাবক ডিভাইস আবার যুক্ত করুন</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={cloudConnecting}
-                onClick={async () => {
-                  unlockMobileAudioAndSpeech(true);
-                  void requestGuardianNotificationPermission();
-                  setCloudConnecting(true);
-                  try {
-                    await connectCloudSync();
-                  } finally {
-                    setCloudConnecting(false);
-                  }
-                }}
-                className="px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span>{cloudConnecting ? 'যুক্ত হচ্ছে...' : 'Google ক্লাউড সিঙ্ক চালু করুন'}</span>
-              </button>
-            )}
-            {realtimeSyncHealth === 'auth_redirect' && (
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            {/* Step 1: Cloud Sync */}
+            <div className="bg-white/90 border border-rose-200 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div className="text-xs">
+                <div className="font-bold text-slate-900">ধাপ ১ · Google ক্লাউড লাইভ সিঙ্ক</div>
+                <div className="text-[11px] text-slate-600">
+                  {isCloudSignedIn
+                    ? 'ডিভাইস পুনরায় যুক্ত করুন'
+                    : 'স্ক্যান তথ্য ফোনে আনতে আপনার Gmail যুক্ত করুন'}
+                </div>
+              </div>
+              {isCloudSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void reconnectCloudSync();
+                    void registerGuardianCloudSubscription(student);
+                  }}
+                  className="px-3 py-2 bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>পুনরায় যুক্ত করুন</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={cloudConnecting}
+                  onClick={async () => {
+                    unlockMobileAudioAndSpeech(true);
+                    void requestGuardianNotificationPermission();
+                    setCloudConnecting(true);
+                    try {
+                      await connectCloudSync();
+                    } finally {
+                      setCloudConnecting(false);
+                    }
+                  }}
+                  className="px-3 py-2 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{cloudConnecting ? 'যুক্ত হচ্ছে...' : 'Google ক্লাউড সিঙ্ক চালু করুন'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Step 2: Audio & Notification Unlock */}
+            <div
+              className={`border rounded-xl p-3 flex items-center justify-between gap-2 ${
+                isHardwareAudioTrulyActive
+                  ? 'bg-emerald-50 border-emerald-300'
+                  : 'bg-amber-50 border-amber-300'
+              }`}
+            >
+              <div className="text-xs">
+                <div className="font-bold text-slate-900">ধাপ ২ · ভয়েস এলার্ম ও বেল</div>
+                <div className="text-[11px] text-slate-600">
+                  {isHardwareAudioTrulyActive
+                    ? 'ভয়েস ও বেল এলার্ম সক্রিয় রয়েছে ✓'
+                    : `${student.nameBn}-এর নাম ধরে এলার্ম শুনতে একবার ট্যাপ করুন`}
+                </div>
+              </div>
+              {isHardwareAudioTrulyActive ? (
+                <span className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-[11px] whitespace-nowrap shrink-0">
+                  চালু আছে ✓
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onTestAudio(false)}
+                  className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-lg transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  ভয়েস এলার্ম চালু করুন
+                </button>
+              )}
+            </div>
+          </div>
+
+          {realtimeSyncHealth === 'auth_redirect' && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleRefreshServerSession}
@@ -1142,25 +1188,25 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
               >
                 সেশন সক্রিয় করুন
               </button>
-            )}
-            {(onReconnectRealtime || onForceCheckRealtime || isCloudSignedIn) && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (isCloudSignedIn) {
-                    void reconnectCloudSync();
-                    void registerGuardianCloudSubscription(student);
-                  }
-                  if (onReconnectRealtime) onReconnectRealtime();
-                  else void onForceCheckRealtime?.();
-                }}
-                className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>পুনরায় সংযুক্ত</span>
-              </button>
-            )}
-          </div>
+              {(onReconnectRealtime || onForceCheckRealtime || isCloudSignedIn) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isCloudSignedIn) {
+                      void reconnectCloudSync();
+                      void registerGuardianCloudSubscription(student);
+                    }
+                    if (onReconnectRealtime) onReconnectRealtime();
+                    else void onForceCheckRealtime?.();
+                  }}
+                  className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>পুনরায় সংযুক্ত</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1261,8 +1307,11 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         </div>
       )}
 
-      {/* One-Tap Mobile Audio Unlock Prompt (shown until hardware AudioContext is truly running) */}
-      {!isHardwareAudioTrulyActive && guardianAudioEnabled && !pendingBlockedAlert && (
+      {/* One-Tap Mobile Audio Unlock Prompt (shown when Cloud Sync is ready or on live server, until AudioContext runs) */}
+      {!isHardwareAudioTrulyActive &&
+        guardianAudioEnabled &&
+        !pendingBlockedAlert &&
+        !((isServerBlockedOrMissing || isCloudNeedsOfficialInit || isCloudBindingError || isCloudReconnecting) && !isCloudActive) && (
         <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-amber-950">
             <Volume2 className="w-5 h-5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />

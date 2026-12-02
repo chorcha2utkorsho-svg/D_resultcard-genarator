@@ -208,6 +208,15 @@
         "smsDispatched": {
           "type": "boolean"
         },
+        "scanPurpose": {
+          "type": "string",
+          "enum": ["gatepass", "exam_attendance"],
+          "maxLength": 24
+        },
+        "examDetailsJson": {
+          "type": "string",
+          "maxLength": 4000
+        },
         "guardianAcknowledged": {
           "type": "boolean"
         },

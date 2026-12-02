@@ -29,9 +29,11 @@ import {
   getLocalUsedInviteInfo,
   hashLocalInvitePassword,
   markLocalInviteUsed,
+  saveReferralActivationTelemetry,
 } from '../utils/inviteToken';
 
 interface VerifiedInviteDetails {
+  id?: string;
   status: 'pending' | 'used';
   role: PortalRole;
   targetAccountId?: string;
@@ -292,6 +294,15 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
 
       if (res.reachable) {
         if (res.ok && res.data?.success && res.data?.session) {
+          const decodedId = decodePortableInviteToken(inviteToken).payload?.id || '';
+          saveReferralActivationTelemetry({
+            inviteId: invite?.id || decodedId || res.data.session.accountId,
+            accountId: res.data.session.accountId,
+            role: res.data.session.role,
+            portalCode: res.data.session.staffCode || invite?.accountCode || '',
+            registeredNameBn: res.data.session.displayName || invite?.registeredNameBn || '',
+            activatedAt: new Date().toISOString(),
+          });
           onSignupComplete(
             res.data.session,
             res.data.student || null,
@@ -312,6 +323,15 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       const localActivation = await activateLocallyOnStaticHost(cleanPass);
       if (localActivation) {
         markLocalInviteUsed(inviteToken, cleanPass);
+        const decodedId = decodePortableInviteToken(inviteToken).payload?.id || '';
+        saveReferralActivationTelemetry({
+          inviteId: invite?.id || decodedId || localActivation.session.accountId,
+          accountId: localActivation.session.accountId,
+          role: localActivation.session.role,
+          portalCode: localActivation.session.staffCode || invite?.accountCode || '',
+          registeredNameBn: localActivation.session.displayName || invite?.registeredNameBn || '',
+          activatedAt: new Date().toISOString(),
+        });
         onSignupComplete(localActivation.session, localActivation.student || null, true);
         return;
       }
@@ -351,6 +371,15 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
 
       if (res.reachable) {
         if (res.ok && res.data?.success && res.data?.session) {
+          const decodedId = decodePortableInviteToken(inviteToken).payload?.id || '';
+          saveReferralActivationTelemetry({
+            inviteId: invite?.id || decodedId || res.data.session.accountId,
+            accountId: res.data.session.accountId,
+            role: res.data.session.role,
+            portalCode: res.data.session.staffCode || invite?.accountCode || '',
+            registeredNameBn: res.data.session.displayName || invite?.registeredNameBn || '',
+            activatedAt: invite?.usedAt || new Date().toISOString(),
+          });
           onSignupComplete(
             res.data.session,
             res.data.student || null,
@@ -371,6 +400,15 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       if (passHashMatches) {
         const localActivation = await activateLocallyOnStaticHost(cleanLogin);
         if (localActivation) {
+          const decodedId = decodePortableInviteToken(inviteToken).payload?.id || '';
+          saveReferralActivationTelemetry({
+            inviteId: invite?.id || decodedId || localActivation.session.accountId,
+            accountId: localActivation.session.accountId,
+            role: localActivation.session.role,
+            portalCode: localActivation.session.staffCode || invite?.accountCode || '',
+            registeredNameBn: localActivation.session.displayName || invite?.registeredNameBn || '',
+            activatedAt: usedInfo?.usedAt || new Date().toISOString(),
+          });
           onSignupComplete(localActivation.session, localActivation.student || null, true);
           return;
         }

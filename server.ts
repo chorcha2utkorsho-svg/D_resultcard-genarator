@@ -3084,7 +3084,8 @@ async function startServer() {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
       const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
-      return res.json({ success: true, invites });
+      const devicePresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
+      return res.json({ success: true, invites, devicePresence });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error loading invites' });
     }
@@ -3307,6 +3308,101 @@ async function startServer() {
     }
   });
 
+  // 3b) Admin Sync Local / Cloud / Imported Invites into Server Database
+  app.post('/api/auth/invites/sync', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+      const incomingRaw: any[] = Array.isArray(req.body?.invites) ? req.body.invites : [];
+      const existingInvites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const byId = new Map<string, any>();
+      const rankStatus = (st?: string) => (st === 'revoked' ? 3 : st === 'used' ? 2 : 1);
+
+      for (const item of existingInvites) {
+        if (item && typeof item.id === 'string' && item.id) {
+          byId.set(item.id, item);
+        }
+      }
+
+      let addedCount = 0;
+      let updatedCount = 0;
+      for (const raw of incomingRaw.slice(0, 300)) {
+        if (!raw || typeof raw !== 'object') continue;
+        const id = String(raw.id || '').trim();
+        const token = String(raw.token || '').trim();
+        const registeredNameBn = String(raw.registeredNameBn || '').trim();
+        const indexNo = String(raw.indexNo || raw.accountCode || '').trim();
+        if (!id || !token || !registeredNameBn || !indexNo) continue;
+
+        const role = raw.role === 'official' || raw.role === 'student' ? raw.role : 'employee';
+        const status = raw.status === 'used' || raw.status === 'revoked' ? raw.status : 'pending';
+        const normalized = {
+          id,
+          token,
+          role,
+          targetAccountId: String(raw.targetAccountId || id),
+          registeredNameBn,
+          ...(raw.designationBn ? { designationBn: String(raw.designationBn) } : {}),
+          indexNo,
+          accountCode: String(raw.accountCode || indexNo),
+          ...(raw.classId ? { classId: String(raw.classId) } : {}),
+          ...(raw.classNameBn ? { classNameBn: String(raw.classNameBn) } : {}),
+          ...(typeof raw.roll === 'number' && Number.isFinite(raw.roll) ? { roll: raw.roll } : {}),
+          ...(raw.recipientPhone ? { recipientPhone: String(raw.recipientPhone) } : {}),
+          ...(raw.recipientEmail ? { recipientEmail: String(raw.recipientEmail) } : {}),
+          status,
+          createdAt: String(raw.createdAt || new Date().toISOString()),
+          expiresAt: String(raw.expiresAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()),
+          ...(raw.usedAt ? { usedAt: String(raw.usedAt) } : {}),
+          ...(raw.createdByName ? { createdByName: String(raw.createdByName) } : {}),
+        };
+
+        const prev = byId.get(id);
+        if (!prev) {
+          byId.set(id, normalized);
+          addedCount++;
+        } else {
+          const useIncomingStatus = rankStatus(normalized.status) >= rankStatus(prev.status);
+          const merged = {
+            ...prev,
+            ...normalized,
+            status: useIncomingStatus ? normalized.status : prev.status,
+            usedAt: normalized.usedAt || prev.usedAt,
+          };
+          if (merged.status !== prev.status || (!prev.usedAt && merged.usedAt)) {
+            updatedCount++;
+          }
+          byId.set(id, merged);
+        }
+      }
+
+      const nextInvites = Array.from(byId.values())
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 500);
+
+      if (addedCount > 0 || updatedCount > 0) {
+        saveDatabaseToFile({
+          ...(memoryDb || {}),
+          signupInvites: nextInvites,
+          _lastUpdated: new Date().toISOString(),
+        });
+      }
+
+      return res.json({
+        success: true,
+        addedCount,
+        updatedCount,
+        invites: nextInvites,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error syncing invites' });
+    }
+  });
+
   // 4) Public Isolated Verification of a Single Invite Token (Zero leak of other users/boards)
   app.get('/api/auth/invites/verify', (req, res) => {
     try {
@@ -3348,6 +3444,7 @@ async function startServer() {
       return res.json({
         success: true,
         invite: {
+          id: matched.id,
           status: matched.status,
           role: matched.role,
           registeredNameBn: matched.registeredNameBn,
@@ -3428,11 +3525,30 @@ async function startServer() {
 
         const nextInvites = [...invites];
         nextInvites[invIdx] = { ...invite, status: 'used', usedAt: nowIso };
+        const prevPresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
+        const presenceKey = `${updatedStaff.id}__server`;
+        const nextPresence = [
+          {
+            id: presenceKey,
+            accountId: updatedStaff.id,
+            role: updatedStaff.role,
+            portalCode: updatedStaff.staffCode,
+            displayName: updatedStaff.nameBn,
+            inviteId: invite.id,
+            activatedViaInvite: true,
+            activatedAt: nowIso,
+            deviceLocked: alwaysLockDevices,
+            lastSeenAt: Date.now(),
+            updatedAtIso: nowIso,
+          },
+          ...prevPresence.filter((p: any) => p?.id !== presenceKey),
+        ].slice(0, 600);
 
         saveDatabaseToFile({
           ...(memoryDb || {}),
           staffAccounts: nextAccounts,
           signupInvites: nextInvites,
+          devicePresence: nextPresence,
           _lastUpdated: nowIso,
         });
 
@@ -3493,11 +3609,30 @@ async function startServer() {
 
       const nextInvites = [...invites];
       nextInvites[invIdx] = { ...invite, status: 'used', usedAt: nowIso };
+      const prevPresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
+      const presenceKey = `${updatedStd.id}__server`;
+      const nextPresence = [
+        {
+          id: presenceKey,
+          accountId: updatedStd.id,
+          role: 'student',
+          portalCode,
+          displayName: updatedStd.nameBn,
+          inviteId: invite.id,
+          activatedViaInvite: true,
+          activatedAt: nowIso,
+          deviceLocked: alwaysLockDevices,
+          lastSeenAt: Date.now(),
+          updatedAtIso: nowIso,
+        },
+        ...prevPresence.filter((p: any) => p?.id !== presenceKey),
+      ].slice(0, 600);
 
       saveDatabaseToFile({
         ...(memoryDb || {}),
         students: nextStudents,
         signupInvites: nextInvites,
+        devicePresence: nextPresence,
         _lastUpdated: nowIso,
       });
 
@@ -3627,6 +3762,61 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Sign in error' });
+    }
+  });
+
+  // 7) Device setup & active heartbeat telemetry (PWA install, lock, audio unlock, live presence)
+  app.post('/api/auth/device-telemetry', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accountId = String(req.body?.accountId || '').trim().slice(0, 128);
+      const roleRaw = String(req.body?.role || '').trim();
+      if (!accountId || !['student', 'employee', 'official'].includes(roleRaw)) {
+        return res.status(400).json({ success: false, message: 'Valid accountId and role required' });
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const prevPresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
+      const presenceId = `${accountId}__server`;
+      const existing = prevPresence.find((p: any) => p?.id === presenceId) || {};
+      const entry = {
+        ...existing,
+        id: presenceId,
+        accountId,
+        role: roleRaw,
+        portalCode: String(req.body?.portalCode || existing.portalCode || '').slice(0, 64),
+        displayName: String(req.body?.displayName || existing.displayName || '').slice(0, 160),
+        ...(req.body?.inviteId || existing.inviteId
+          ? { inviteId: String(req.body?.inviteId || existing.inviteId).slice(0, 128) }
+          : {}),
+        activatedViaInvite: Boolean(req.body?.activatedViaInvite || existing.activatedViaInvite),
+        ...(req.body?.activatedAt || existing.activatedAt
+          ? { activatedAt: String(req.body?.activatedAt || existing.activatedAt).slice(0, 64) }
+          : {}),
+        pwaInstalled: Boolean(req.body?.pwaInstalled || existing.pwaInstalled),
+        deviceLocked: Boolean(req.body?.deviceLocked ?? existing.deviceLocked),
+        audioUnlocked: Boolean(req.body?.audioUnlocked || existing.audioUnlocked),
+        cloudConnected: Boolean(req.body?.cloudConnected || existing.cloudConnected),
+        devicePlatform:
+          req.body?.devicePlatform === 'Android' ||
+          req.body?.devicePlatform === 'iOS' ||
+          req.body?.devicePlatform === 'Desktop'
+            ? req.body.devicePlatform
+            : existing.devicePlatform || 'Desktop',
+        lastSeenAt: nowMs,
+        updatedAtIso: nowIso,
+      };
+      const nextPresence = [entry, ...prevPresence.filter((p: any) => p?.id !== presenceId)].slice(0, 600);
+      saveDatabaseToFile(
+        {
+          ...(memoryDb || {}),
+          devicePresence: nextPresence,
+        },
+        { skipBackup: true }
+      );
+      return res.json({ success: true, presence: entry });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Telemetry error' });
     }
   });
 

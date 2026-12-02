@@ -762,6 +762,176 @@
       },
       "required": ["id", "date", "classId", "presentCount", "absentCount", "lateCount", "leaveCount", "totalStudents", "recordsJson", "ownerUid", "updatedByUid", "createdAt", "updatedAt"]
     },
+    "SignupInvite": {
+      "title": "SignupInvite",
+      "description": "Official-issued personal referral / onboarding invite tracked across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["official", "employee", "student"],
+          "maxLength": 16
+        },
+        "targetAccountId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "registeredNameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "designationBn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "indexNo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "accountCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "classNameBn": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "roll": {
+          "type": "number"
+        },
+        "recipientPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "recipientEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "used", "revoked"],
+          "maxLength": 16
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "expiresAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "usedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "token", "role", "targetAccountId", "registeredNameBn", "indexNo", "accountCode", "status", "createdAtIso", "expiresAtIso", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "DevicePresence": {
+      "title": "DevicePresence",
+      "description": "Mobile/device activation, PWA installation, audio readiness, and live active heartbeat telemetry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 258,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "employee", "official"],
+          "maxLength": 16
+        },
+        "portalCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "deviceUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activatedViaInvite": {
+          "type": "boolean"
+        },
+        "activatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pwaInstalled": {
+          "type": "boolean"
+        },
+        "deviceLocked": {
+          "type": "boolean"
+        },
+        "audioUnlocked": {
+          "type": "boolean"
+        },
+        "cloudConnected": {
+          "type": "boolean"
+        },
+        "devicePlatform": {
+          "type": "string",
+          "enum": ["Android", "iOS", "Desktop"],
+          "maxLength": 16
+        },
+        "lastSeenAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "accountId", "role", "deviceUid", "lastSeenAt", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -814,6 +984,14 @@
     "/schools/{schoolId}/guardianSubscribers/{bindingId}": {
       "schema": { "$ref": "#/entities/GuardianSubscriber" },
       "description": "Stores verified guardian device subscriptions per student for multi-device push delivery."
+    },
+    "/schools/{schoolId}/signupInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/SignupInvite" },
+      "description": "Stores official-issued referral/signup links synced across admin devices."
+    },
+    "/schools/{schoolId}/devicePresence/{presenceId}": {
+      "schema": { "$ref": "#/entities/DevicePresence" },
+      "description": "Stores mobile PWA setup, cloud sync, audio readiness, and live active heartbeat status per user device."
     },
     "/schools/{schoolId}/libraryMaterials/{materialId}": {
       "schema": { "$ref": "#/entities/LibraryMaterial" },

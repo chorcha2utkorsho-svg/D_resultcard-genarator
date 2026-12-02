@@ -254,3 +254,134 @@ export function getLocalUsedInviteInfo(token: string): { usedAt: string; passHas
     return null;
   }
 }
+
+export function mergeSignupInviteLists(...lists: SignupInvite[][]): SignupInvite[] {
+  const byId = new Map<string, SignupInvite>();
+  const rankStatus = (st?: string) => (st === 'revoked' ? 3 : st === 'used' ? 2 : 1);
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item?.id) continue;
+      const prev = byId.get(item.id);
+      if (!prev) {
+        byId.set(item.id, item);
+        continue;
+      }
+      const useIncomingStatus = rankStatus(item.status) >= rankStatus(prev.status);
+      byId.set(item.id, {
+        ...prev,
+        ...item,
+        status: useIncomingStatus ? item.status : prev.status,
+        usedAt: item.usedAt || prev.usedAt,
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    (b.createdAt || '').localeCompare(a.createdAt || '')
+  );
+}
+
+export function extractInvitesFromRawText(rawText: string): SignupInvite[] {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const matches = rawText.match(/dlv1\.[A-Za-z0-9_-]+\.[0-9a-fA-F]{16}/g) || [];
+  const seenTokens = new Set<string>();
+  const results: SignupInvite[] = [];
+
+  for (const rawTok of matches) {
+    const token = rawTok.trim();
+    if (!token || seenTokens.has(token)) continue;
+    seenTokens.add(token);
+
+    const decoded = decodePortableInviteToken(token);
+    const payload = decoded.payload;
+    if (!payload) continue;
+
+    const usedInfo = getLocalUsedInviteInfo(token);
+    results.push({
+      id: payload.id,
+      token,
+      role: payload.r,
+      targetAccountId: payload.tid,
+      registeredNameBn: payload.n,
+      ...(payload.d ? { designationBn: payload.d } : {}),
+      indexNo: payload.x,
+      accountCode: payload.c || payload.x,
+      ...(payload.ci ? { classId: payload.ci } : {}),
+      ...(payload.cn ? { classNameBn: payload.cn } : {}),
+      ...(typeof payload.rl === 'number' ? { roll: payload.rl } : {}),
+      status: usedInfo ? 'used' : 'pending',
+      createdAt: payload.iat ? new Date(payload.iat).toISOString() : new Date().toISOString(),
+      expiresAt: payload.exp
+        ? new Date(payload.exp).toISOString()
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      ...(usedInfo ? { usedAt: usedInfo.usedAt } : {}),
+      createdByName: 'পুনরুদ্ধারকৃত লিংক',
+    });
+  }
+
+  return results;
+}
+
+const REFERRAL_TELEMETRY_KEY = 'dlikon_referral_activation_v1';
+
+export interface ReferralActivationTelemetry {
+  inviteId: string;
+  accountId: string;
+  role: PortalRole;
+  portalCode: string;
+  registeredNameBn: string;
+  activatedAt: string;
+}
+
+export function saveReferralActivationTelemetry(entry: ReferralActivationTelemetry): void {
+  if (typeof window === 'undefined' || !entry?.accountId) return;
+  try {
+    const raw = localStorage.getItem(REFERRAL_TELEMETRY_KEY);
+    const map: Record<string, ReferralActivationTelemetry> = raw ? JSON.parse(raw) : {};
+    map[entry.accountId] = entry;
+    if (entry.portalCode) {
+      map[entry.portalCode.toUpperCase()] = entry;
+    }
+    localStorage.setItem(REFERRAL_TELEMETRY_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function getReferralActivationTelemetry(
+  accountId?: string,
+  portalCode?: string
+): ReferralActivationTelemetry | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(REFERRAL_TELEMETRY_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, ReferralActivationTelemetry>;
+    if (accountId && map?.[accountId]) return map[accountId];
+    if (portalCode && map?.[portalCode.toUpperCase()]) return map[portalCode.toUpperCase()];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function detectDevicePlatform(): 'Android' | 'iOS' | 'Desktop' {
+  if (typeof navigator === 'undefined') return 'Desktop';
+  const ua = navigator.userAgent.toLowerCase();
+  if (/iphone|ipad|ipod/.test(ua)) return 'iOS';
+  if (/android/.test(ua)) return 'Android';
+  return 'Desktop';
+}
+
+export function isPwaStandaloneInstalled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(
+      (window as unknown as { __dlikonPwaInstalled?: boolean }).__dlikonPwaInstalled ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true
+    );
+  } catch {
+    return false;
+  }
+}

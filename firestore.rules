@@ -151,6 +151,70 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSignupInvite(data) {
+      return data.keys().hasAll([
+          'id', 'token', 'role', 'targetAccountId', 'registeredNameBn',
+          'indexNo', 'accountCode', 'status', 'createdAtIso', 'expiresAtIso',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'token', 'role', 'targetAccountId', 'registeredNameBn',
+          'designationBn', 'indexNo', 'accountCode', 'classId', 'classNameBn',
+          'roll', 'recipientPhone', 'recipientEmail', 'status', 'createdAtIso',
+          'expiresAtIso', 'usedAtIso', 'createdByName', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.token is string && data.token.size() >= 10 && data.token.size() <= 1500 &&
+        data.role in ['official', 'employee', 'student'] &&
+        data.targetAccountId is string && data.targetAccountId.size() >= 1 && data.targetAccountId.size() <= 128 &&
+        data.registeredNameBn is string && data.registeredNameBn.size() >= 1 && data.registeredNameBn.size() <= 160 &&
+        (!('designationBn' in data) || (data.designationBn is string && data.designationBn.size() <= 120)) &&
+        data.indexNo is string && data.indexNo.size() >= 1 && data.indexNo.size() <= 64 &&
+        data.accountCode is string && data.accountCode.size() >= 1 && data.accountCode.size() <= 64 &&
+        (!('classId' in data) || (data.classId is string && data.classId.size() <= 64)) &&
+        (!('classNameBn' in data) || (data.classNameBn is string && data.classNameBn.size() <= 80)) &&
+        (!('roll' in data) || (data.roll is number && data.roll >= 0 && data.roll <= 9999)) &&
+        (!('recipientPhone' in data) || (data.recipientPhone is string && data.recipientPhone.size() <= 32)) &&
+        (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() <= 160)) &&
+        data.status in ['pending', 'used', 'revoked'] &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64 &&
+        data.expiresAtIso is string && data.expiresAtIso.size() >= 1 && data.expiresAtIso.size() <= 64 &&
+        (!('usedAtIso' in data) || (data.usedAtIso is string && data.usedAtIso.size() <= 64)) &&
+        (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 160)) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDevicePresence(data) {
+      return data.keys().hasAll([
+          'id', 'accountId', 'role', 'deviceUid', 'lastSeenAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'accountId', 'role', 'portalCode', 'displayName', 'deviceUid',
+          'inviteId', 'activatedViaInvite', 'activatedAt', 'pwaInstalled',
+          'deviceLocked', 'audioUnlocked', 'cloudConnected', 'devicePlatform',
+          'lastSeenAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidBindingId(data.id) &&
+        isValidId(data.accountId) &&
+        data.role in ['student', 'employee', 'official'] &&
+        (!('portalCode' in data) || (data.portalCode is string && data.portalCode.size() <= 64)) &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 160)) &&
+        isValidId(data.deviceUid) &&
+        (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128)) &&
+        (!('activatedViaInvite' in data) || data.activatedViaInvite is bool) &&
+        (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 64)) &&
+        (!('pwaInstalled' in data) || data.pwaInstalled is bool) &&
+        (!('deviceLocked' in data) || data.deviceLocked is bool) &&
+        (!('audioUnlocked' in data) || data.audioUnlocked is bool) &&
+        (!('cloudConnected' in data) || data.cloudConnected is bool) &&
+        (!('devicePlatform' in data) || data.devicePlatform in ['Android', 'iOS', 'Desktop']) &&
+        data.lastSeenAt is number && data.lastSeenAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidStaffAccount(data) {
       return data.keys().hasAll([
           'id', 'staffCode', 'role', 'nameBn', 'designationBn', 'phone',
@@ -432,6 +496,71 @@ service cloud.firestore {
           ));
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidBindingId(bindingId) &&
           (isAdmin() || existing().guardianUid == request.auth.uid);
+      }
+
+      match /signupInvites/{inviteId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(inviteId) &&
+          (isAdmin() || (resource != null && existing().ownerUid == request.auth.uid));
+        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(inviteId) &&
+          isValidSignupInvite(incoming()) &&
+          incoming().id == inviteId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (
+            exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+            get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid
+          ));
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(inviteId) &&
+          isValidSignupInvite(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'usedAtIso', 'updatedAt'
+            ])
+          ));
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(inviteId);
+      }
+
+      match /devicePresence/{presenceId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidBindingId(presenceId) &&
+          (isAdmin() ||
+            (resource == null && isOwnGuardianBindingId(presenceId)) ||
+            (resource != null && (existing().deviceUid == request.auth.uid ||
+              (exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+                get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid))));
+        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isSignedIn() && resource.data.deviceUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidBindingId(presenceId) &&
+          isValidDevicePresence(incoming()) &&
+          incoming().id == presenceId &&
+          incoming().deviceUid == request.auth.uid &&
+          incoming().id == incoming().accountId + '__' + request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidBindingId(presenceId) &&
+          isValidDevicePresence(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().accountId == existing().accountId &&
+          incoming().deviceUid == existing().deviceUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (
+            existing().deviceUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'portalCode', 'displayName', 'inviteId', 'activatedViaInvite',
+              'activatedAt', 'pwaInstalled', 'deviceLocked', 'audioUnlocked',
+              'cloudConnected', 'devicePlatform', 'lastSeenAt', 'updatedAt'
+            ])
+          ));
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidBindingId(presenceId) &&
+          (isAdmin() || existing().deviceUid == request.auth.uid);
       }
 
       match /securityLogs/{logId} {

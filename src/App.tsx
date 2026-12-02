@@ -51,15 +51,23 @@ import { getLocalStaffAccounts, getOfficialAuthHeaders, safeFetchJson } from './
 import { isOfficialAuthorizerAccount, resolveStaffCategoryKey } from './utils/staffDesignations';
 import { useGatepassRealtime } from './hooks/useGatepassRealtime';
 import {
+  isMobileAudioUnlocked,
   playAlarmChime,
   replayPendingBlockedSpeech,
   setGuardianLiveWatchActive,
   speakRepeatedGuardianAlert,
   stopBengaliSpeech,
+  subscribeMobileAudioUnlock,
   subscribePendingBlockedSpeech,
   subscribeSpeechPlayback,
   unlockMobileAudioAndSpeech,
 } from './utils/gatepassAudio';
+import {
+  detectDevicePlatform,
+  getReferralActivationTelemetry,
+  isPwaStandaloneInstalled,
+} from './utils/inviteToken';
+import { upsertDevicePresenceInFirestore } from './services/firestoreSyncService';
 import { BellRing, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
@@ -281,6 +289,100 @@ function MainContent() {
       unsubSpeech();
     };
   }, []);
+
+  // Report referral activation, mobile PWA setup, audio readiness & live active heartbeat
+  useEffect(() => {
+    if (!authSession?.accountId) return;
+    let cancelled = false;
+    let lastSig = '';
+    let lastSentMs = 0;
+
+    const sendTelemetry = async (force = false) => {
+      if (cancelled) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const referralInfo = getReferralActivationTelemetry(authSession.accountId, authSession.staffCode);
+      const pwaInstalled = isPwaStandaloneInstalled();
+      const audioUnlocked = isMobileAudioUnlocked();
+      const cloudConnected = Boolean(cloudUser?.emailVerified);
+      const devicePlatform = detectDevicePlatform();
+      const sig = `${authSession.accountId}|${pwaInstalled}|${isDeviceLocked}|${audioUnlocked}|${cloudConnected}|${referralInfo?.inviteId || ''}`;
+      const now = Date.now();
+      if (!force && sig === lastSig && now - lastSentMs < 45000) return;
+      lastSig = sig;
+      lastSentMs = now;
+
+      const payload = {
+        accountId: authSession.accountId,
+        role: authSession.role,
+        portalCode: authSession.staffCode || '',
+        displayName: authSession.displayName || '',
+        ...(referralInfo?.inviteId ? { inviteId: referralInfo.inviteId } : {}),
+        activatedViaInvite: Boolean(referralInfo?.inviteId),
+        ...(referralInfo?.activatedAt ? { activatedAt: referralInfo.activatedAt } : {}),
+        pwaInstalled,
+        deviceLocked: isDeviceLocked,
+        audioUnlocked,
+        cloudConnected,
+        devicePlatform,
+        lastSeenAt: now,
+      };
+
+      if (cloudUser?.emailVerified) {
+        upsertDevicePresenceInFirestore(payload, cloudUser).catch(() => {});
+      }
+
+      if (syncHealth !== 'static_host') {
+        void safeFetchJson('/api/auth/device-telemetry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      }
+    };
+
+    void sendTelemetry(true);
+
+    const unsubAudio = subscribeMobileAudioUnlock(() => {
+      void sendTelemetry(true);
+    });
+    const onPwaOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void sendTelemetry(false);
+    };
+    const onPwaInstalled = () => {
+      void sendTelemetry(true);
+    };
+
+    window.addEventListener('focus', onPwaOrFocus);
+    document.addEventListener('visibilitychange', onPwaOrFocus);
+    window.addEventListener('appinstalled', onPwaInstalled);
+    window.addEventListener('dlikon-pwa-installed', onPwaInstalled);
+
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void sendTelemetry(true);
+    }, 60000);
+
+    return () => {
+      cancelled = true;
+      unsubAudio();
+      clearInterval(timer);
+      window.removeEventListener('focus', onPwaOrFocus);
+      document.removeEventListener('visibilitychange', onPwaOrFocus);
+      window.removeEventListener('appinstalled', onPwaInstalled);
+      window.removeEventListener('dlikon-pwa-installed', onPwaInstalled);
+    };
+  }, [
+    authSession?.accountId,
+    authSession?.role,
+    authSession?.staffCode,
+    authSession?.displayName,
+    isDeviceLocked,
+    cloudUser?.uid,
+    cloudUser?.emailVerified,
+    syncHealth,
+  ]);
 
   // Verify Official session token against active server API (clears stale/pre-restart tokens cleanly)
   useEffect(() => {

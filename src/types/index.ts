@@ -836,6 +836,25 @@ export interface SignupInvite {
   createdByName?: string;
 }
 
+export interface DevicePresenceRecord {
+  id: string;
+  accountId: string;
+  role: PortalRole;
+  portalCode?: string;
+  displayName?: string;
+  deviceUid?: string;
+  inviteId?: string;
+  activatedViaInvite?: boolean;
+  activatedAt?: string;
+  pwaInstalled?: boolean;
+  deviceLocked?: boolean;
+  audioUnlocked?: boolean;
+  cloudConnected?: boolean;
+  devicePlatform?: 'Android' | 'iOS' | 'Desktop';
+  lastSeenAt: number;
+  updatedAtIso?: string;
+}
+
 // ==================== DIGITAL LIBRARY MODULE TYPES ====================
 
 export type LibraryCategory =

@@ -21,9 +21,12 @@ import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   DailyAttendanceRecord,
+  DevicePresenceRecord,
   LibraryMaterial,
+  PortalRole,
   SchoolInfo,
   SecurityGatepassLog,
+  SignupInvite,
   StaffAccount,
   StaffActivityLog,
   StaffAttendanceRecord,
@@ -2066,4 +2069,369 @@ export async function pullStaffActivitiesFromFirestore(
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+// ============================================================================
+// REFERRAL INVITES & LIVE DEVICE PRESENCE TELEMETRY
+// ============================================================================
+
+export async function pushSignupInviteToFirestore(
+  invite: SignupInvite,
+  user: User,
+  schoolInfo?: SchoolInfo
+): Promise<void> {
+  if (!user.emailVerified || !invite?.id) return;
+  const cleanInviteId = safeId(invite.id);
+  const cleanUid = safeId(user.uid);
+  const path = `schools/${DEFAULT_SCHOOL_ID}/signupInvites/${cleanInviteId}`;
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'signupInvites', cleanInviteId);
+
+  try {
+    if (user.email === BOOTSTRAP_ADMIN_EMAIL && schoolInfo) {
+      await ensureSchoolDocument(user, schoolInfo).catch(() => {});
+    }
+    let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+    try {
+      existingSnap = await getDocFromServer(ref);
+    } catch {
+      try {
+        existingSnap = await getDoc(ref);
+      } catch {
+        existingSnap = null;
+      }
+    }
+
+    const existingData = existingSnap?.exists() ? (existingSnap.data() as Record<string, any>) : null;
+
+    const payload: Record<string, any> = {
+      id: cleanInviteId,
+      token: clampStr(invite.token, 1500),
+      role: invite.role === 'official' || invite.role === 'student' ? invite.role : 'employee',
+      targetAccountId: clampStr(invite.targetAccountId, 128),
+      registeredNameBn: clampStr(invite.registeredNameBn || 'সদস্য', 160),
+      indexNo: clampStr(invite.indexNo || invite.accountCode || cleanInviteId, 64),
+      accountCode: clampStr(invite.accountCode || invite.indexNo || cleanInviteId, 64),
+      status: invite.status === 'used' || invite.status === 'revoked' ? invite.status : 'pending',
+      createdAtIso: clampStr(invite.createdAt || new Date().toISOString(), 64),
+      expiresAtIso: clampStr(
+        invite.expiresAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        64
+      ),
+      ownerUid: existingData?.ownerUid || cleanUid,
+      updatedAt: serverTimestamp(),
+    };
+    if (invite.designationBn) payload.designationBn = clampStr(invite.designationBn, 120);
+    if (invite.classId) payload.classId = clampStr(invite.classId, 64);
+    if (invite.classNameBn) payload.classNameBn = clampStr(invite.classNameBn, 80);
+    if (typeof invite.roll === 'number' && Number.isFinite(invite.roll)) {
+      payload.roll = Math.max(0, Math.min(9999, Math.floor(invite.roll)));
+    }
+    if (invite.recipientPhone) payload.recipientPhone = clampStr(invite.recipientPhone, 32);
+    if (invite.recipientEmail) payload.recipientEmail = clampStr(invite.recipientEmail, 160);
+    if (invite.usedAt) payload.usedAtIso = clampStr(invite.usedAt, 64);
+    if (invite.createdByName) payload.createdByName = clampStr(invite.createdByName, 160);
+
+    if (existingSnap?.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      try {
+        await setDoc(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      } catch (writeErr: any) {
+        const writeErrText = `${writeErr?.code || ''} ${writeErr?.message || ''}`.toLowerCase();
+        if (writeErrText.includes('permission-denied') || writeErrText.includes('already-exists')) {
+          await updateDoc(ref, payload);
+        } else {
+          throw writeErr;
+        }
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeCloudSignupInvites(
+  user: User,
+  onInvites: (invites: SignupInvite[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user.emailVerified) return () => {};
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const startSub = () => {
+    if (cancelled) return;
+    const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'signupInvites');
+    const q = query(colRef, limit(300));
+
+    innerUnsub = onSnapshot(
+      q,
+      (snap) => {
+        if (cancelled) return;
+        const list: SignupInvite[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: data.id || d.id,
+            token: data.token || '',
+            role: (data.role || 'employee') as PortalRole,
+            targetAccountId: data.targetAccountId || '',
+            registeredNameBn: data.registeredNameBn || '',
+            ...(data.designationBn ? { designationBn: data.designationBn } : {}),
+            indexNo: data.indexNo || '',
+            accountCode: data.accountCode || '',
+            ...(data.classId ? { classId: data.classId } : {}),
+            ...(data.classNameBn ? { classNameBn: data.classNameBn } : {}),
+            ...(typeof data.roll === 'number' ? { roll: data.roll } : {}),
+            ...(data.recipientPhone ? { recipientPhone: data.recipientPhone } : {}),
+            ...(data.recipientEmail ? { recipientEmail: data.recipientEmail } : {}),
+            status: (data.status || 'pending') as 'pending' | 'used' | 'revoked',
+            createdAt: data.createdAtIso || new Date().toISOString(),
+            expiresAt: data.expiresAtIso || new Date().toISOString(),
+            ...(data.usedAtIso ? { usedAt: data.usedAtIso } : {}),
+            ...(data.createdByName ? { createdByName: data.createdByName } : {}),
+          };
+        });
+        list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        onInvites(list);
+      },
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    startSub();
+  } else {
+    getDoc(doc(db, 'admins', safeId(user.uid)))
+      .then((snap) => {
+        if (!cancelled && snap.exists()) startSub();
+      })
+      .catch(() => {});
+  }
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
+}
+
+export async function upsertDevicePresenceInFirestore(
+  presence: {
+    accountId: string;
+    role: PortalRole;
+    portalCode?: string;
+    displayName?: string;
+    inviteId?: string;
+    activatedViaInvite?: boolean;
+    activatedAt?: string;
+    pwaInstalled?: boolean;
+    deviceLocked?: boolean;
+    audioUnlocked?: boolean;
+    cloudConnected?: boolean;
+    devicePlatform?: 'Android' | 'iOS' | 'Desktop';
+    lastSeenAt: number;
+  },
+  user: User
+): Promise<void> {
+  if (!user.emailVerified || !presence?.accountId) return;
+  const cleanAccountId = safeId(presence.accountId);
+  const cleanUid = safeId(user.uid);
+  const presenceId = `${cleanAccountId}__${cleanUid}`;
+  const path = `schools/${DEFAULT_SCHOOL_ID}/devicePresence/${presenceId}`;
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'devicePresence', presenceId);
+
+  const payload: Record<string, any> = {
+    role: presence.role === 'official' || presence.role === 'student' ? presence.role : 'employee',
+    lastSeenAt: Number.isFinite(presence.lastSeenAt) ? Math.floor(presence.lastSeenAt) : Date.now(),
+    cloudConnected: presence.cloudConnected !== false,
+    updatedAt: serverTimestamp(),
+  };
+  if (presence.portalCode) payload.portalCode = clampStr(presence.portalCode, 64);
+  if (presence.displayName) payload.displayName = clampStr(presence.displayName, 160);
+  if (presence.inviteId) payload.inviteId = clampStr(presence.inviteId, 128);
+  if (typeof presence.activatedViaInvite === 'boolean') {
+    payload.activatedViaInvite = presence.activatedViaInvite;
+  }
+  if (presence.activatedAt) payload.activatedAt = clampStr(presence.activatedAt, 64);
+  if (typeof presence.pwaInstalled === 'boolean') payload.pwaInstalled = presence.pwaInstalled;
+  if (typeof presence.deviceLocked === 'boolean') payload.deviceLocked = presence.deviceLocked;
+  if (typeof presence.audioUnlocked === 'boolean') payload.audioUnlocked = presence.audioUnlocked;
+  if (
+    presence.devicePlatform === 'Android' ||
+    presence.devicePlatform === 'iOS' ||
+    presence.devicePlatform === 'Desktop'
+  ) {
+    payload.devicePlatform = presence.devicePlatform;
+  }
+
+  try {
+    let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+    try {
+      existingSnap = await getDocFromServer(ref);
+    } catch {
+      try {
+        existingSnap = await getDoc(ref);
+      } catch {
+        existingSnap = null;
+      }
+    }
+
+    if (existingSnap?.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      try {
+        await setDoc(ref, {
+          ...payload,
+          id: presenceId,
+          accountId: cleanAccountId,
+          deviceUid: cleanUid,
+          createdAt: serverTimestamp(),
+        });
+      } catch (writeErr: any) {
+        const writeErrText = `${writeErr?.code || ''} ${writeErr?.message || ''}`.toLowerCase();
+        if (writeErrText.includes('permission-denied') || writeErrText.includes('already-exists')) {
+          await updateDoc(ref, payload);
+        } else {
+          throw writeErr;
+        }
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeCloudDevicePresence(
+  user: User,
+  onRecords: (records: DevicePresenceRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user.emailVerified) return () => {};
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const startSub = () => {
+    if (cancelled) return;
+    const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'devicePresence');
+    innerUnsub = onSnapshot(
+      query(colRef, limit(500)),
+      (snap) => {
+        if (cancelled) return;
+        const list: DevicePresenceRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          const updatedAtIso =
+            data.updatedAt && typeof data.updatedAt.toDate === 'function'
+              ? data.updatedAt.toDate().toISOString()
+              : undefined;
+          return {
+            id: data.id || d.id,
+            accountId: data.accountId || '',
+            role: (data.role || 'student') as PortalRole,
+            portalCode: data.portalCode || undefined,
+            displayName: data.displayName || undefined,
+            deviceUid: data.deviceUid || undefined,
+            inviteId: data.inviteId || undefined,
+            activatedViaInvite: Boolean(data.activatedViaInvite),
+            activatedAt: data.activatedAt || undefined,
+            pwaInstalled: Boolean(data.pwaInstalled),
+            deviceLocked: Boolean(data.deviceLocked),
+            audioUnlocked: Boolean(data.audioUnlocked),
+            cloudConnected: data.cloudConnected !== false,
+            devicePlatform: data.devicePlatform || undefined,
+            lastSeenAt: typeof data.lastSeenAt === 'number' ? data.lastSeenAt : 0,
+            updatedAtIso,
+          };
+        });
+        onRecords(list);
+      },
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    startSub();
+  } else {
+    getDoc(doc(db, 'admins', safeId(user.uid)))
+      .then((snap) => {
+        if (!cancelled && snap.exists()) startSub();
+      })
+      .catch(() => {});
+  }
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
+}
+
+export interface GuardianSubscriberSummary {
+  id: string;
+  studentId: string;
+  portalUserId: string;
+  studentNameBn: string;
+  guardianUid: string;
+  updatedAtMs: number;
+}
+
+export function subscribeCloudGuardianSubscribersForAdmin(
+  user: User,
+  onRecords: (records: GuardianSubscriberSummary[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user.emailVerified) return () => {};
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const startSub = () => {
+    if (cancelled) return;
+    const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers');
+    innerUnsub = onSnapshot(
+      query(colRef, limit(500)),
+      (snap) => {
+        if (cancelled) return;
+        const list: GuardianSubscriberSummary[] = snap.docs.map((d) => {
+          const data = d.data();
+          const updatedAtMs =
+            data.updatedAt && typeof data.updatedAt.toMillis === 'function'
+              ? data.updatedAt.toMillis()
+              : data.createdAt && typeof data.createdAt.toMillis === 'function'
+              ? data.createdAt.toMillis()
+              : 0;
+          return {
+            id: data.id || d.id,
+            studentId: data.studentId || '',
+            portalUserId: data.portalUserId || '',
+            studentNameBn: data.studentNameBn || '',
+            guardianUid: data.guardianUid || '',
+            updatedAtMs,
+          };
+        });
+        onRecords(list);
+      },
+      (err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    startSub();
+  } else {
+    getDoc(doc(db, 'admins', safeId(user.uid)))
+      .then((snap) => {
+        if (!cancelled && snap.exists()) startSub();
+      })
+      .catch(() => {});
+  }
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
 }

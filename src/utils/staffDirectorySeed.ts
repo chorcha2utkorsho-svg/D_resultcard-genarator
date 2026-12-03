@@ -357,9 +357,9 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     phone: '01710000701',
     password: 'AY5826',
     department: 'office',
-    baseMonthlySalary: 8500,
+    baseMonthlySalary: 4000,
     dailyShiftHours: 8,
-    overtimeHourlyRate: 80,
+    overtimeHourlyRate: 25,
     status: 'active',
     unlockEpoch: 0,
     createdAt: SEED_CREATED_AT,
@@ -430,7 +430,9 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
           designationBn: normalizeStaffDesignation(prev.designationBn || seed.designationBn),
           categoryKey: resolveStaffCategoryKey(prev, seed.designationBn),
           baseMonthlySalary:
-            typeof prev.baseMonthlySalary === 'number'
+            seed.id === 'staff_aya_khala' && prev.baseMonthlySalary === 8500
+              ? seed.baseMonthlySalary
+              : typeof prev.baseMonthlySalary === 'number'
               ? prev.baseMonthlySalary
               : seed.baseMonthlySalary,
           dailyShiftHours:
@@ -438,7 +440,9 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
               ? prev.dailyShiftHours
               : seed.dailyShiftHours,
           overtimeHourlyRate:
-            typeof prev.overtimeHourlyRate === 'number'
+            seed.id === 'staff_aya_khala' && prev.overtimeHourlyRate === 80
+              ? seed.overtimeHourlyRate
+              : typeof prev.overtimeHourlyRate === 'number'
               ? prev.overtimeHourlyRate
               : seed.overtimeHourlyRate,
         }

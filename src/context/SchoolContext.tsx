@@ -63,6 +63,7 @@ import {
   INITIAL_QUESTION_PAPERS,
   INITIAL_ATTENDANCE_RECORDS,
   INITIAL_CALENDAR_EVENTS,
+  reconcileDefaultCalendarEvents,
   DEFAULT_FEE_HEADS,
   INITIAL_FEE_INVOICES,
   INITIAL_PAYMENT_RECEIPTS,
@@ -722,7 +723,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [calendarEvents, setCalendarEvents] = useState<AcademicCalendarEvent[]>(() => {
     try {
       const saved = localStorage.getItem(`${STORAGE_KEY}_calendar_events`);
-      return saved ? JSON.parse(saved) : INITIAL_CALENDAR_EVENTS;
+      return saved ? reconcileDefaultCalendarEvents(JSON.parse(saved)) : INITIAL_CALENDAR_EVENTS;
     } catch {
       return INITIAL_CALENDAR_EVENTS;
     }
@@ -3452,10 +3453,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             if (db.smsGatewayConfig) setSmsGatewayConfig(db.smsGatewayConfig);
             if (Array.isArray(db.calendarEvents) && db.calendarEvents.length > 0) {
-              if (JSON.stringify(latestStateRef.current.calendarEvents) !== JSON.stringify(db.calendarEvents)) {
+              const reconciledCal = reconcileDefaultCalendarEvents(db.calendarEvents);
+              if (JSON.stringify(latestStateRef.current.calendarEvents) !== JSON.stringify(reconciledCal)) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
-                setCalendarEvents(db.calendarEvents);
+                setCalendarEvents(reconciledCal);
               }
             }
             if (Array.isArray(db.libraryMaterials) && db.libraryMaterials.length > 0) {
@@ -6116,7 +6118,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (Array.isArray(data.smsLogs)) setSmsLogs(data.smsLogs);
       if (data.smsGatewayConfig) setSmsGatewayConfig(data.smsGatewayConfig);
       if (data.attendanceRecords) setAttendanceRecords(data.attendanceRecords);
-      if (Array.isArray(data.calendarEvents)) setCalendarEvents(data.calendarEvents);
+      if (Array.isArray(data.calendarEvents)) setCalendarEvents(reconcileDefaultCalendarEvents(data.calendarEvents));
       if (Array.isArray(data.feeHeads)) setFeeHeads(data.feeHeads);
       if (Array.isArray(data.feeInvoices)) setFeeInvoices(data.feeInvoices);
       if (Array.isArray(data.feeReceipts)) setFeeReceipts(data.feeReceipts);

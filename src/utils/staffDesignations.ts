@@ -159,8 +159,8 @@ export const STAFF_DESIGNATIONS: CanonicalStaffDesignation[] = [
     defaultRole: 'employee',
     defaultDepartment: 'office',
     defaultShiftHours: 8,
-    defaultBaseSalary: 8500,
-    defaultOvertimeRatePerHour: 80,
+    defaultBaseSalary: 4000,
+    defaultOvertimeRatePerHour: 25,
     defaultDutiesBn: [
       'প্লে, নার্সারি ও কেজি শ্রেণির শিশুদের যত্ন ও ওয়াশরুম সহায়তা',
       'শ্রেণিকক্ষ ও করিডোর পরিষ্কার-পরিচ্ছন্ন রাখা',

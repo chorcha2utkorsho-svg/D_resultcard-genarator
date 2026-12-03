@@ -852,8 +852,8 @@ export function useGatepassRealtime({
             }
           }
         }
-        // Generous 5m/15m window for unacknowledged live scans so phones waking from background sleep never miss an alert
-        const windowMs = isFirstInit ? 5 * 60 * 1000 : 15 * 60 * 1000;
+        // Generous 6-hour same-day window for unacknowledged live scans so guardians opening the app after a gate scan never miss their child's alert
+        const windowMs = 6 * 60 * 60 * 1000;
         const approxLag =
           typeof rawPayload.serverTime === 'number'
             ? Math.max(0, Math.round(clientNow + (clockOffsetRef.current ?? 0) - rawPayload.serverTime))
@@ -876,6 +876,20 @@ export function useGatepassRealtime({
           );
         }
 
+        const getDhakaDateStr = (val: number | string): string => {
+          try {
+            return new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Asia/Dhaka',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date(val));
+          } catch {
+            return '';
+          }
+        };
+        const serverDayStr = getDhakaDateStr(serverTime);
+
         let newestRecentUnseen: SecurityGatepassLog | null = null;
         for (const item of logs) {
           if (!item || !item.id) continue;
@@ -890,8 +904,11 @@ export function useGatepassRealtime({
               typeof item.serverTimestamp === 'number'
                 ? item.serverTimestamp
                 : new Date(item.timestamp).getTime() || 0;
-            // Play if a fresh scan occurred shortly before connect or during a brief reconnect
-            if (logMs >= serverTime - windowMs && !item.guardianAcknowledged) {
+            const logDayStr = getDhakaDateStr(item.timestamp || logMs);
+            const isRecentOrTodayUnacknowledged =
+              !item.guardianAcknowledged &&
+              (logMs >= serverTime - windowMs || (serverDayStr !== '' && logDayStr === serverDayStr));
+            if (isRecentOrTodayUnacknowledged) {
               if (!newestRecentUnseen) {
                 newestRecentUnseen = item;
               }

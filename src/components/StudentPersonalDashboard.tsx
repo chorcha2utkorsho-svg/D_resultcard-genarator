@@ -1307,6 +1307,72 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         </div>
       )}
 
+      {/* Persistent Today Unacknowledged Gatepass Message Banner (ensures late-opening guardians always see today's message) */}
+      {latestChildAlarm &&
+        !latestChildAlarm.guardianAcknowledged &&
+        !pendingBlockedAlert &&
+        !(isVoiceCurrentlyPlaying || isGuardianAlarmRinging || Boolean(externalLiveRingingAlert)) &&
+        (() => {
+          const getDhakaDay = (ts: string | number) => {
+            try {
+              return new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Dhaka',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }).format(new Date(ts));
+            } catch {
+              return '';
+            }
+          };
+          const isTodayLog =
+            getDhakaDay(latestChildAlarm.timestamp) === getDhakaDay(Date.now());
+          if (!isTodayLog) return null;
+          const msg = buildGuardianVoiceMessage(
+            student,
+            latestChildAlarm.action,
+            latestChildAlarm.examDetails || null
+          );
+          return (
+            <div className="bg-emerald-900 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-emerald-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1.5 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-amber-300">
+                  <BellRing className="w-4 h-4 shrink-0" />
+                  <span>
+                    {latestChildAlarm.scanPurpose === 'exam_attendance'
+                      ? `আজকের পরীক্ষার উপস্থিতি বার্তা (${new Date(latestChildAlarm.timestamp).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true })})`
+                      : latestChildAlarm.action === 'exit'
+                      ? `আজকের প্রস্থান বার্তা (${new Date(latestChildAlarm.timestamp).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true })})`
+                      : `আজকের প্রবেশ বার্তা (${new Date(latestChildAlarm.timestamp).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true })})`}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-emerald-50 leading-relaxed">{msg}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onReplayAlarm(latestChildAlarm)}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4 text-amber-300" />
+                  <span>ভয়েস শুনুন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAcknowledgeAlarm(latestChildAlarm, 'মেসেজ দেখেছি ও নিশ্চিত করলাম')
+                  }
+                  disabled={isSubmittingAck}
+                  className="px-4 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCheck className="w-4 h-4" />
+                  <span>পেয়েছি / নিশ্চিত ✓</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* One-Tap Mobile Audio Unlock Prompt (shown when Cloud Sync is ready or on live server, until AudioContext runs) */}
       {!isHardwareAudioTrulyActive &&
         guardianAudioEnabled &&

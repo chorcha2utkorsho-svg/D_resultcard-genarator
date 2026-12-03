@@ -261,9 +261,10 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
 
   const monthOptions = useMemo(() => getRecentMonths(todayIso, 4), [todayIso]);
 
-  // 1) Staff Live Attendance, Workload & Transparent Salary Generation Computation
+  // 1) Staff Live Attendance, Workload & Transparent Salary Generation Computation (Salaried Staff Only — Investors excluded)
   const {
     staffRows,
+    investorCount,
     presentTodayCount,
     onDutyTodayCount,
     todayTotalWorkedMinutes,
@@ -271,7 +272,13 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     monthlyTotalWorkedMinutes,
     monthlyTotalOvertimeMinutes,
   } = useMemo(() => {
-    const activeStaff = staffAccounts.filter((a) => a && a.status !== 'pending');
+    const activeNonPending = staffAccounts.filter((a) => a && a.status !== 'pending');
+    const investors = activeNonPending.filter(
+      (a) => resolveStaffCategoryKey(a, a.designationBn) === 'education_entrepreneur'
+    );
+    const activeStaff = activeNonPending.filter(
+      (a) => resolveStaffCategoryKey(a, a.designationBn) !== 'education_entrepreneur'
+    );
     const todayAttMap = new Map<string, StaffAttendanceRecord>();
     for (const rec of staffAttendance) {
       if (rec?.date === todayIso && rec.staffId && !todayAttMap.has(rec.staffId)) {
@@ -332,6 +339,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
 
     return {
       staffRows: rows,
+      investorCount: investors.length,
       presentTodayCount: rows.filter((r) => r.isPresentToday).length,
       onDutyTodayCount: rows.filter((r) => r.isOngoingToday).length,
       todayTotalWorkedMinutes: rows.reduce((s, r) => s + r.todayWorkedMinutes, 0),
@@ -351,8 +359,17 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
       const found = staffRows.find((r) => r.staff.id === selectedStaffId);
       if (found) return found;
     }
+    if (designationFilter === 'all') {
+      const defaultEmployeeExample =
+        staffRows.find((r) => r.staff.id === 'staff_aya_khala') ||
+        staffRows.find(
+          (r) => r.staff.role === 'employee' && r.payroll.baseMonthlySalary === 4000
+        ) ||
+        staffRows.find((r) => r.staff.role === 'employee');
+      if (defaultEmployeeExample) return defaultEmployeeExample;
+    }
     return filteredStaffRows[0] || staffRows[0] || null;
-  }, [staffRows, filteredStaffRows, selectedStaffId]);
+  }, [staffRows, filteredStaffRows, selectedStaffId, designationFilter]);
 
   // 2) Student Today Attendance & Overall Financial Recovery (Business Loss Prevention)
   const financeOverview = useMemo(() => {
@@ -1497,8 +1514,8 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                 aria-label="পদবি ফিল্টার"
                 className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
               >
-                <option value="all">সকল পদবি ({toBengaliNumber(staffRows.length)} জন)</option>
-                {STAFF_DESIGNATIONS.map((d) => (
+                <option value="all">সকল বেতনভুক্ত পদবি ({toBengaliNumber(staffRows.length)} জন)</option>
+                {STAFF_DESIGNATIONS.filter((d) => d.key !== 'education_entrepreneur').map((d) => (
                   <option key={d.key} value={d.labelBn}>
                     {d.labelBn}
                   </option>
@@ -1631,7 +1648,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                       {inspectedStaffRow.staff.nameBn}
                     </div>
                     <div className="text-[11px] text-slate-600">
-                      {inspectedStaffRow.normalizedDesignation} · দৈনিক নির্ধারিত শিফট:{' '}
+                      {inspectedStaffRow.staff.role === 'employee' ? 'এমপ্লয়ী' : 'অফিসিয়াল'} ({inspectedStaffRow.normalizedDesignation}) · দৈনিক নির্ধারিত শিফট:{' '}
                       <strong>{toBengaliNumber(inspectedStaffRow.payroll.dailyShiftHours)} ঘণ্টা</strong>
                     </div>
                   </div>
@@ -1645,7 +1662,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                     </div>
                     <div className="flex items-center justify-between">
                       <span>
-                        ২. মাসের কার্যদিবস (শুক্র ও ছুটি বাদে)
+                        ২. মাসের কার্যদিবস (সাপ্তাহিক ও সরকারি ছুটি বাদে)
                       </span>
                       <strong>
                         {toBengaliNumber(inspectedStaffRow.payroll.totalMonthlyWorkingDays)} দিন
@@ -1685,10 +1702,13 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
 
                   <div className="text-[11px] text-slate-600 leading-relaxed pt-1">
                     <strong>হিসাবের নিয়ম:</strong> অনুমোদিত ছুটি ({toBengaliNumber(inspectedStaffRow.payroll.approvedLeaveDays)} দিন) ও সরকারি ছুটিতে বেতন কাটা হয় না। নির্ধারিত শিফট ঘণ্টার বেশি বা ছুটির দিনে কাজ করলে স্বয়ংক্রিয়ভাবে ওভারটাইম যোগ হয়।
+                    {investorCount > 0
+                      ? ` (বিনিয়োগকারী ${toBengaliNumber(investorCount)} জন শিক্ষা উদ্যোক্তা মাসিক বেতনভুক্ত তালিকার বাইরে রাখা হয়েছে।)`
+                      : ''}
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">কোনো স্টাফ পাওয়া যায়নি।</p>
+                <p className="text-xs text-slate-500">কোনো বেতনভুক্ত এমপ্লয়ী পাওয়া যায়নি।</p>
               )}
             </div>
           </div>

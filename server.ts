@@ -1126,6 +1126,7 @@ async function startServer() {
         for (const sl of serverLogs) {
           if (sl && sl.id) logMap.set(sl.id, sl);
         }
+        const mergeNowMs = Date.now();
         for (const il of incomingLogs) {
           if (il && il.id) {
             const existing = logMap.get(il.id);
@@ -1133,13 +1134,23 @@ async function startServer() {
               logMap.set(il.id, {
                 ...il,
                 ...existing,
+                serverTimestamp:
+                  typeof existing.serverTimestamp === 'number'
+                    ? existing.serverTimestamp
+                    : typeof il.serverTimestamp === 'number'
+                    ? il.serverTimestamp
+                    : mergeNowMs,
                 guardianAcknowledged: Boolean(existing.guardianAcknowledged || il.guardianAcknowledged),
                 acknowledgedAt: existing.acknowledgedAt || il.acknowledgedAt,
                 guardianResponse: existing.guardianResponse || il.guardianResponse,
                 acknowledgedBy: existing.acknowledgedBy || il.acknowledgedBy,
               });
             } else {
-              logMap.set(il.id, il);
+              logMap.set(il.id, {
+                ...il,
+                serverTimestamp:
+                  typeof il.serverTimestamp === 'number' ? il.serverTimestamp : mergeNowMs,
+              });
             }
           }
         }
@@ -1294,8 +1305,20 @@ async function startServer() {
         }
       }
 
+      const reconciledCalendarEvents = Array.isArray(incoming.calendarEvents)
+        ? incoming.calendarEvents.map((ev: any) =>
+            ev &&
+            ev.id === 'evt_2026_20' &&
+            ev.startDate === '2026-12-25' &&
+            ev.endDate === '2026-12-31'
+              ? { ...ev, endDate: '2026-12-29' }
+              : ev
+          )
+        : incoming.calendarEvents;
+
       const payload = {
         ...incoming,
+        ...(Array.isArray(reconciledCalendarEvents) ? { calendarEvents: reconciledCalendarEvents } : {}),
         schoolInfo: resolvedSchoolInfo,
         students: normalizedIncomingStudents,
         studentPhotoRegistry: updatedPhotoRegistry,
@@ -2165,6 +2188,8 @@ async function startServer() {
       }
 
       const logs: any[] = Array.isArray(memoryDb?.securityLogs) ? memoryDb.securityLogs : [];
+      const todayDateStr = getSchoolTodayDateStr();
+      const hasStudentTarget = Boolean(studentId || portalId || (classId && roll));
 
       const filtered = logs.filter((l) => {
         const logTime =
@@ -2175,19 +2200,23 @@ async function startServer() {
             : new Date(l.timestamp).getTime() || 0;
         const updatedTime = typeof l.updatedServerTimestamp === 'number' ? l.updatedServerTimestamp : 0;
         const effectiveTime = Math.max(logTime, updatedTime);
-        const matchesTime = since > 0 ? effectiveTime > since : true;
-        const matchesStudent =
-          studentId || portalId || (classId && roll)
-            ? logMatchesTargetStudent(l, studentId, portalId, classId, roll)
-            : true;
-        return matchesTime && matchesStudent;
+        const matchesStudent = hasStudentTarget
+          ? logMatchesTargetStudent(l, studentId, portalId, classId, roll)
+          : true;
+        if (!matchesStudent) return false;
+        const isTodayUnacknowledgedForStudent =
+          role === 'student' &&
+          hasStudentTarget &&
+          !l.guardianAcknowledged &&
+          getSchoolTodayDateStr(l.timestamp) === todayDateStr;
+        const matchesTime = since > 0 ? effectiveTime > since || isTodayUnacknowledgedForStudent : true;
+        return matchesTime;
       });
 
       const totalAcknowledgedCount = logs.filter((l) => l.guardianAcknowledged).length;
       const accounts = role === 'official' ? ensureStarterStaffAccounts(memoryDb) : [];
       const allStaffAtt: any[] =
         role === 'official' && Array.isArray(memoryDb?.staffAttendance) ? memoryDb.staffAttendance : [];
-      const todayDateStr = getSchoolTodayDateStr();
       const todayStaffAtt =
         role === 'official' ? allStaffAtt.filter((r) => r && r.date === todayDateStr).slice(0, 50) : undefined;
       const staffSummary =

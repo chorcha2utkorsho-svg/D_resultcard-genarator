@@ -538,7 +538,7 @@ export const INITIAL_CALENDAR_EVENTS: AcademicCalendarEvent[] = [
     title: 'যিশু খ্রিস্টের জন্মদিন (বড়দিন) ও শীতকালীন অবকাশ',
     type: 'holiday',
     startDate: '2026-12-25',
-    endDate: '2026-12-31',
+    endDate: '2026-12-29',
     description: 'বড়দিন ও বার্ষিক শীতকালীন ছুটি।',
     academicYear: '২০২৬',
     isSchoolClosed: true,
@@ -554,6 +554,20 @@ export const INITIAL_CALENDAR_EVENTS: AcademicCalendarEvent[] = [
     location: 'বিদ্যালয় মিলনায়তন',
   },
 ];
+
+export function reconcileDefaultCalendarEvents(
+  events: AcademicCalendarEvent[]
+): AcademicCalendarEvent[] {
+  if (!Array.isArray(events)) return INITIAL_CALENDAR_EVENTS;
+  return events.map((ev) =>
+    ev &&
+    ev.id === 'evt_2026_20' &&
+    ev.startDate === '2026-12-25' &&
+    ev.endDate === '2026-12-31'
+      ? { ...ev, endDate: '2026-12-29' }
+      : ev
+  );
+}
 
 // ==================== DEFAULT FEE & BILLING DATA ====================
 

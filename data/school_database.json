@@ -7683,7 +7683,7 @@
       "title": "যিশু খ্রিস্টের জন্মদিন (বড়দিন) ও শীতকালীন অবকাশ",
       "type": "holiday",
       "startDate": "2026-12-25",
-      "endDate": "2026-12-31",
+      "endDate": "2026-12-29",
       "description": "বড়দিন ও বার্ষিক শীতকালীন ছুটি।",
       "academicYear": "২০২৬",
       "isSchoolClosed": true
@@ -10819,9 +10819,9 @@
       "phone": "01710000701",
       "password": "AY5826",
       "department": "office",
-      "baseMonthlySalary": 8500,
+      "baseMonthlySalary": 4000,
       "dailyShiftHours": 8,
-      "overtimeHourlyRate": 80,
+      "overtimeHourlyRate": 25,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -10868,5 +10868,22 @@
   "admissionRequests": [],
   "signupInvites": [],
   "_sessionSecret": "81f8fb6019359da9eaeab212e065f2025b517ceb343c59fb12b46a3e808482a3",
-  "_lastUpdated": "2026-12-01T04:58:11.717Z"
+  "_lastUpdated": "2026-12-01T04:58:11.717Z",
+  "devicePresence": [
+    {
+      "id": "staff_ent_prince__server",
+      "accountId": "staff_ent_prince",
+      "role": "official",
+      "portalCode": "DL-DIR-04",
+      "displayName": "প্রিন্স_আকাশমেলা",
+      "activatedViaInvite": false,
+      "pwaInstalled": false,
+      "deviceLocked": false,
+      "audioUnlocked": false,
+      "cloudConnected": true,
+      "devicePlatform": "Desktop",
+      "lastSeenAt": 1796300520684,
+      "updatedAtIso": "2026-12-03T12:22:00.684Z"
+    }
+  ]
 }

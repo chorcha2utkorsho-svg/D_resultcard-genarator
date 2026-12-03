@@ -115,6 +115,12 @@ import {
   useGatepassRealtime,
 } from '../hooks/useGatepassRealtime';
 import { parseJsonApiResponse } from '../utils/apiResponse';
+import {
+  createDeviceSmsUrl,
+  createWhatsAppUrl,
+  formatPhoneNumber,
+  isValidBDMobile,
+} from '../utils/smsHelper';
 
 interface DigitalSecurityGatepassViewProps {
   initialTab?:
@@ -191,6 +197,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     authorizeScannerUid,
     broadcastSecurityLogToCloud,
     examRoutines,
+    smsGatewayConfig,
+    sendSingleSMS,
+    addSMSLog,
   } = useSchool();
   const [scannerCloudConnecting, setScannerCloudConnecting] = useState(false);
   const [copiedScannerUid, setCopiedScannerUid] = useState(false);
@@ -275,6 +284,10 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     viaCloudOnly?: boolean;
     syncError?: 'auth_redirect' | 'static_host' | 'network_error' | 'cloud_permission_denied' | null;
     isSending?: boolean;
+    guardianPhone?: string;
+    smsBody?: string;
+    smsSent?: boolean;
+    smsChannelUsed?: 'gateway' | 'device_sms' | 'whatsapp';
   } | null>(null);
   const [ambiguousCandidates, setAmbiguousCandidates] = useState<Student[]>([]);
   const lastAmbiguousQueryRef = useRef<string>('');
@@ -676,8 +689,33 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
           gateAction,
           activeScannerVoiceSettings
         );
-    const guardianPhone =
-      student.guardianPhone || student.fatherPhone || student.motherPhone || '০১৭০০-০০০০০০';
+    const candidatePhones = [
+      student.guardianPhone,
+      student.fatherPhone,
+      student.motherPhone,
+      student.emergencyPhone,
+    ];
+    const validGuardianPhoneRaw = candidatePhones.find((p) => isValidBDMobile(p)) || '';
+    const guardianPhone = validGuardianPhoneRaw
+      ? formatPhoneNumber(validGuardianPhoneRaw)
+      : (candidatePhones.find((p) => p && String(p).trim().length >= 6)?.trim() || '');
+    const scanTimeBn = new Date(nowIso).toLocaleTimeString('bn-BD', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const gateSmsBody = isExamMode
+      ? `${schoolInfo.name}: প্রিয় অভিভাবক, আপনার সন্তান ${student.nameBn} (রোল: ${toBengaliRoll(student.roll)}, ${classNameBn}) আজ ${scanTimeBn} মিনিটে ${computedExamDetails?.subjectNameBn || 'পরীক্ষা'}-এ উপস্থিত হয়েছে।`
+      : gateAction === 'exit'
+      ? `${schoolInfo.name}: প্রিয় অভিভাবক, আপনার সন্তান ${student.nameBn} (রোল: ${toBengaliRoll(student.roll)}, ${classNameBn}) আজ ${scanTimeBn} মিনিটে বিদ্যালয় থেকে নিরাপদে প্রস্থান করেছে।`
+      : `${schoolInfo.name}: প্রিয় অভিভাবক, আপনার সন্তান ${student.nameBn} (রোল: ${toBengaliRoll(student.roll)}, ${classNameBn}) আজ ${scanTimeBn} মিনিটে নিরাপদে বিদ্যালয়ে প্রবেশ করেছে।`;
+    const canAutoGatewaySms = Boolean(
+      validGuardianPhoneRaw &&
+        smsGatewayConfig?.provider &&
+        smsGatewayConfig.provider !== 'device_sms' &&
+        (smsGatewayConfig.webhookUrl || smsGatewayConfig.apiKey) &&
+        smsSimulationEnabled
+    );
 
     // 1. Play barcode scanner beep tone unless already played on scan detection
     if (soundBeepEnabled && !options.skipBeep) {
@@ -700,7 +738,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       timestamp: nowIso,
       guardianPhone,
       voiceDispatched: Boolean(voiceEnabled || options.forceVoice),
-      smsDispatched: smsSimulationEnabled,
+      smsDispatched: canAutoGatewaySms,
       status: 'verified',
       operatorNote: computedExamDetails
         ? `পরীক্ষায় উপস্থিতি নিশ্চিত · ${computedExamDetails.subjectNameBn} · শেষ ${computedExamDetails.endTimeBn}`
@@ -765,7 +803,28 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       logPayload: newLogRecord,
       syncError: null,
       isSending: true,
+      guardianPhone: validGuardianPhoneRaw ? guardianPhone : '',
+      smsBody: gateSmsBody,
+      smsSent: canAutoGatewaySms,
+      smsChannelUsed: canAutoGatewaySms ? 'gateway' : undefined,
     });
+
+    if (canAutoGatewaySms && validGuardianPhoneRaw) {
+      void sendSingleSMS(guardianPhone, gateSmsBody, `${student.nameBn} (অভিভাবক)`, {
+        roll: student.roll,
+        className: classNameBn,
+        messageType: 'notice',
+        channel: 'gateway',
+      }).then((res) => {
+        if (res.success) {
+          setLastScanDispatchInfo((prev) =>
+            prev && prev.logPayload?.id === newLogRecord.id
+              ? { ...prev, smsSent: true, smsChannelUsed: 'gateway' }
+              : prev
+          );
+        }
+      });
+    }
 
     const mirrorScanToSiblingOrigin = async (): Promise<number> => {
       if (!siblingPreOrigin) return 0;
@@ -809,7 +868,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
         if (parsed.staticHostNoBackend) {
           const deliveredAny = Math.max(mirrorDelivered, cloudGuardianCount);
-          setLastScanDispatchInfo({
+          setLastScanDispatchInfo((prev) => ({
+            ...(prev || {}),
             student,
             deliveredCount: deliveredAny,
             serverHost: currentServerHost,
@@ -821,7 +881,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               : cloudRes.ok || mirrorDelivered > 0
               ? null
               : 'static_host',
-          });
+            isSending: false,
+            guardianPhone: prev?.guardianPhone ?? (validGuardianPhoneRaw ? guardianPhone : ''),
+            smsBody: prev?.smsBody ?? gateSmsBody,
+            smsSent: prev?.smsSent ?? canAutoGatewaySms,
+          }));
           setScanSuccessToast((prev) =>
             prev?.id === toastId
               ? {
@@ -835,7 +899,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         }
         if (parsed.authRedirected) {
           const deliveredAny = Math.max(mirrorDelivered, cloudGuardianCount);
-          setLastScanDispatchInfo({
+          setLastScanDispatchInfo((prev) => ({
+            ...(prev || {}),
             student,
             deliveredCount: deliveredAny,
             serverHost: currentServerHost,
@@ -846,7 +911,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               : cloudRes.ok || mirrorDelivered > 0
               ? null
               : 'auth_redirect',
-          });
+            isSending: false,
+            guardianPhone: prev?.guardianPhone ?? (validGuardianPhoneRaw ? guardianPhone : ''),
+            smsBody: prev?.smsBody ?? gateSmsBody,
+            smsSent: prev?.smsSent ?? canAutoGatewaySms,
+          }));
           setScanSuccessToast((prev) =>
             prev?.id === toastId
               ? {
@@ -864,7 +933,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             return dispatchScanToServer(1);
           }
           const deliveredAny = Math.max(mirrorDelivered, cloudGuardianCount);
-          setLastScanDispatchInfo({
+          setLastScanDispatchInfo((prev) => ({
+            ...(prev || {}),
             student,
             deliveredCount: deliveredAny,
             serverHost: currentServerHost,
@@ -875,7 +945,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               : cloudRes.ok || mirrorDelivered > 0
               ? null
               : 'network_error',
-          });
+            isSending: false,
+            guardianPhone: prev?.guardianPhone ?? (validGuardianPhoneRaw ? guardianPhone : ''),
+            smsBody: prev?.smsBody ?? gateSmsBody,
+            smsSent: prev?.smsSent ?? canAutoGatewaySms,
+          }));
           setScanSuccessToast((prev) =>
             prev?.id === toastId
               ? {
@@ -897,7 +971,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         const localDelivered =
           typeof data?.deliveredLiveSubscribers === 'number' ? data.deliveredLiveSubscribers : 0;
         const totalDelivered = Math.max(localDelivered + mirrorDelivered, cloudGuardianCount);
-        setLastScanDispatchInfo({
+        setLastScanDispatchInfo((prev) => ({
+          ...(prev || {}),
           student,
           deliveredCount: totalDelivered,
           serverHost: currentServerHost,
@@ -905,7 +980,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
           verifiedAt: nowIso,
           logPayload: data?.log || newLogRecord,
           syncError: cloudDenied && totalDelivered === 0 ? 'cloud_permission_denied' : null,
-        });
+          isSending: false,
+          guardianPhone: prev?.guardianPhone ?? (validGuardianPhoneRaw ? guardianPhone : ''),
+          smsBody: prev?.smsBody ?? gateSmsBody,
+          smsSent: prev?.smsSent ?? canAutoGatewaySms,
+        }));
         setScanSuccessToast((prev) =>
           prev?.id === toastId
             ? {
@@ -929,7 +1008,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         const cloudRes = await cloudPushPromise;
         const cloudGuardianCount = cloudRes.ok ? (cloudRes.guardianCount || 0) : 0;
         const cloudDenied = Boolean(cloudUser?.emailVerified && !cloudRes.ok);
-        setLastScanDispatchInfo({
+        setLastScanDispatchInfo((prev) => ({
+          ...(prev || {}),
           student,
           deliveredCount: cloudGuardianCount,
           serverHost: currentServerHost,
@@ -940,7 +1020,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             : cloudRes.ok
             ? null
             : 'network_error',
-        });
+          isSending: false,
+          guardianPhone: prev?.guardianPhone ?? (validGuardianPhoneRaw ? guardianPhone : ''),
+          smsBody: prev?.smsBody ?? gateSmsBody,
+          smsSent: prev?.smsSent ?? canAutoGatewaySms,
+        }));
         setScanSuccessToast((prev) =>
           prev?.id === toastId
             ? {
@@ -1977,14 +2061,32 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     if (!hasSeededCloudLogsRef.current) {
       hasSeededCloudLogsRef.current = true;
       const nowMs = Date.now();
+      const sameDayWindowMs = 6 * 60 * 60 * 1000;
+      const getDhakaDay = (val: number | string) => {
+        try {
+          return new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Dhaka',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).format(new Date(val));
+        } catch {
+          return '';
+        }
+      };
+      const todayDayStr = getDhakaDay(nowMs);
       let recentLog: SecurityGatepassLog | null = null;
       for (const l of childLogs) {
         const logTimeMs = l.serverTimestamp || new Date(l.timestamp).getTime() || 0;
         markGatepassLogSeen(l.id);
         if (!hasPlayedGuardianVoiceLog(l.id)) {
-          if (!recentLog && nowMs - logTimeMs <= 45000 && nowMs - logTimeMs >= -5000 && !l.guardianAcknowledged) {
+          const isRecentOrTodayUnack =
+            !l.guardianAcknowledged &&
+            (nowMs - logTimeMs <= sameDayWindowMs ||
+              (todayDayStr !== '' && getDhakaDay(l.timestamp || logTimeMs) === todayDayStr));
+          if (!recentLog && isRecentOrTodayUnack) {
             recentLog = l;
-          } else {
+          } else if (l.guardianAcknowledged || (todayDayStr !== '' && getDhakaDay(l.timestamp || logTimeMs) !== todayDayStr)) {
             markGuardianVoiceLogPlayed(l.id);
           }
         }
@@ -2784,9 +2886,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             ? `✓ অভিভাবকের উত্তর এসেছে (${liveLog.acknowledgedBy || 'অভিভাবক'}): "${liveLog.guardianResponse || 'নিশ্চিত'}"`
                             : lastScanDispatchInfo.deliveredCount > 0
                             ? `✓ ${lastScanDispatchInfo.student.nameBn}-এর ফোনে লাইভ এলার্ম পাঠানো হয়েছে (${toBengaliNumber(lastScanDispatchInfo.deliveredCount)} জন অনলাইন)!`
+                            : lastScanDispatchInfo.smsSent
+                            ? `✓ ${lastScanDispatchInfo.student.nameBn}-এর অভিভাবকে SMS/বার্তা পাঠানো হয়েছে (${lastScanDispatchInfo.guardianPhone || 'নম্বর'})`
                             : lastScanDispatchInfo.viaCloudOnly
-                            ? `☁ ক্লাউডে স্ক্যান সেভ হয়েছে — তবে ${lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ফোনে এখনো "Google ক্লাউড সিঙ্ক" যুক্ত করা হয়নি!`
-                            : `⚠ সার্ভারে সেভ হয়েছে — তবে এই সার্ভারে ${lastScanDispatchInfo.student.nameBn}-এর ফোন অনলাইন নেই!`}
+                            ? `☁ ক্লাউডে স্ক্যান সেভ হয়েছে — তবে ${lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ফোনে এখনো অ্যাপ চালু নেই${lastScanDispatchInfo.guardianPhone ? ' (নিচে থেকে SMS পাঠান)' : ' ও মোবাইল নম্বরও নেই'}`
+                            : `⚠ সার্ভারে সেভ হয়েছে — তবে ${lastScanDispatchInfo.student.nameBn}-এর অ্যাপ অনলাইন নেই${lastScanDispatchInfo.guardianPhone ? ' (নিচে থেকে SMS/WhatsApp পাঠান)' : ' ও মোবাইল নম্বরও নেই!'}`}
                         </div>
                       );
                     })()}
@@ -3608,28 +3712,36 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                               </div>
                             </>
                           ) : lastScanDispatchInfo.deliveredCount > 0 ? (
-                            <div className="font-bold">
-                              ✓ {toBengaliNumber(lastScanDispatchInfo.deliveredCount)}টি সংযুক্ত অভিভাবক ড্যাশবোর্ডে লাইভ এলার্ম পাঠানো হয়েছে — অভিভাবকের উত্তরের অপেক্ষায়...
+                            <div className="space-y-0.5">
+                              <div className="font-bold">
+                                ✓ {toBengaliNumber(lastScanDispatchInfo.deliveredCount)}টি সংযুক্ত অভিভাবক ড্যাশবোর্ডে লাইভ এলার্ম পাঠানো হয়েছে — অভিভাবকের উত্তরের অপেক্ষায়...
+                              </div>
+                              {lastScanDispatchInfo.smsSent && lastScanDispatchInfo.guardianPhone && (
+                                <div className="text-[11px] text-emerald-200">
+                                  ✓ সাথে {lastScanDispatchInfo.guardianPhone} নম্বরে SMS বার্তাও প্রেরণ/লগ করা হয়েছে।
+                                </div>
+                              )}
                             </div>
                           ) : lastScanDispatchInfo.viaCloudOnly ? (
                             <>
                               <div className="font-bold">
-                                ☁ Google ক্লাউডে স্ক্যান ও হাজিরা সেভ হয়েছে — তবে {lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ফোনে এখনো "Google ক্লাউড সিঙ্ক" যুক্ত হয়নি!
+                                ☁ Google ক্লাউডে স্ক্যান ও হাজিরা সেভ হয়েছে — তবে {lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ফোনে এখনো "Google ক্লাউড সিঙ্ক" চালু হয়নি!
                               </div>
                               <div className="text-[11px] opacity-90">
-                                অভিভাবক উনার ফোনে অ্যাপ খুলে "ধাপ ১ · Google ক্লাউড সিঙ্ক চালু করুন" এবং "ধাপ ২ · ভয়েস এলার্ম চালু করুন" বাটনে একবার ট্যাপ করলেই প্রতিটি স্ক্যান সরাসরি বেজে উঠবে।
+                                {lastScanDispatchInfo.guardianPhone
+                                  ? `অভিভাবক অ্যাপ না খুলে থাকলেও ডানদিকের "SMS পাঠান" বা "WhatsApp পাঠান" বাটনে ট্যাপ করে তাৎক্ষণিক বার্তা পাঠান (${lastScanDispatchInfo.guardianPhone})।`
+                                  : `⚠ সতর্কতা: শিক্ষার্থীর প্রোফাইলে অভিভাবকের মোবাইল নম্বর সংরক্ষিত নেই — তাই SMS পাঠানো সম্ভব হয়নি!`}
                               </div>
                             </>
                           ) : (
                             <>
                               <div className="font-bold">
-                                সার্ভারে স্ক্যান ও হাজিরা সেভ হয়েছে — তবে এই সার্ভারে ({lastScanDispatchInfo.serverHost}
-                                {lastScanDispatchInfo.serverInstanceId || liveServerHealth.serverInstanceId
-                                  ? ` • ${lastScanDispatchInfo.serverInstanceId || liveServerHealth.serverInstanceId}`
-                                  : ''}) {lastScanDispatchInfo.student.nameBn}-এর কোনো অভিভাবক ফোন অনলাইন নেই
+                                সার্ভারে স্ক্যান ও হাজিরা সেভ হয়েছে — তবে {lastScanDispatchInfo.student.nameBn}-এর অভিভাবক ড্যাশবোর্ড বর্তমানে অনলাইন নেই
                               </div>
                               <div className="text-[11px] opacity-90">
-                                অভিভাবকের স্মার্টফোনটি ঠিক একই ঠিকানায় ({lastScanDispatchInfo.serverHost}) সাইন-ইন থাকা অবস্থায় খোলা রাখুন এবং "ভয়েস এলার্ম চালু করুন" বাটনে ট্যাপ করুন। প্রয়োজনে নিচের QR বাটন থেকে সরাসরি লিংক দিন।
+                                {lastScanDispatchInfo.guardianPhone
+                                  ? `অভিভাবকের ফোন (${lastScanDispatchInfo.guardianPhone}) অ্যাপে যুক্ত না থাকলে ডানদিকের "SMS পাঠান" বা "WhatsApp পাঠান" বাটনে ক্লিক করে সরাসরি মেসেজ পাঠান অথবা QR লিংক দিন।`
+                                  : `⚠ সতর্কতা: ${lastScanDispatchInfo.student.nameBn}-এর প্রোফাইলে অভিভাবকের কোনো বৈধ মোবাইল নম্বর সংরক্ষিত নেই, এবং অ্যাপও খোলা নেই — তাই অভিভাবক মেসেজ পাননি!`}
                               </div>
                             </>
                           )}
@@ -3637,7 +3749,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                       </div>
 
                       {lastScanDispatchInfo.syncError ? (
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <button
                             type="button"
                             onClick={() => handleVerifyStudent(lastScanDispatchInfo.student, { skipBeep: true, forceVoice: false })}
@@ -3653,35 +3765,101 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             পেজ রিলোড করুন
                           </button>
                         </div>
-                      ) : !isAcked && lastScanDispatchInfo.deliveredCount === 0 ? (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBridgeTargetStudentId(lastScanDispatchInfo.student.id);
-                              setShowGuardianQrBridge(true);
-                            }}
-                            className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <QrCode className="w-3.5 h-3.5 text-amber-300" />
-                            <span>QR দেখুন</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyGuardianLink(lastScanDispatchInfo.student)}
-                            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                              copiedGuardianLinkId === lastScanDispatchInfo.student.id
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                            }`}
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>
-                              {copiedGuardianLinkId === lastScanDispatchInfo.student.id
-                                ? 'লিংক কপি হয়েছে ✓'
-                                : 'লিংক কপি'}
-                            </span>
-                          </button>
+                      ) : !isAcked ? (
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {lastScanDispatchInfo.guardianPhone && lastScanDispatchInfo.smsBody && (
+                            <>
+                              <a
+                                href={createDeviceSmsUrl(
+                                  lastScanDispatchInfo.guardianPhone,
+                                  lastScanDispatchInfo.smsBody
+                                )}
+                                onClick={() => {
+                                  const clsName =
+                                    classes.find((c) => c.id === lastScanDispatchInfo.student.classId)?.nameBn ||
+                                    'শ্রেণি';
+                                  addSMSLog({
+                                    recipientPhone: lastScanDispatchInfo.guardianPhone!,
+                                    recipientName: `${lastScanDispatchInfo.student.nameBn} (অভিভাবক)`,
+                                    studentRoll: lastScanDispatchInfo.student.roll,
+                                    className: clsName,
+                                    messageType: 'notice',
+                                    messageText: lastScanDispatchInfo.smsBody!,
+                                    status: 'sent',
+                                    channel: 'device_sms',
+                                  });
+                                  setLastScanDispatchInfo((prev) =>
+                                    prev ? { ...prev, smsSent: true, smsChannelUsed: 'device_sms' } : prev
+                                  );
+                                }}
+                                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                <span>{lastScanDispatchInfo.smsSent ? 'SMS লগড ✓' : 'SMS পাঠান'}</span>
+                              </a>
+                              <a
+                                href={createWhatsAppUrl(
+                                  lastScanDispatchInfo.guardianPhone,
+                                  lastScanDispatchInfo.smsBody
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => {
+                                  const clsName =
+                                    classes.find((c) => c.id === lastScanDispatchInfo.student.classId)?.nameBn ||
+                                    'শ্রেণি';
+                                  addSMSLog({
+                                    recipientPhone: lastScanDispatchInfo.guardianPhone!,
+                                    recipientName: `${lastScanDispatchInfo.student.nameBn} (অভিভাবক)`,
+                                    studentRoll: lastScanDispatchInfo.student.roll,
+                                    className: clsName,
+                                    messageType: 'notice',
+                                    messageText: lastScanDispatchInfo.smsBody!,
+                                    status: 'sent',
+                                    channel: 'whatsapp',
+                                  });
+                                  setLastScanDispatchInfo((prev) =>
+                                    prev ? { ...prev, smsSent: true, smsChannelUsed: 'whatsapp' } : prev
+                                  );
+                                }}
+                                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-green-700 hover:bg-green-800 text-white flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                <span>WhatsApp</span>
+                              </a>
+                            </>
+                          )}
+                          {lastScanDispatchInfo.deliveredCount === 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBridgeTargetStudentId(lastScanDispatchInfo.student.id);
+                                  setShowGuardianQrBridge(true);
+                                }}
+                                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <QrCode className="w-3.5 h-3.5 text-amber-300" />
+                                <span>QR দেখুন</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyGuardianLink(lastScanDispatchInfo.student)}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                                  copiedGuardianLinkId === lastScanDispatchInfo.student.id
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                                }`}
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>
+                                  {copiedGuardianLinkId === lastScanDispatchInfo.student.id
+                                    ? 'লিংক কপি হয়েছে ✓'
+                                    : 'লিংক কপি'}
+                                </span>
+                              </button>
+                            </>
+                          )}
                         </div>
                       ) : null}
                     </div>

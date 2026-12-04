@@ -32,6 +32,7 @@ import { InviteSignupView } from './components/InviteSignupView';
 import { InviteLinkManager } from './components/InviteLinkManager';
 import { ExpatEntrepreneurView } from './components/ExpatEntrepreneurView';
 import { OfficialExecutiveDashboard } from './components/OfficialExecutiveDashboard';
+import { StaffProfileDirectoryView } from './components/StaffProfileDirectoryView';
 import { PortalAuthSession, Student } from './types';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber } from './utils/bengali';
 import { resolveLinkedChildrenForAccount } from './utils/linkedChildren';
@@ -56,6 +57,7 @@ import {
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from './utils/staffDesignations';
+import { normalizePartnerDisplayName } from './utils/staffDirectorySeed';
 import { useGatepassRealtime } from './hooks/useGatepassRealtime';
 import {
   isMobileAudioUnlocked,
@@ -75,6 +77,7 @@ import {
   isPwaStandaloneInstalled,
 } from './utils/inviteToken';
 import { upsertDevicePresenceInFirestore } from './services/firestoreSyncService';
+import { isFirestoreWriteQuotaExhausted } from './firebase';
 import { BellRing, Eye, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
@@ -230,9 +233,13 @@ function MainContent() {
     }
 
     if (devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') {
-      const target =
-        previewEntrepreneurs.find((e) => e.id === devPreview.targetId) || previewEntrepreneurs[0];
       const forceExpat = devPreview.mode === 'expat_entrepreneur';
+      const target =
+        previewEntrepreneurs.find((e) => e.id === devPreview.targetId) ||
+        (forceExpat
+          ? previewEntrepreneurs.find((e) => e.isExpatInvestor)
+          : previewEntrepreneurs.find((e) => !e.isExpatInvestor)) ||
+        previewEntrepreneurs[0];
       if (target) {
         return {
           role: 'official',
@@ -244,18 +251,22 @@ function MainContent() {
           staffCode: target.staffCode,
           indexNo: target.indexNo,
           isAlsoTeacher: target.isAlsoTeacher,
-          isExpatInvestor: forceExpat,
+          isExpatInvestor: forceExpat || Boolean(target.isExpatInvestor),
+          ...(typeof target.profitSharePct === 'number'
+            ? { profitSharePct: target.profitSharePct }
+            : {}),
           linkedStudentIds: target.linkedStudentIds,
         };
       }
       return {
         role: 'official',
-        accountId: 'staff_ent_didar',
-        displayName: 'দিদার',
+        accountId: forceExpat ? 'staff_ent_altaf' : 'staff_ent_didar',
+        displayName: forceExpat ? 'আলতাফ প্রধান' : 'দিদার',
         subLabel: 'শিক্ষা উদ্যোক্তা',
         designationBn: 'শিক্ষা উদ্যোক্তা',
         categoryKey: 'education_entrepreneur',
-        staffCode: 'DL-DIR-01',
+        staffCode: forceExpat ? 'DL-DIR-05' : 'DL-DIR-01',
+        ...(forceExpat ? { indexNo: 'EXP-ALTAF', profitSharePct: 25 } : {}),
         isExpatInvestor: forceExpat,
       };
     }
@@ -310,6 +321,24 @@ function MainContent() {
       };
     }
 
+    if (authSession.role !== 'student') {
+      const matched = staffAccounts.find(
+        (a) =>
+          a.id === authSession.accountId ||
+          (authSession.staffCode &&
+            a.staffCode.toUpperCase() === authSession.staffCode.toUpperCase())
+      );
+      const resolvedName =
+        normalizePartnerDisplayName(
+          matched?.id || authSession.accountId,
+          matched?.staffCode || authSession.staffCode || authSession.indexNo,
+          matched?.nameBn || authSession.displayName
+        ) || authSession.displayName;
+      if (resolvedName && resolvedName !== authSession.displayName) {
+        return { ...authSession, displayName: resolvedName };
+      }
+    }
+
     return authSession;
   }, [
     authSession,
@@ -321,7 +350,36 @@ function MainContent() {
     previewEmployees,
     previewStudents,
     classes,
+    staffAccounts,
   ]);
+
+  useEffect(() => {
+    if (!authSession || authSession.role === 'student') return;
+    const matched = staffAccounts.find(
+      (a) =>
+        a.id === authSession.accountId ||
+        (authSession.staffCode &&
+          a.staffCode.toUpperCase() === authSession.staffCode.toUpperCase())
+    );
+    const resolvedName =
+      normalizePartnerDisplayName(
+        matched?.id || authSession.accountId,
+        matched?.staffCode || authSession.staffCode || authSession.indexNo,
+        matched?.nameBn || authSession.displayName
+      ) || authSession.displayName;
+    if (resolvedName && resolvedName !== authSession.displayName) {
+      const updated = { ...authSession, displayName: resolvedName };
+      setAuthSession(updated);
+      try {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // Ignore storage error
+      }
+      if (isDeviceLocked) {
+        void lockDeviceToSession(updated);
+      }
+    }
+  }, [authSession, staffAccounts, isDeviceLocked]);
 
   const signedInStaffObj =
     effectiveSession && effectiveSession.role !== 'student'
@@ -508,6 +566,22 @@ function MainContent() {
     let lastSig = '';
     let lastSentMs = 0;
 
+    const fsPresenceCacheKey = `dlikon_fs_presence_v1:${authSession.accountId}:${cloudUser?.uid || ''}`;
+    let lastFsSig = '';
+    let lastFsSentMs = 0;
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = window.sessionStorage.getItem(fsPresenceCacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached) as { sig?: string; ts?: number };
+          lastFsSig = typeof parsed.sig === 'string' ? parsed.sig : '';
+          lastFsSentMs = typeof parsed.ts === 'number' ? parsed.ts : 0;
+        }
+      } catch {
+        // Ignore storage error
+      }
+    }
+
     const sendTelemetry = async (force = false) => {
       if (cancelled) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -539,7 +613,24 @@ function MainContent() {
         lastSeenAt: now,
       };
 
-      if (cloudUser?.emailVerified) {
+      const shouldWriteFirestorePresence =
+        Boolean(cloudUser?.emailVerified) &&
+        !isFirestoreWriteQuotaExhausted() &&
+        (sig !== lastFsSig || now - lastFsSentMs >= 15 * 60 * 1000);
+
+      if (shouldWriteFirestorePresence && cloudUser) {
+        lastFsSig = sig;
+        lastFsSentMs = now;
+        if (typeof window !== 'undefined') {
+          try {
+            window.sessionStorage.setItem(
+              fsPresenceCacheKey,
+              JSON.stringify({ sig, ts: now })
+            );
+          } catch {
+            // Ignore storage error
+          }
+        }
         upsertDevicePresenceInFirestore(payload, cloudUser).catch(() => {});
       }
 
@@ -595,9 +686,9 @@ function MainContent() {
     syncHealth,
   ]);
 
-  // Verify Official session token against active server API (clears stale/pre-restart tokens cleanly)
+  // Verify Official session token against active server API (clears stale/expired tokens cleanly without logging out tokenless fallback sessions)
   useEffect(() => {
-    if (!authSession || authSession.role !== 'official') return;
+    if (!authSession || authSession.role !== 'official' || !authSession.sessionToken) return;
     let active = true;
     safeFetchJson(
       '/api/auth/verify-official-session',
@@ -871,6 +962,9 @@ function MainContent() {
         window.history.replaceState({}, '', window.location.pathname);
       }
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionWithVersion));
+      if (sessionWithVersion.role === 'official') {
+        window.dispatchEvent(new Event('dlikon-official-session-updated'));
+      }
       if (session.role === 'student' && matchedStudent) {
         localStorage.setItem('dlikon_guardian_paired_student_id', matchedStudent.id);
         localStorage.setItem('dlikon_pwa_guardian_mode', 'true');
@@ -1090,7 +1184,7 @@ function MainContent() {
                   >
                     {previewEntrepreneurs.map((ent) => (
                       <option key={ent.id} value={ent.id}>
-                        {ent.nameBn} ({ent.staffCode})
+                        {ent.nameBn} ({ent.staffCode}){ent.isExpatInvestor ? ' · প্রবাসী উদ্যোক্তা' : ''}
                       </option>
                     ))}
                   </select>
@@ -1525,6 +1619,12 @@ function MainContent() {
             )}
             {currentTab === 'staff_management' && (
               <StaffManagementView canApproveLeaves={isEffectivePrincipal} />
+            )}
+            {currentTab === 'staff_profiles' && (
+              <StaffProfileDirectoryView
+                canEditAllProfiles={!effectiveIsExpatInvestor}
+                onNavigate={(tab) => setCurrentTab(tab)}
+              />
             )}
             {currentTab === 'subjects' && (
               <SubjectManagementView onNavigate={(tab) => setCurrentTab(tab)} />

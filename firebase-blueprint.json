@@ -270,12 +270,20 @@
           "type": "string",
           "maxLength": 40
         },
+        "indexNo": {
+          "type": "string",
+          "maxLength": 64
+        },
         "role": {
           "type": "string",
           "enum": ["official", "employee"],
           "maxLength": 16
         },
         "nameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "nameEn": {
           "type": "string",
           "maxLength": 160
         },
@@ -300,12 +308,112 @@
           "type": "string",
           "maxLength": 32
         },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
         "status": {
           "type": "string",
           "enum": ["active", "pending"],
           "maxLength": 16
         },
         "unlockEpoch": {
+          "type": "number"
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 180000
+        },
+        "signatureUrl": {
+          "type": "string",
+          "maxLength": 180000
+        },
+        "fatherOrHusbandName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "motherName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "gender": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "bloodGroup": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "nidNumber": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "passportNumber": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "nationality": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "expatCountry": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "presentAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "permanentAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "emergencyContactName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "emergencyPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "qualification": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "subjectSpecialty": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "experienceYears": {
+          "type": "number"
+        },
+        "joiningDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "bankAccountInfo": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bioNote": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "profileUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isAlsoTeacher": {
+          "type": "boolean"
+        },
+        "isExpatInvestor": {
+          "type": "boolean"
+        },
+        "profitSharePct": {
           "type": "number"
         },
         "ownerUid": {

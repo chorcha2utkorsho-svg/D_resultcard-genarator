@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -8,10 +8,13 @@ import {
   Globe2,
   GraduationCap,
   Heart,
+  Printer,
   Receipt,
   TrendingUp,
+  UserCheck,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
@@ -21,6 +24,15 @@ import {
   getDesignationMeta,
   getDhakaTodayIso,
 } from '../utils/staffDesignations';
+import {
+  getStaffProfileCompleteness,
+  isValidStaffImageRef,
+  resolvePrincipalDisplayName,
+  resolvePrincipalSignatureUrl,
+} from '../utils/staffProfile';
+import { StaffProfileEditorModal } from './StaffProfileEditorModal';
+import { StaffIDCardSlip } from './StaffIDCardSlip';
+import { StaffCertificateModal } from './StaffCertificateModal';
 
 interface ExpatEntrepreneurViewProps {
   session: PortalAuthSession;
@@ -51,6 +63,10 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
 
   const todayIso = getDhakaTodayIso();
   const currentMonthIso = todayIso.slice(0, 7);
+
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showIdCardModal, setShowIdCardModal] = useState(false);
+  const [showCertModal, setShowCertModal] = useState(false);
 
   const staffProfile = useMemo(
     () => staffAccounts.find((a) => a.id === session.accountId),
@@ -223,36 +239,86 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
       {/* 1. Expat Entrepreneur Executive Header */}
       <section className="bg-gradient-to-br from-[#0A1936] via-[#132952] to-[#0B2242] rounded-2xl p-6 sm:p-8 text-white border border-indigo-400/20 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400 text-slate-950 font-bold">
-                <Globe2 className="w-3.5 h-3.5" />
-                প্রবাসী শিক্ষা উদ্যোক্তা পোর্টাল
-              </span>
-              <span className="font-mono text-slate-300 bg-white/10 px-2 py-0.5 rounded">
-                আইডি: {session.staffCode || 'DL-DIR'}
-              </span>
-              {session.indexNo && (
-                <span className="font-mono text-amber-200 bg-white/10 px-2 py-0.5 rounded">
-                  ইনডেক্স: {session.indexNo}
+          <div className="flex items-start gap-4">
+            {staffProfile && (
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(true)}
+                title="প্রোফাইল ও ছবি দেখুন বা আপডেট করুন"
+                className="w-16 h-20 rounded-xl bg-white/10 border-2 border-amber-400/60 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-amber-300 transition"
+              >
+                {isValidStaffImageRef(staffProfile.avatarUrl) ? (
+                  <img
+                    src={staffProfile.avatarUrl}
+                    alt={staffProfile.nameBn}
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <Globe2 className="w-7 h-7 text-amber-300" />
+                )}
+              </button>
+            )}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400 text-slate-950 font-bold">
+                  <Globe2 className="w-3.5 h-3.5" />
+                  প্রবাসী শিক্ষা উদ্যোক্তা পোর্টাল
                 </span>
-              )}
-              {sharePct > 0 && (
-                <span className="font-bold text-emerald-300 bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 rounded">
-                  নির্ধারিত শেয়ার: {toBengaliNumber(sharePct)}%
+                <span className="font-mono text-slate-300 bg-white/10 px-2 py-0.5 rounded">
+                  আইডি: {session.staffCode || 'DL-DIR'}
                 </span>
-              )}
-            </div>
+                {session.indexNo && (
+                  <span className="font-mono text-amber-200 bg-white/10 px-2 py-0.5 rounded">
+                    ইনডেক্স: {session.indexNo}
+                  </span>
+                )}
+                {sharePct > 0 && (
+                  <span className="font-bold text-emerald-300 bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 rounded">
+                    নির্ধারিত শেয়ার: {toBengaliNumber(sharePct)}%
+                  </span>
+                )}
+              </div>
 
-            <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white">
-              {session.displayName}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-200 max-w-2xl leading-relaxed">
-              {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'} ({selectedYear}) — দূর থেকে প্রতিষ্ঠানের দৈনন্দিন একাডেমিক অগ্রগতি, উপস্থিতি, ফি আদায় ও নির্ধারিত লভ্যাংশ বণ্টন সরাসরি পর্যবেক্ষণ করুন।
-            </p>
+              <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white">
+                {staffProfile?.nameBn || session.displayName}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-200 max-w-2xl leading-relaxed">
+                {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'} ({selectedYear}) — দূর থেকে প্রতিষ্ঠানের দৈনন্দিন একাডেমিক অগ্রগতি, উপস্থিতি, ফি আদায় ও নির্ধারিত লভ্যাংশ বণ্টন সরাসরি পর্যবেক্ষণ করুন।
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {staffProfile && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  <span>
+                    আমার প্রোফাইল ({toBengaliNumber(getStaffProfileCompleteness(staffProfile).percentage)}%)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowIdCardModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <CreditCard className="w-4 h-4 text-amber-300" />
+                  <span>আইডি কার্ড</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCertModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Award className="w-4 h-4 text-amber-300" />
+                  <span>উদ্যোক্তা সনদ</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('daily_report')}
@@ -501,6 +567,83 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
           </table>
         </div>
       </section>
+
+      {staffProfile && showProfileModal && (
+        <StaffProfileEditorModal
+          staff={staffProfile}
+          canEditOfficialMeta
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {staffProfile && showCertModal && (
+        <StaffCertificateModal
+          staff={staffProfile}
+          schoolInfo={schoolInfo}
+          principalSignatureUrl={resolvePrincipalSignatureUrl(staffAccounts, schoolInfo)}
+          principalNameBn={resolvePrincipalDisplayName(staffAccounts)}
+          onClose={() => setShowCertModal(false)}
+          onOpenProfileEditor={() => {
+            setShowCertModal(false);
+            setShowProfileModal(true);
+          }}
+        />
+      )}
+
+      {staffProfile && showIdCardModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs overflow-y-auto p-4 print:p-0 print:bg-white print:static print:overflow-visible">
+          <div className="max-w-2xl mx-auto space-y-4">
+            <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3 shadow-lg">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  প্রবাসী উদ্যোক্তা আইডি কার্ড — {staffProfile.nameBn}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  মাস্টার প্রোফাইল থেকে ছবি ও তথ্য স্বয়ংক্রিয়ভাবে যুক্ত হয়েছে
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-[#0F1E3D] hover:bg-slate-800 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>প্রিন্ট / PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowIdCardModal(false)}
+                  aria-label="বন্ধ করুন"
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl p-6 shadow-xl flex flex-wrap items-center justify-center gap-6 print:shadow-none">
+              <StaffIDCardSlip
+                staff={staffProfile}
+                schoolInfo={schoolInfo}
+                side="front"
+                principalSignatureUrl={resolvePrincipalSignatureUrl(staffAccounts, schoolInfo)}
+                principalNameBn={resolvePrincipalDisplayName(staffAccounts)}
+                onOpenProfileEditor={() => {
+                  setShowIdCardModal(false);
+                  setShowProfileModal(true);
+                }}
+              />
+              <StaffIDCardSlip
+                staff={staffProfile}
+                schoolInfo={schoolInfo}
+                side="back"
+                principalSignatureUrl={resolvePrincipalSignatureUrl(staffAccounts, schoolInfo)}
+                principalNameBn={resolvePrincipalDisplayName(staffAccounts)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

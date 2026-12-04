@@ -39,10 +39,8 @@ import {
 import {
   GuardianSubscriberSummary,
   pushSignupInviteToFirestore,
-  subscribeCloudDevicePresence,
-  subscribeCloudGuardianSubscribersForAdmin,
-  subscribeCloudSignupInvites,
 } from '../services/firestoreSyncService';
+import { isFirestoreWriteQuotaExhausted } from '../firebase';
 
 export interface InvitePresetTrigger {
   role: PortalRole;
@@ -74,6 +72,11 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     staffAccounts: ctxStaffAccounts,
     forceServerSync,
     cloudUser,
+    connectCloudSync,
+    cloudSyncError,
+    cloudSignupInvites: cloudInvites,
+    cloudDevicePresence: cloudPresence,
+    cloudGuardianSubscribers: cloudGuardianSubs,
   } = useSchool();
 
   const staffAccounts = mergeCanonicalStaffRoster(
@@ -85,10 +88,8 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   const [localInvites, setLocalInvites] = useState<SignupInvite[]>(() => getLocalSignupInvites());
   const [serverInvites, setServerInvites] = useState<SignupInvite[]>([]);
   const [serverReachable, setServerReachable] = useState<boolean>(false);
-  const [cloudInvites, setCloudInvites] = useState<SignupInvite[]>([]);
   const [serverPresence, setServerPresence] = useState<DevicePresenceRecord[]>([]);
-  const [cloudPresence, setCloudPresence] = useState<DevicePresenceRecord[]>([]);
-  const [cloudGuardianSubs, setCloudGuardianSubs] = useState<GuardianSubscriberSummary[]>([]);
+  const [connectingCloud, setConnectingCloud] = useState<boolean>(false);
   const [onlineExpressGuardians, setOnlineExpressGuardians] = useState<
     Array<{ studentId: string; portalId?: string; transport?: string }>
   >([]);
@@ -122,6 +123,8 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   const [reauthError, setReauthError] = useState<string | null>(null);
   const backfilledInviteIdsRef = useRef<Set<string>>(new Set());
   const serverSyncedInviteKeysRef = useRef<Set<string>>(new Set());
+  const lastPresenceSyncSigRef = useRef<string>('');
+  const reauthFormRef = useRef<HTMLFormElement | null>(null);
   const pendingInvitePayloadRef = useRef<{
     role: PortalRole;
     targetAccountId: string;
@@ -210,41 +213,19 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
 
   useEffect(() => {
     void loadInvites();
+    const onSessionUpdated = () => {
+      void loadInvites();
+    };
+    window.addEventListener('dlikon-official-session-updated', onSessionUpdated);
     const refreshTimer = setInterval(() => {
       setNowTick(Date.now());
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         void loadInvites();
       }
     }, 30000);
-    return () => clearInterval(refreshTimer);
-  }, []);
-
-  useEffect(() => {
-    if (!cloudUser?.emailVerified) {
-      setCloudInvites([]);
-      setCloudPresence([]);
-      setCloudGuardianSubs([]);
-      return;
-    }
-    const unsubInvites = subscribeCloudSignupInvites(
-      cloudUser,
-      (list) => setCloudInvites(list),
-      () => {}
-    );
-    const unsubPresence = subscribeCloudDevicePresence(
-      cloudUser,
-      (list) => setCloudPresence(list),
-      () => {}
-    );
-    const unsubSubs = subscribeCloudGuardianSubscribersForAdmin(
-      cloudUser,
-      (list) => setCloudGuardianSubs(list),
-      () => {}
-    );
     return () => {
-      unsubInvites();
-      unsubPresence();
-      unsubSubs();
+      clearInterval(refreshTimer);
+      window.removeEventListener('dlikon-official-session-updated', onSessionUpdated);
     };
   }, [cloudUser?.uid, cloudUser?.emailVerified]);
 
@@ -260,9 +241,16 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     }
   }, [invites]);
 
-  // Backfill ALL merged invites (local + server) to Firestore when Cloud Sync is active
+  // Backfill missing merged invites (local + server) to Firestore only after cloud snapshot arrives
   useEffect(() => {
-    if (!cloudUser?.emailVerified || invites.length === 0) return;
+    if (
+      !cloudUser?.emailVerified ||
+      cloudInvites.length === 0 ||
+      invites.length === 0 ||
+      isFirestoreWriteQuotaExhausted()
+    ) {
+      return;
+    }
     const cloudById = new Map(cloudInvites.map((c) => [c.id, c]));
     for (const inv of invites.slice(0, 100)) {
       if (!inv?.id) continue;
@@ -279,9 +267,11 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     }
   }, [cloudUser?.uid, cloudUser?.emailVerified, invites, cloudInvites, schoolInfo]);
 
-  // Push local / Firestore invites that Express doesn't have yet up to server.ts
+  // Push local / Firestore invites + devicePresence that Express doesn't have yet up to server.ts
   useEffect(() => {
-    if (!serverReachable || needsSessionReauth || invites.length === 0) return;
+    if (!serverReachable || needsSessionReauth) return;
+    if (invites.length === 0 && cloudPresence.length === 0 && cloudGuardianSubs.length === 0) return;
+
     const serverById = new Map(serverInvites.map((s) => [s.id, s]));
     const missingOrNewer = invites.filter((inv) => {
       if (!inv?.id) return false;
@@ -293,24 +283,46 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       if (inv.status === 'revoked' && srv.status !== 'revoked') return true;
       return false;
     });
-    if (missingOrNewer.length === 0) return;
+
+    const presenceSig = `${cloudPresence.length}:${cloudPresence.reduce((m, p) => Math.max(m, p.lastSeenAt || 0), 0)}:${cloudGuardianSubs.length}`;
+    const presenceChanged = presenceSig !== lastPresenceSyncSigRef.current && (cloudPresence.length > 0 || cloudGuardianSubs.length > 0);
+
+    if (missingOrNewer.length === 0 && !presenceChanged) return;
     for (const inv of missingOrNewer) {
       serverSyncedInviteKeysRef.current.add(`${inv.id}:${inv.status}`);
     }
+    if (presenceChanged) {
+      lastPresenceSyncSigRef.current = presenceSig;
+    }
+
     void safeFetchJson(
       '/api/auth/invites/sync',
       {
         method: 'POST',
         headers: getOfficialAuthHeaders(),
-        body: JSON.stringify({ invites: missingOrNewer }),
+        body: JSON.stringify({
+          invites: missingOrNewer,
+          devicePresence: cloudPresence,
+          guardianSubscribers: cloudGuardianSubs,
+        }),
       },
       12000
     ).then((res) => {
-      if (res.reachable && res.ok && res.data?.success && Array.isArray(res.data.invites)) {
-        setServerInvites(res.data.invites);
+      if (res.reachable && res.ok && res.data?.success) {
+        if (Array.isArray(res.data.invites)) setServerInvites(res.data.invites);
+        if (Array.isArray(res.data.devicePresence)) setServerPresence(res.data.devicePresence);
+      } else {
+        lastPresenceSyncSigRef.current = '';
       }
     });
-  }, [serverReachable, needsSessionReauth, invites, serverInvites]);
+  }, [
+    serverReachable,
+    needsSessionReauth,
+    invites,
+    serverInvites,
+    cloudPresence,
+    cloudGuardianSubs,
+  ]);
 
   const buildInviteUrl = (token: string): string => {
     const origin = resolveInviteShareOrigin(shareOrigin);
@@ -596,6 +608,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       }
       try {
         localStorage.setItem('dlikon_portal_auth_session_v1', JSON.stringify(loginRes.data.session));
+        window.dispatchEvent(new Event('dlikon-official-session-updated'));
       } catch {
         // Ignore storage error
       }
@@ -844,6 +857,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
 
       {needsSessionReauth && (
         <form
+          ref={reauthFormRef}
           onSubmit={handleInlineReauth}
           className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-3.5 sm:p-4 space-y-2.5"
         >
@@ -957,7 +971,11 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
                 .sort((a, b) => a.staffCode.localeCompare(b.staffCode))
                 .map((st) => (
                   <option key={st.id} value={st.id}>
-                    {st.nameBn} ({normalizeStaffDesignation(st.designationBn)} · {st.staffCode})
+                    {st.nameBn} (
+                    {st.isExpatInvestor
+                      ? 'প্রবাসী শিক্ষা উদ্যোক্তা'
+                      : normalizeStaffDesignation(st.designationBn)}{' '}
+                    · {st.staffCode})
                   </option>
                 ))}
             </select>
@@ -1101,6 +1119,24 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         statsSearch={statsSearch}
         setStatsSearch={setStatsSearch}
         cloudConnected={Boolean(cloudUser?.emailVerified)}
+        cloudConnecting={connectingCloud}
+        cloudSyncError={cloudSyncError}
+        serverReachable={serverReachable}
+        needsSessionReauth={needsSessionReauth}
+        onFocusReauth={() => {
+          reauthFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }}
+        onConnectCloudSync={async () => {
+          setConnectingCloud(true);
+          try {
+            const ok = await connectCloudSync();
+            if (ok) {
+              await loadInvites();
+            }
+          } finally {
+            setConnectingCloud(false);
+          }
+        }}
         onRefresh={() => void loadInvites()}
         onImportRawLinks={async (rawText: string) => {
           const parsed = extractInvitesFromRawText(rawText);
@@ -1186,6 +1222,12 @@ const ReferralAnalyticsAndTable: React.FC<{
   statsSearch: string;
   setStatsSearch: (val: string) => void;
   cloudConnected: boolean;
+  cloudConnecting: boolean;
+  cloudSyncError: string | null;
+  serverReachable: boolean;
+  needsSessionReauth: boolean;
+  onFocusReauth: () => void;
+  onConnectCloudSync: () => Promise<void>;
   onRefresh: () => void;
   onImportRawLinks: (rawText: string) => Promise<number>;
   onCopyInvite: (inv: SignupInvite, includeMessage?: boolean) => void;
@@ -1209,6 +1251,12 @@ const ReferralAnalyticsAndTable: React.FC<{
   statsSearch,
   setStatsSearch,
   cloudConnected,
+  cloudConnecting,
+  cloudSyncError,
+  serverReachable,
+  needsSessionReauth,
+  onFocusReauth,
+  onConnectCloudSync,
   onRefresh,
   onImportRawLinks,
   onCopyInvite,
@@ -1221,10 +1269,40 @@ const ReferralAnalyticsAndTable: React.FC<{
   const [importText, setImportText] = useState<string>('');
   const [importing, setImporting] = useState<boolean>(false);
 
-  const allPresence = useMemo(
-    () => [...cloudPresence, ...serverPresence],
-    [cloudPresence, serverPresence]
-  );
+  const allPresence = useMemo(() => {
+    const byKey = new Map<string, DevicePresenceRecord>();
+    for (const p of [...cloudPresence, ...serverPresence]) {
+      if (!p) continue;
+      const key = (p.accountId || p.portalCode || p.id || '').trim();
+      if (!key) continue;
+      const prev = byKey.get(key);
+      if (!prev) {
+        byKey.set(key, p);
+      } else {
+        byKey.set(key, {
+          ...prev,
+          ...p,
+          displayName: p.displayName || prev.displayName,
+          portalCode: p.portalCode || prev.portalCode,
+          inviteId: p.inviteId || prev.inviteId,
+          activatedAt: p.activatedAt || prev.activatedAt,
+          activatedViaInvite: Boolean(prev.activatedViaInvite || p.activatedViaInvite),
+          pwaInstalled: Boolean(prev.pwaInstalled || p.pwaInstalled),
+          deviceLocked: Boolean(prev.deviceLocked ?? p.deviceLocked),
+          audioUnlocked: Boolean(prev.audioUnlocked || p.audioUnlocked),
+          cloudConnected: Boolean(prev.cloudConnected || p.cloudConnected),
+          devicePlatform:
+            p.devicePlatform === 'Android' || p.devicePlatform === 'iOS'
+              ? p.devicePlatform
+              : prev.devicePlatform || p.devicePlatform,
+          lastSeenAt: Math.max(Number(prev.lastSeenAt || 0), Number(p.lastSeenAt || 0)),
+        });
+      }
+    }
+    return Array.from(byKey.values()).sort(
+      (a, b) => Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0)
+    );
+  }, [cloudPresence, serverPresence]);
 
   const enrichedRows: EnrichedInviteRow[] = useMemo(() => {
     return invites.map((inv) => {
@@ -1446,11 +1524,6 @@ const ReferralAnalyticsAndTable: React.FC<{
           </h4>
           <p className="text-[11px] text-slate-500 mt-0.5">
             কে লিংক দিয়ে পাসওয়ার্ড সেট করেছে, মোবাইলে অ্যাপ ইনস্টল ও অডিও সেটাপ করেছে এবং এখন সক্রিয় আছে কি না তা সরাসরি দেখুন।
-            {!cloudConnected && (
-              <span className="text-amber-700 font-semibold ml-1">
-                (ভার্সেল/অন্য ডিভাইসের লাইভ তথ্য পেতে উপরে "ক্লাউড সিঙ্ক" চালু রাখুন)
-              </span>
-            )}
           </p>
         </div>
 
@@ -1480,6 +1553,52 @@ const ReferralAnalyticsAndTable: React.FC<{
           </button>
         </div>
       </div>
+
+      {(!cloudConnected || (needsSessionReauth && serverReachable)) && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50/90 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="text-xs text-amber-950 space-y-0.5">
+            <div className="font-bold flex items-center gap-1.5">
+              <Globe className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                {!cloudConnected
+                  ? 'এই ডিভাইস/ফোনে এখনো Google ক্লাউড সিঙ্ক চালু নেই'
+                  : 'এই ডিভাইসে সার্ভার ডাটাবেজ থেকে লিংক আনতে সেশন নবায়ন করুন'}
+              </span>
+            </div>
+            <p className="text-[11px] text-amber-900 leading-relaxed">
+              {!cloudConnected
+                ? 'পিসি বা অন্য ডিভাইস থেকে পাঠানো সব রেফারেল লিংক ও সংযুক্ত ডিভাইসের লাইভ স্ট্যাটাস (বিশেষত মোবাইল ও ভার্সেলে) একসাথে দেখতে নিচের বাটনে ট্যাপ করে Google ক্লাউড সিঙ্ক যুক্ত করুন।'
+                : 'এই ব্রাউজারে অফিসিয়াল সেশন টোকেন নবায়ন করলে সার্ভার থেকে সব রেফারেল তথ্য লোড হবে।'}
+            </p>
+            {cloudSyncError && (
+              <div className="text-[11px] font-semibold text-rose-700">{cloudSyncError}</div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {needsSessionReauth && serverReachable && (
+              <button
+                type="button"
+                onClick={onFocusReauth}
+                className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>সেশন নবায়ন করুন</span>
+              </button>
+            )}
+            {!cloudConnected && (
+              <button
+                type="button"
+                disabled={cloudConnecting}
+                onClick={() => void onConnectCloudSync()}
+                className="px-3.5 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{cloudConnecting ? 'যুক্ত হচ্ছে...' : 'Google ক্লাউড সিঙ্ক চালু করুন'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {importOpen && (
         <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2.5">
@@ -1610,6 +1729,9 @@ const ReferralAnalyticsAndTable: React.FC<{
           </div>
           <div className="text-[11px] opacity-80 mt-1">
             ২৪ ঘণ্টায় সক্রিয় {toBengaliNumber(summary.activeTodayCount)} · নিষ্ক্রিয় {toBengaliNumber(summary.inactiveCount)}
+            {summary.totalConnectedDevicesCount > 0
+              ? ` · সংযুক্ত ডিভাইস ${toBengaliNumber(summary.totalConnectedDevicesCount)}টি`
+              : ''}
           </div>
         </button>
       </div>
@@ -1668,13 +1790,34 @@ const ReferralAnalyticsAndTable: React.FC<{
 
       {/* Detailed Referral & Device Setup Table */}
       {invites.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2.5">
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-3">
           <div className="text-xs font-semibold text-slate-700">
-            এই সার্ভার/ব্রাউজারে এখনো কোনো রেফারেল লিংক সিঙ্ক হয়নি (মোট প্রেরিত লিংক: ০)।
+            এই ডিভাইস/ব্রাউজারে এখনো রেফারেল লিংক তালিকা পাওয়া যায়নি (মোট প্রেরিত লিংক: ০)।
           </div>
           <p className="text-[11px] text-slate-500 max-w-2xl mx-auto leading-relaxed">
-            আগের তৈরি করা লিংকগুলো যদি <strong>Vercel (d-resultcard-genarator.vercel.app)</strong> থেকে তৈরি করা হয়ে থাকে, তাহলে নতুন আপডেট ডিপ্লয় করে Vercel-এ একবার অ্যাডমিন পোর্টাল খুললেই সেগুলো স্বয়ংক্রিয়ভাবে ক্লাউড সিঙ্কের মাধ্যমে এখানে যুক্ত হয়ে যাবে—অথবা উপরে <strong>"পূর্বের লিংক রিস্টোর"</strong> বাটনে ক্লিক করে পাঠানো লিংকগুলো পেস্ট করে দিন।
+            অন্য পিসি বা মোবাইল থেকে পাঠানো রেফারেল লিংকগুলো <strong>Google ক্লাউড সিঙ্ক</strong>-এর মাধ্যমে স্বয়ংক্রিয়ভাবে সব ডিভাইসে আসে। এই ফোনে বা ব্রাউজারে তথ্যগুলো আনতে নিচের <strong>Google ক্লাউড সিঙ্ক চালু করুন</strong> বাটনে ক্লিক করুন অথবা <strong>"পূর্বের লিংক রিস্টোর"</strong> ব্যবহার করুন।
           </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {!cloudConnected && (
+              <button
+                type="button"
+                disabled={cloudConnecting}
+                onClick={() => void onConnectCloudSync()}
+                className="px-4 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{cloudConnecting ? 'যুক্ত হচ্ছে...' : 'Google ক্লাউড সিঙ্ক চালু করুন'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="px-3.5 py-2 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>পূর্বের লিংক রিস্টোর</span>
+            </button>
+          </div>
           {allPresence.length > 0 && (
             <div className="pt-2 border-t border-slate-200 text-left max-w-2xl mx-auto">
               <div className="text-[11px] font-bold text-indigo-900 mb-1.5">

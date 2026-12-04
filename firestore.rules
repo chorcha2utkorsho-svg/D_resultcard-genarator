@@ -221,22 +221,57 @@ service cloud.firestore {
           'status', 'ownerUid', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'staffCode', 'role', 'nameBn', 'designationBn', 'categoryKey',
-          'baseMonthlySalary', 'dailyShiftHours', 'overtimeHourlyRate', 'phone',
-          'status', 'unlockEpoch', 'ownerUid', 'staffUid', 'createdAt', 'updatedAt'
+          'id', 'staffCode', 'indexNo', 'role', 'nameBn', 'nameEn', 'designationBn', 'categoryKey',
+          'baseMonthlySalary', 'dailyShiftHours', 'overtimeHourlyRate', 'phone', 'email',
+          'status', 'unlockEpoch', 'avatarUrl', 'signatureUrl',
+          'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+          'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+          'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+          'qualification', 'subjectSpecialty', 'experienceYears', 'joiningDate',
+          'bankAccountInfo', 'bioNote', 'profileUpdatedAt',
+          'isAlsoTeacher', 'isExpatInvestor', 'profitSharePct',
+          'ownerUid', 'staffUid', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.staffCode is string && data.staffCode.size() >= 1 && data.staffCode.size() <= 40 &&
+        (!('indexNo' in data) || (data.indexNo is string && data.indexNo.size() <= 64)) &&
         data.role in ['official', 'employee'] &&
         data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 160 &&
+        (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 160)) &&
         data.designationBn is string && data.designationBn.size() >= 1 && data.designationBn.size() <= 120 &&
         (!('categoryKey' in data) || (data.categoryKey is string && data.categoryKey.size() <= 40)) &&
         (!('baseMonthlySalary' in data) || (data.baseMonthlySalary is number && data.baseMonthlySalary >= 0 && data.baseMonthlySalary <= 10000000)) &&
         (!('dailyShiftHours' in data) || (data.dailyShiftHours is number && data.dailyShiftHours >= 1 && data.dailyShiftHours <= 24)) &&
         (!('overtimeHourlyRate' in data) || (data.overtimeHourlyRate is number && data.overtimeHourlyRate >= 0 && data.overtimeHourlyRate <= 100000)) &&
         data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 32 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         data.status in ['active', 'pending'] &&
         (!('unlockEpoch' in data) || (data.unlockEpoch is number && data.unlockEpoch >= 0 && data.unlockEpoch <= 1000000)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 180000)) &&
+        (!('signatureUrl' in data) || (data.signatureUrl is string && data.signatureUrl.size() <= 180000)) &&
+        (!('fatherOrHusbandName' in data) || (data.fatherOrHusbandName is string && data.fatherOrHusbandName.size() <= 160)) &&
+        (!('motherName' in data) || (data.motherName is string && data.motherName.size() <= 160)) &&
+        (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 32)) &&
+        (!('gender' in data) || (data.gender is string && data.gender.size() <= 24)) &&
+        (!('bloodGroup' in data) || (data.bloodGroup is string && data.bloodGroup.size() <= 16)) &&
+        (!('nidNumber' in data) || (data.nidNumber is string && data.nidNumber.size() <= 48)) &&
+        (!('passportNumber' in data) || (data.passportNumber is string && data.passportNumber.size() <= 48)) &&
+        (!('nationality' in data) || (data.nationality is string && data.nationality.size() <= 80)) &&
+        (!('expatCountry' in data) || (data.expatCountry is string && data.expatCountry.size() <= 80)) &&
+        (!('presentAddress' in data) || (data.presentAddress is string && data.presentAddress.size() <= 300)) &&
+        (!('permanentAddress' in data) || (data.permanentAddress is string && data.permanentAddress.size() <= 300)) &&
+        (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 160)) &&
+        (!('emergencyPhone' in data) || (data.emergencyPhone is string && data.emergencyPhone.size() <= 32)) &&
+        (!('qualification' in data) || (data.qualification is string && data.qualification.size() <= 160)) &&
+        (!('subjectSpecialty' in data) || (data.subjectSpecialty is string && data.subjectSpecialty.size() <= 160)) &&
+        (!('experienceYears' in data) || (data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80)) &&
+        (!('joiningDate' in data) || (data.joiningDate is string && data.joiningDate.size() <= 32)) &&
+        (!('bankAccountInfo' in data) || (data.bankAccountInfo is string && data.bankAccountInfo.size() <= 200)) &&
+        (!('bioNote' in data) || (data.bioNote is string && data.bioNote.size() <= 600)) &&
+        (!('profileUpdatedAt' in data) || (data.profileUpdatedAt is string && data.profileUpdatedAt.size() <= 64)) &&
+        (!('isAlsoTeacher' in data) || data.isAlsoTeacher is bool) &&
+        (!('isExpatInvestor' in data) || data.isExpatInvestor is bool) &&
+        (!('profitSharePct' in data) || (data.profitSharePct is number && data.profitSharePct >= 0 && data.profitSharePct <= 100)) &&
         isValidId(data.ownerUid) &&
         (!('staffUid' in data) || (data.staffUid is string && data.staffUid.size() <= 128)) &&
         data.createdAt is timestamp &&
@@ -638,8 +673,26 @@ service cloud.firestore {
           (isAdmin() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'nameBn', 'designationBn', 'categoryKey', 'baseMonthlySalary', 'dailyShiftHours',
-              'overtimeHourlyRate', 'phone', 'status', 'unlockEpoch', 'staffUid', 'updatedAt'
+              'indexNo', 'nameBn', 'nameEn', 'designationBn', 'categoryKey', 'baseMonthlySalary', 'dailyShiftHours',
+              'overtimeHourlyRate', 'phone', 'email', 'status', 'unlockEpoch',
+              'avatarUrl', 'signatureUrl', 'fatherOrHusbandName', 'motherName', 'dateOfBirth',
+              'gender', 'bloodGroup', 'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+              'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+              'qualification', 'subjectSpecialty', 'experienceYears', 'joiningDate',
+              'bankAccountInfo', 'bioNote', 'profileUpdatedAt',
+              'isAlsoTeacher', 'isExpatInvestor', 'profitSharePct',
+              'staffUid', 'updatedAt'
+            ])
+          ) || (
+            'staffUid' in existing() &&
+            existing().staffUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nameEn', 'email', 'avatarUrl', 'signatureUrl',
+              'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+              'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+              'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+              'qualification', 'subjectSpecialty', 'experienceYears', 'joiningDate',
+              'bankAccountInfo', 'bioNote', 'profileUpdatedAt', 'updatedAt'
             ])
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(staffId);

@@ -18,7 +18,14 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  db,
+  handleFirestoreError,
+  isFirestoreWriteQuotaExhausted,
+  isQuotaExhaustedError,
+  markFirestoreWriteQuotaExhausted,
+  OperationType,
+} from '../firebase';
 import {
   DailyAttendanceRecord,
   DevicePresenceRecord,
@@ -34,6 +41,7 @@ import {
   StaffLeaveRequest,
   Student,
 } from '../types';
+import { normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
 
 export const DEFAULT_SCHOOL_ID = 'dlikon_academy';
 export const BOOTSTRAP_ADMIN_EMAIL = 'chorcho2utkosho@gmail.com';
@@ -224,7 +232,7 @@ export function subscribeBootstrapGuardianSubscribersMirror(
         }
 
         for (const [sid, uidSet] of byStudent.entries()) {
-          if (cancelled) break;
+          if (cancelled || isFirestoreWriteQuotaExhausted()) break;
           const nextUids = Array.from(uidSet).slice(0, 10);
           if (nextUids.length === 0) continue;
           try {
@@ -265,8 +273,11 @@ export function subscribeBootstrapGuardianSubscribersMirror(
                 });
               }
             }
-          } catch {
-            // Non-fatal mirror skip
+          } catch (err) {
+            if (isQuotaExhaustedError(err)) {
+              markFirestoreWriteQuotaExhausted(err);
+              break;
+            }
           }
         }
 
@@ -318,12 +329,14 @@ export function subscribeBootstrapGuardianSubscribersMirror(
             const missingAny =
               mergedLogUids.some((u) => !existingUids.includes(u)) ||
               (!lData?.guardianUid && mergedLogUids.length > 0);
-            if (missingAny) {
+            if (missingAny && !isFirestoreWriteQuotaExhausted()) {
               updateDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'securityLogs', logDoc.id), {
                 guardianUid: lData?.guardianUid || mergedLogUids[0],
                 guardianUids: mergedLogUids,
                 updatedAt: serverTimestamp(),
-              }).catch(() => {});
+              }).catch((err) => {
+                if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+              });
             }
           }
         } catch {
@@ -361,6 +374,9 @@ export async function registerGuardianSubscription(
 ): Promise<{ bindingId: string }> {
   if (!user.emailVerified) {
     throw new Error('গুগল অ্যাকাউন্টের ইমেইল ভেরিফাইড নয়।');
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    throw new Error('আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে)।');
   }
   const cleanStudentId = safeId(student.id);
   const cleanUid = safeId(user.uid);
@@ -419,11 +435,30 @@ export async function registerGuardianSubscription(
   }
 }
 
+const ensuredSchoolUids = new Set<string>();
+let cachedSchoolOwnerUid: string | null = null;
+
+async function getCachedSchoolOwnerUid(fallbackUid: string): Promise<string> {
+  if (cachedSchoolOwnerUid) return cachedSchoolOwnerUid;
+  try {
+    const schoolSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID));
+    if (schoolSnap.exists() && typeof schoolSnap.data()?.ownerUid === 'string') {
+      cachedSchoolOwnerUid = safeId(schoolSnap.data()!.ownerUid);
+      return cachedSchoolOwnerUid;
+    }
+  } catch {
+    // Non-fatal
+  }
+  return fallbackUid;
+}
+
 export async function ensureSchoolDocument(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
+  const cleanUid = safeId(user.uid);
+  if (ensuredSchoolUids.has(cleanUid)) return;
   const path = `schools/${DEFAULT_SCHOOL_ID}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID);
   try {
@@ -436,11 +471,15 @@ export async function ensureSchoolDocument(
         phone: clampStr(schoolInfo.phone || '', 50),
         email: clampStr(schoolInfo.email || '', 150),
         alwaysLockDevices: schoolInfo.alwaysLockDevices !== false,
-        ownerUid: safeId(user.uid),
+        ownerUid: cleanUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      cachedSchoolOwnerUid = cleanUid;
+    } else if (typeof snap.data()?.ownerUid === 'string') {
+      cachedSchoolOwnerUid = safeId(snap.data()!.ownerUid);
     }
+    ensuredSchoolUids.add(cleanUid);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -451,7 +490,7 @@ export async function syncSchoolLockPolicyToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   await ensureSchoolDocument(user, { ...schoolInfo, alwaysLockDevices });
   const path = `schools/${DEFAULT_SCHOOL_ID}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID);
@@ -495,7 +534,7 @@ export async function pushSecurityLogToFirestore(
   guardianUid?: string,
   extraGuardianUids?: string[]
 ): Promise<{ guardianCount: number }> {
-  if (!user.emailVerified) return { guardianCount: 0 };
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return { guardianCount: 0 };
   await ensureSchoolDocument(user, schoolInfo);
 
   const cleanLogId = safeId(log.id);
@@ -646,7 +685,7 @@ export async function acknowledgeSecurityLogInFirestore(
   acknowledgedBy: string,
   user: User
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   const cleanLogId = safeId(logId);
   const path = `schools/${DEFAULT_SCHOOL_ID}/securityLogs/${cleanLogId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'securityLogs', cleanLogId);
@@ -740,13 +779,46 @@ function buildStudentFirestorePayload(
   return payload;
 }
 
+function areStringArraysEqual(a: unknown, b: unknown): boolean {
+  const arrA = Array.isArray(a) ? a.filter((v): v is string => typeof v === 'string') : [];
+  const arrB = Array.isArray(b) ? b.filter((v): v is string => typeof v === 'string') : [];
+  if (arrA.length !== arrB.length) return false;
+  for (let i = 0; i < arrA.length; i++) {
+    if (arrA[i] !== arrB[i]) return false;
+  }
+  return true;
+}
+
+function hasStudentRecordChangedInFirestore(
+  existingData: Record<string, any> | undefined,
+  payload: Record<string, any>
+): boolean {
+  if (!existingData) return true;
+  if (String(existingData.nameBn || '') !== String(payload.nameBn || '')) return true;
+  if ((Number(existingData.roll) || 0) !== (Number(payload.roll) || 0)) return true;
+  if (String(existingData.classId || '') !== String(payload.classId || '')) return true;
+  if (String(existingData.section || '') !== String(payload.section || '')) return true;
+  if (String(existingData.portalUserId || '') !== String(payload.portalUserId || '')) return true;
+  if (String(existingData.guardianPhone || '') !== String(payload.guardianPhone || '')) return true;
+  if (String(existingData.guardianNameBn || '') !== String(payload.guardianNameBn || '')) return true;
+  if (String(existingData.guardianPin || '') !== String(payload.guardianPin || '')) return true;
+  if ((Number(existingData.unlockEpoch) || 0) !== (Number(payload.unlockEpoch) || 0)) return true;
+  if (String(existingData.guardianUid || '') !== String(payload.guardianUid || '')) return true;
+  if (!areStringArraysEqual(existingData.guardianUids, payload.guardianUids)) return true;
+  if (String(existingData.avatarUrl || '') !== String(payload.avatarUrl || '')) return true;
+  if (String(existingData.fatherAvatarUrl || '') !== String(payload.fatherAvatarUrl || '')) return true;
+  if (String(existingData.motherAvatarUrl || '') !== String(payload.motherAvatarUrl || '')) return true;
+  if (String(existingData.photoUpdatedAt || '') !== String(payload.photoUpdatedAt || '')) return true;
+  return false;
+}
+
 export async function syncStudentRecordToFirestore(
   student: Student,
   user: User,
   schoolInfo: SchoolInfo,
   explicitClear?: boolean | { avatarUrl?: boolean; fatherAvatarUrl?: boolean; motherAvatarUrl?: boolean }
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   await ensureSchoolDocument(user, schoolInfo);
 
   const cleanStudentId = safeId(student.id);
@@ -759,6 +831,9 @@ export async function syncStudentRecordToFirestore(
     const payload = buildStudentFirestorePayload(student, user, existingData, explicitClear);
 
     if (existingSnap.exists()) {
+      if (!hasStudentRecordChangedInFirestore(existingData, payload)) {
+        return;
+      }
       await updateDoc(ref, payload);
     } else {
       await setDoc(ref, payload);
@@ -774,11 +849,14 @@ export async function batchPushStudentsToFirestore(
   schoolInfo: SchoolInfo,
   onProgress?: (done: number, total: number) => void
 ): Promise<{ pushedCount: number; failedCount: number }> {
-  if (!user.emailVerified || students.length === 0) {
+  if (!user.emailVerified || students.length === 0 || isFirestoreWriteQuotaExhausted()) {
     return { pushedCount: 0, failedCount: 0 };
   }
 
   await ensureSchoolDocument(user, schoolInfo);
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { pushedCount: 0, failedCount: 0 };
+  }
 
   const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students');
   const existingMap = new Map<string, Record<string, any>>();
@@ -791,39 +869,73 @@ export async function batchPushStudentsToFirestore(
     // Non-fatal: continue with direct set/update fallback
   }
 
+  const pendingWrites: {
+    student: Student;
+    cleanId: string;
+    existingData?: Record<string, any>;
+    payload: Record<string, any>;
+  }[] = [];
+
+  for (const student of students) {
+    const cleanId = safeId(student.id);
+    const existingData = existingMap.get(cleanId);
+    const payload = buildStudentFirestorePayload(student, user, existingData);
+    if (!existingData || hasStudentRecordChangedInFirestore(existingData, payload)) {
+      pendingWrites.push({ student, cleanId, existingData, payload });
+    }
+  }
+
+  if (pendingWrites.length === 0) {
+    onProgress?.(students.length, students.length);
+    return { pushedCount: 0, failedCount: 0 };
+  }
+
   const CHUNK_SIZE = 10;
   let pushedCount = 0;
   let failedCount = 0;
 
-  for (let i = 0; i < students.length; i += CHUNK_SIZE) {
-    const chunk = students.slice(i, i + CHUNK_SIZE);
+  for (let i = 0; i < pendingWrites.length; i += CHUNK_SIZE) {
+    if (isFirestoreWriteQuotaExhausted()) {
+      failedCount += pendingWrites.length - i;
+      break;
+    }
+    const chunk = pendingWrites.slice(i, i + CHUNK_SIZE);
     try {
       const batch = writeBatch(db);
-      for (const student of chunk) {
-        const cleanId = safeId(student.id);
-        const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanId);
-        const existingData = existingMap.get(cleanId);
-        const payload = buildStudentFirestorePayload(student, user, existingData);
-        if (existingData) {
-          batch.update(ref, payload);
+      for (const item of chunk) {
+        const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', item.cleanId);
+        if (item.existingData) {
+          batch.update(ref, item.payload);
         } else {
-          batch.set(ref, payload);
+          batch.set(ref, item.payload);
         }
       }
       await batch.commit();
       pushedCount += chunk.length;
-    } catch {
-      // Fallback one-by-one if a chunk fails
-      for (const student of chunk) {
+    } catch (batchErr) {
+      if (isQuotaExhaustedError(batchErr)) {
+        markFirestoreWriteQuotaExhausted(batchErr);
+        failedCount += pendingWrites.length - i;
+        break;
+      }
+      // Fallback one-by-one if a chunk fails for non-quota reasons
+      for (const item of chunk) {
+        if (isFirestoreWriteQuotaExhausted()) {
+          failedCount++;
+          continue;
+        }
         try {
-          await syncStudentRecordToFirestore(student, user, schoolInfo);
+          await syncStudentRecordToFirestore(item.student, user, schoolInfo);
           pushedCount++;
-        } catch {
+        } catch (singleErr) {
+          if (isQuotaExhaustedError(singleErr)) {
+            markFirestoreWriteQuotaExhausted(singleErr);
+          }
           failedCount++;
         }
       }
     }
-    onProgress?.(Math.min(i + chunk.length, students.length), students.length);
+    onProgress?.(Math.min(i + chunk.length, pendingWrites.length), pendingWrites.length);
   }
 
   return { pushedCount, failedCount };
@@ -1098,7 +1210,7 @@ export async function syncLibraryMaterialToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   await ensureSchoolDocument(user, schoolInfo);
 
   const cleanId = safeId(material.id);
@@ -1150,7 +1262,7 @@ export async function deleteLibraryMaterialFromFirestore(
   materialId: string,
   user: User
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   const cleanId = safeId(materialId);
   const path = `schools/${DEFAULT_SCHOOL_ID}/libraryMaterials/${cleanId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'libraryMaterials', cleanId);
@@ -1247,7 +1359,7 @@ export async function pushStaffAttendanceToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
 
   const cleanAttId = safeId(record.id);
   const cleanStaffId = safeId(record.staffId);
@@ -1255,15 +1367,7 @@ export async function pushStaffAttendanceToFirestore(
   const path = `schools/${DEFAULT_SCHOOL_ID}/staffAttendance/${cleanAttId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'staffAttendance', cleanAttId);
 
-  let schoolOwnerUid = cleanUid;
-  try {
-    const schoolSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID));
-    if (schoolSnap.exists() && typeof schoolSnap.data()?.ownerUid === 'string') {
-      schoolOwnerUid = safeId(schoolSnap.data()!.ownerUid);
-    }
-  } catch {
-    // Non-fatal; proceed with cleanUid
-  }
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(cleanUid);
 
   let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
   try {
@@ -1475,7 +1579,7 @@ export async function syncStaffAccountToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified) return;
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   await ensureSchoolDocument(user, schoolInfo);
 
   const cleanStaffId = safeId(staff.id);
@@ -1503,9 +1607,10 @@ export async function syncStaffAccountToFirestore(
       createdAt: existingData?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (staff.categoryKey) {
-      payload.categoryKey = clampStr(staff.categoryKey, 40);
-    }
+    if (staff.indexNo) payload.indexNo = clampStr(staff.indexNo, 64);
+    if (staff.nameEn) payload.nameEn = clampStr(staff.nameEn, 160);
+    if (staff.email) payload.email = clampStr(staff.email, 160);
+    if (staff.categoryKey) payload.categoryKey = clampStr(staff.categoryKey, 40);
     if (typeof staff.baseMonthlySalary === 'number' && staff.baseMonthlySalary >= 0) {
       payload.baseMonthlySalary = Math.min(10000000, Math.round(staff.baseMonthlySalary));
     }
@@ -1515,10 +1620,72 @@ export async function syncStaffAccountToFirestore(
     if (typeof staff.overtimeHourlyRate === 'number' && staff.overtimeHourlyRate >= 0) {
       payload.overtimeHourlyRate = Math.min(100000, Math.round(staff.overtimeHourlyRate));
     }
+    if (typeof staff.avatarUrl === 'string') {
+      const safeAvatar = safePhotoStr(staff.avatarUrl);
+      if (safeAvatar || staff.avatarUrl === '') payload.avatarUrl = safeAvatar;
+    }
+    if (typeof staff.signatureUrl === 'string') {
+      const safeSig = safePhotoStr(staff.signatureUrl);
+      if (safeSig || staff.signatureUrl === '') payload.signatureUrl = safeSig;
+    }
+    if (staff.fatherOrHusbandName !== undefined) payload.fatherOrHusbandName = clampStr(staff.fatherOrHusbandName, 160);
+    if (staff.motherName !== undefined) payload.motherName = clampStr(staff.motherName, 160);
+    if (staff.dateOfBirth !== undefined) payload.dateOfBirth = clampStr(staff.dateOfBirth, 32);
+    if (staff.gender !== undefined) payload.gender = clampStr(staff.gender, 24);
+    if (staff.bloodGroup !== undefined) payload.bloodGroup = clampStr(staff.bloodGroup, 16);
+    if (staff.nidNumber !== undefined) payload.nidNumber = clampStr(staff.nidNumber, 48);
+    if (staff.passportNumber !== undefined) payload.passportNumber = clampStr(staff.passportNumber, 48);
+    if (staff.nationality !== undefined) payload.nationality = clampStr(staff.nationality, 80);
+    if (staff.expatCountry !== undefined) payload.expatCountry = clampStr(staff.expatCountry, 80);
+    if (staff.presentAddress !== undefined) payload.presentAddress = clampStr(staff.presentAddress, 300);
+    if (staff.permanentAddress !== undefined) payload.permanentAddress = clampStr(staff.permanentAddress, 300);
+    if (staff.emergencyContactName !== undefined) payload.emergencyContactName = clampStr(staff.emergencyContactName, 160);
+    if (staff.emergencyPhone !== undefined) payload.emergencyPhone = clampStr(staff.emergencyPhone, 32);
+    if (staff.qualification !== undefined) payload.qualification = clampStr(staff.qualification, 160);
+    if (staff.subjectSpecialty !== undefined) payload.subjectSpecialty = clampStr(staff.subjectSpecialty, 160);
+    if (typeof staff.experienceYears === 'number' && Number.isFinite(staff.experienceYears)) {
+      payload.experienceYears = Math.max(0, Math.min(80, Number(staff.experienceYears)));
+    }
+    if (staff.joiningDate !== undefined) payload.joiningDate = clampStr(staff.joiningDate, 32);
+    if (staff.bankAccountInfo !== undefined) payload.bankAccountInfo = clampStr(staff.bankAccountInfo, 200);
+    if (staff.bioNote !== undefined) payload.bioNote = clampStr(staff.bioNote, 600);
+    if (staff.profileUpdatedAt !== undefined) payload.profileUpdatedAt = clampStr(staff.profileUpdatedAt, 64);
+    if (typeof staff.isAlsoTeacher === 'boolean') payload.isAlsoTeacher = staff.isAlsoTeacher;
+    if (typeof staff.isExpatInvestor === 'boolean') payload.isExpatInvestor = staff.isExpatInvestor;
+    if (typeof staff.profitSharePct === 'number' && Number.isFinite(staff.profitSharePct)) {
+      payload.profitSharePct = Math.max(0, Math.min(100, Number(staff.profitSharePct)));
+    }
     if (existingData?.staffUid) {
       payload.staffUid = safeId(existingData.staffUid);
     }
-    if (existingSnap.exists()) {
+
+    if (existingSnap.exists() && existingData) {
+      const compareStringKeys = [
+        'staffCode', 'indexNo', 'role', 'nameBn', 'nameEn', 'designationBn',
+        'categoryKey', 'phone', 'email', 'status', 'avatarUrl', 'signatureUrl',
+        'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+        'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+        'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+        'qualification', 'subjectSpecialty', 'joiningDate', 'bankAccountInfo', 'bioNote', 'profileUpdatedAt',
+      ];
+      const stringsSame = compareStringKeys.every(
+        (k) => String(existingData[k] || '') === String(payload[k] || '')
+      );
+      const numbersSame =
+        (typeof existingData.baseMonthlySalary === 'number' ? existingData.baseMonthlySalary : null) ===
+          (typeof payload.baseMonthlySalary === 'number' ? payload.baseMonthlySalary : null) &&
+        (typeof existingData.dailyShiftHours === 'number' ? existingData.dailyShiftHours : null) ===
+          (typeof payload.dailyShiftHours === 'number' ? payload.dailyShiftHours : null) &&
+        (typeof existingData.overtimeHourlyRate === 'number' ? existingData.overtimeHourlyRate : null) ===
+          (typeof payload.overtimeHourlyRate === 'number' ? payload.overtimeHourlyRate : null) &&
+        (typeof existingData.experienceYears === 'number' ? existingData.experienceYears : null) ===
+          (typeof payload.experienceYears === 'number' ? payload.experienceYears : null) &&
+        (typeof existingData.profitSharePct === 'number' ? existingData.profitSharePct : null) ===
+          (typeof payload.profitSharePct === 'number' ? payload.profitSharePct : null) &&
+        (Number(existingData.unlockEpoch) || 0) === (Number(payload.unlockEpoch) || 0) &&
+        Boolean(existingData.isAlsoTeacher) === Boolean(payload.isAlsoTeacher) &&
+        Boolean(existingData.isExpatInvestor) === Boolean(payload.isExpatInvestor);
+      if (stringsSame && numbersSame) return;
       await updateDoc(ref, payload);
     } else {
       await setDoc(ref, payload);
@@ -1546,17 +1713,50 @@ export async function pullStaffAccountsFromFirestore(
       return {
         id: data.id || d.id,
         staffCode: data.staffCode || '',
+        indexNo: typeof data.indexNo === 'string' && data.indexNo ? data.indexNo : undefined,
         role: data.role === 'official' ? 'official' : 'employee',
         categoryKey: typeof data.categoryKey === 'string' ? (data.categoryKey as StaffCategoryKey) : undefined,
-        nameBn: data.nameBn || 'শিক্ষক',
+        nameBn:
+          normalizePartnerDisplayName(
+            data.id || d.id,
+            data.staffCode || '',
+            data.nameBn
+          ) || 'শিক্ষক',
+        nameEn: typeof data.nameEn === 'string' ? data.nameEn : undefined,
         designationBn: data.designationBn || 'শিক্ষক',
         baseMonthlySalary: typeof data.baseMonthlySalary === 'number' ? data.baseMonthlySalary : undefined,
         dailyShiftHours: typeof data.dailyShiftHours === 'number' ? data.dailyShiftHours : undefined,
         overtimeHourlyRate: typeof data.overtimeHourlyRate === 'number' ? data.overtimeHourlyRate : undefined,
         phone: data.phone || '',
+        email: typeof data.email === 'string' ? data.email : undefined,
         password: '',
         status: data.status === 'pending' ? 'pending' : 'active',
         unlockEpoch: typeof data.unlockEpoch === 'number' ? data.unlockEpoch : 0,
+        avatarUrl: typeof data.avatarUrl === 'string' && data.avatarUrl ? data.avatarUrl : undefined,
+        signatureUrl: typeof data.signatureUrl === 'string' && data.signatureUrl ? data.signatureUrl : undefined,
+        fatherOrHusbandName: typeof data.fatherOrHusbandName === 'string' ? data.fatherOrHusbandName : undefined,
+        motherName: typeof data.motherName === 'string' ? data.motherName : undefined,
+        dateOfBirth: typeof data.dateOfBirth === 'string' ? data.dateOfBirth : undefined,
+        gender: typeof data.gender === 'string' ? (data.gender as StaffAccount['gender']) : undefined,
+        bloodGroup: typeof data.bloodGroup === 'string' ? data.bloodGroup : undefined,
+        nidNumber: typeof data.nidNumber === 'string' ? data.nidNumber : undefined,
+        passportNumber: typeof data.passportNumber === 'string' ? data.passportNumber : undefined,
+        nationality: typeof data.nationality === 'string' ? data.nationality : undefined,
+        expatCountry: typeof data.expatCountry === 'string' ? data.expatCountry : undefined,
+        presentAddress: typeof data.presentAddress === 'string' ? data.presentAddress : undefined,
+        permanentAddress: typeof data.permanentAddress === 'string' ? data.permanentAddress : undefined,
+        emergencyContactName: typeof data.emergencyContactName === 'string' ? data.emergencyContactName : undefined,
+        emergencyPhone: typeof data.emergencyPhone === 'string' ? data.emergencyPhone : undefined,
+        qualification: typeof data.qualification === 'string' ? data.qualification : undefined,
+        subjectSpecialty: typeof data.subjectSpecialty === 'string' ? data.subjectSpecialty : undefined,
+        experienceYears: typeof data.experienceYears === 'number' ? data.experienceYears : undefined,
+        joiningDate: typeof data.joiningDate === 'string' ? data.joiningDate : undefined,
+        bankAccountInfo: typeof data.bankAccountInfo === 'string' ? data.bankAccountInfo : undefined,
+        bioNote: typeof data.bioNote === 'string' ? data.bioNote : undefined,
+        profileUpdatedAt: typeof data.profileUpdatedAt === 'string' ? data.profileUpdatedAt : undefined,
+        isAlsoTeacher: typeof data.isAlsoTeacher === 'boolean' ? data.isAlsoTeacher : undefined,
+        isExpatInvestor: typeof data.isExpatInvestor === 'boolean' ? data.isExpatInvestor : undefined,
+        profitSharePct: typeof data.profitSharePct === 'number' ? data.profitSharePct : undefined,
         createdAt:
           data.createdAt && typeof data.createdAt.toDate === 'function'
             ? data.createdAt.toDate().toISOString()
@@ -1602,22 +1802,14 @@ export async function pushDailyAttendanceToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified || !record?.id) return;
+  if (!user.emailVerified || !record?.id || isFirestoreWriteQuotaExhausted()) return;
 
   const cleanAttId = safeId(record.id);
   const cleanUid = safeId(user.uid);
   const path = `schools/${DEFAULT_SCHOOL_ID}/dailyAttendance/${cleanAttId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'dailyAttendance', cleanAttId);
 
-  let schoolOwnerUid = cleanUid;
-  try {
-    const schoolSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID));
-    if (schoolSnap.exists() && typeof schoolSnap.data()?.ownerUid === 'string') {
-      schoolOwnerUid = safeId(schoolSnap.data()!.ownerUid);
-    }
-  } catch {
-    // Non-fatal
-  }
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(cleanUid);
 
   const entries = Object.values(record.records || {});
   const presentCount = entries.filter((e) => e?.status === 'present').length;
@@ -1629,20 +1821,28 @@ export async function pushDailyAttendanceToFirestore(
 
   let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
   try {
-    existingSnap = await getDocFromServer(ref);
+    existingSnap = await getDoc(ref);
   } catch {
-    try {
-      existingSnap = await getDoc(ref);
-    } catch {
-      existingSnap = null;
-    }
+    existingSnap = null;
   }
 
   try {
+    const academicYear = clampStr(record.academicYear || '২০২৬', 24);
+    const section = clampStr(record.section || 'ক', 32);
     if (existingSnap?.exists()) {
+      const existingData = existingSnap.data() as Record<string, any> | undefined;
+      if (
+        existingData &&
+        String(existingData.recordsJson || '{}') === recordsJson &&
+        String(existingData.academicYear || '') === academicYear &&
+        String(existingData.section || '') === section &&
+        Number(existingData.totalStudents || 0) === totalStudents
+      ) {
+        return;
+      }
       await updateDoc(ref, {
-        academicYear: clampStr(record.academicYear || '২০২৬', 24),
-        section: clampStr(record.section || 'ক', 32),
+        academicYear,
+        section,
         presentCount,
         absentCount,
         lateCount,
@@ -1753,22 +1953,14 @@ export async function pushStaffLeaveToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified || !leave?.id) return;
+  if (!user.emailVerified || !leave?.id || isFirestoreWriteQuotaExhausted()) return;
 
   const cleanLeaveId = safeId(leave.id);
   const cleanUid = safeId(user.uid);
   const path = `schools/${DEFAULT_SCHOOL_ID}/staffLeaves/${cleanLeaveId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'staffLeaves', cleanLeaveId);
 
-  let schoolOwnerUid = cleanUid;
-  try {
-    const schoolSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID));
-    if (schoolSnap.exists() && typeof schoolSnap.data()?.ownerUid === 'string') {
-      schoolOwnerUid = safeId(schoolSnap.data()!.ownerUid);
-    }
-  } catch {
-    // Non-fatal
-  }
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(cleanUid);
 
   let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
   try {
@@ -1822,7 +2014,7 @@ export async function deleteStaffLeaveFromFirestore(
   leaveId: string,
   user: User
 ): Promise<void> {
-  if (!user.emailVerified || !leaveId) return;
+  if (!user.emailVerified || !leaveId || isFirestoreWriteQuotaExhausted()) return;
   const cleanLeaveId = safeId(leaveId);
   const path = `schools/${DEFAULT_SCHOOL_ID}/staffLeaves/${cleanLeaveId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'staffLeaves', cleanLeaveId);
@@ -1975,22 +2167,14 @@ export async function pushStaffActivityToFirestore(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified || !activity?.id) return;
+  if (!user.emailVerified || !activity?.id || isFirestoreWriteQuotaExhausted()) return;
 
   const cleanActId = safeId(activity.id);
   const cleanUid = safeId(user.uid);
   const path = `schools/${DEFAULT_SCHOOL_ID}/staffActivities/${cleanActId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'staffActivities', cleanActId);
 
-  let schoolOwnerUid = cleanUid;
-  try {
-    const schoolSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID));
-    if (schoolSnap.exists() && typeof schoolSnap.data()?.ownerUid === 'string') {
-      schoolOwnerUid = safeId(schoolSnap.data()!.ownerUid);
-    }
-  } catch {
-    // Non-fatal
-  }
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(cleanUid);
 
   try {
     if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
@@ -2080,7 +2264,7 @@ export async function pushSignupInviteToFirestore(
   user: User,
   schoolInfo?: SchoolInfo
 ): Promise<void> {
-  if (!user.emailVerified || !invite?.id) return;
+  if (!user.emailVerified || !invite?.id || isFirestoreWriteQuotaExhausted()) return;
   const cleanInviteId = safeId(invite.id);
   const cleanUid = safeId(user.uid);
   const path = `schools/${DEFAULT_SCHOOL_ID}/signupInvites/${cleanInviteId}`;
@@ -2092,13 +2276,9 @@ export async function pushSignupInviteToFirestore(
     }
     let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
     try {
-      existingSnap = await getDocFromServer(ref);
+      existingSnap = await getDoc(ref);
     } catch {
-      try {
-        existingSnap = await getDoc(ref);
-      } catch {
-        existingSnap = null;
-      }
+      existingSnap = null;
     }
 
     const existingData = existingSnap?.exists() ? (existingSnap.data() as Record<string, any>) : null;
@@ -2131,7 +2311,24 @@ export async function pushSignupInviteToFirestore(
     if (invite.usedAt) payload.usedAtIso = clampStr(invite.usedAt, 64);
     if (invite.createdByName) payload.createdByName = clampStr(invite.createdByName, 160);
 
-    if (existingSnap?.exists()) {
+    if (existingSnap?.exists() && existingData) {
+      const unchanged =
+        String(existingData.token || '') === String(payload.token || '') &&
+        String(existingData.role || '') === String(payload.role || '') &&
+        String(existingData.targetAccountId || '') === String(payload.targetAccountId || '') &&
+        String(existingData.registeredNameBn || '') === String(payload.registeredNameBn || '') &&
+        String(existingData.designationBn || '') === String(payload.designationBn || '') &&
+        String(existingData.indexNo || '') === String(payload.indexNo || '') &&
+        String(existingData.accountCode || '') === String(payload.accountCode || '') &&
+        String(existingData.status || '') === String(payload.status || '') &&
+        String(existingData.usedAtIso || '') === String(payload.usedAtIso || '') &&
+        String(existingData.recipientPhone || '') === String(payload.recipientPhone || '') &&
+        String(existingData.recipientEmail || '') === String(payload.recipientEmail || '') &&
+        String(existingData.classId || '') === String(payload.classId || '') &&
+        String(existingData.classNameBn || '') === String(payload.classNameBn || '') &&
+        (typeof existingData.roll === 'number' ? existingData.roll : null) ===
+          (typeof payload.roll === 'number' ? payload.roll : null);
+      if (unchanged) return;
       await updateDoc(ref, payload);
     } else {
       try {
@@ -2178,7 +2375,11 @@ export function subscribeCloudSignupInvites(
             token: data.token || '',
             role: (data.role || 'employee') as PortalRole,
             targetAccountId: data.targetAccountId || '',
-            registeredNameBn: data.registeredNameBn || '',
+            registeredNameBn: normalizePartnerDisplayName(
+              data.targetAccountId,
+              data.accountCode || data.indexNo,
+              data.registeredNameBn
+            ),
             ...(data.designationBn ? { designationBn: data.designationBn } : {}),
             indexNo: data.indexNo || '',
             accountCode: data.accountCode || '',
@@ -2237,7 +2438,7 @@ export async function upsertDevicePresenceInFirestore(
   },
   user: User
 ): Promise<void> {
-  if (!user.emailVerified || !presence?.accountId) return;
+  if (!user.emailVerified || !presence?.accountId || isFirestoreWriteQuotaExhausted()) return;
   const cleanAccountId = safeId(presence.accountId);
   const cleanUid = safeId(user.uid);
   const presenceId = `${cleanAccountId}__${cleanUid}`;
@@ -2251,7 +2452,12 @@ export async function upsertDevicePresenceInFirestore(
     updatedAt: serverTimestamp(),
   };
   if (presence.portalCode) payload.portalCode = clampStr(presence.portalCode, 64);
-  if (presence.displayName) payload.displayName = clampStr(presence.displayName, 160);
+  const normalizedPresenceName = normalizePartnerDisplayName(
+    presence.accountId,
+    presence.portalCode,
+    presence.displayName
+  );
+  if (normalizedPresenceName) payload.displayName = clampStr(normalizedPresenceName, 160);
   if (presence.inviteId) payload.inviteId = clampStr(presence.inviteId, 128);
   if (typeof presence.activatedViaInvite === 'boolean') {
     payload.activatedViaInvite = presence.activatedViaInvite;
@@ -2271,16 +2477,30 @@ export async function upsertDevicePresenceInFirestore(
   try {
     let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
     try {
-      existingSnap = await getDocFromServer(ref);
+      existingSnap = await getDoc(ref);
     } catch {
-      try {
-        existingSnap = await getDoc(ref);
-      } catch {
-        existingSnap = null;
-      }
+      existingSnap = null;
     }
 
     if (existingSnap?.exists()) {
+      const existingData = existingSnap.data() as Record<string, any> | undefined;
+      const flagsUnchanged =
+        existingData &&
+        String(existingData.role || '') === String(payload.role || '') &&
+        String(existingData.portalCode || '') === String(payload.portalCode || '') &&
+        String(existingData.displayName || '') === String(payload.displayName || '') &&
+        String(existingData.inviteId || '') === String(payload.inviteId || '') &&
+        Boolean(existingData.activatedViaInvite) === Boolean(payload.activatedViaInvite) &&
+        String(existingData.activatedAt || '') === String(payload.activatedAt || '') &&
+        Boolean(existingData.pwaInstalled) === Boolean(payload.pwaInstalled) &&
+        Boolean(existingData.deviceLocked) === Boolean(payload.deviceLocked) &&
+        Boolean(existingData.audioUnlocked) === Boolean(payload.audioUnlocked) &&
+        (existingData.cloudConnected !== false) === (payload.cloudConnected !== false) &&
+        String(existingData.devicePlatform || '') === String(payload.devicePlatform || '');
+      const prevSeenAt = Number(existingData?.lastSeenAt || 0);
+      if (flagsUnchanged && Math.abs((payload.lastSeenAt || 0) - prevSeenAt) < 15 * 60 * 1000) {
+        return;
+      }
       await updateDoc(ref, payload);
     } else {
       try {
@@ -2332,7 +2552,12 @@ export function subscribeCloudDevicePresence(
             accountId: data.accountId || '',
             role: (data.role || 'student') as PortalRole,
             portalCode: data.portalCode || undefined,
-            displayName: data.displayName || undefined,
+            displayName:
+              normalizePartnerDisplayName(
+                data.accountId,
+                data.portalCode,
+                data.displayName
+              ) || undefined,
             deviceUid: data.deviceUid || undefined,
             inviteId: data.inviteId || undefined,
             activatedViaInvite: Boolean(data.activatedViaInvite),

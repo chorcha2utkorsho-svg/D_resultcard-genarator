@@ -156,6 +156,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'fees', label: 'বকেয়া ও ফি আদায়', icon: CreditCard },
     { id: 'defaulters', label: 'খেলাপি তালিকা', icon: ShieldAlert },
     { id: 'staff_management', label: 'স্টাফ ও সাইন-আপ', icon: Briefcase },
+    { id: 'staff_profiles', label: 'প্রোফাইল, আইডি ও প্রত্যয়ন', icon: User },
     { id: 'digital_security', label: 'ডিজিটাল সিকিউরিটি', icon: ShieldCheck },
     { id: 'subjects', label: 'বিষয় ব্যবস্থাপনা', icon: BookMarked },
     { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
@@ -697,7 +698,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="p-5 space-y-4 text-xs sm:text-sm"
             >
               <p className="text-slate-600 leading-relaxed">
-                এই স্মার্টফোনটি বর্তমানে <strong>{session.displayName}</strong>-এর ড্যাশবোর্ডে লক করা আছে। আনলক করতে প্রিন্সিপাল (<strong>DL-PRN-01</strong>) অথবা শিক্ষা উদ্যোক্তার (<strong>DL-DIR-01..04</strong>) দাপ্তরিক পাসওয়ার্ড দিন।
+                এই স্মার্টফোনটি বর্তমানে <strong>{session.displayName}</strong>-এর ড্যাশবোর্ডে লক করা আছে। আনলক করতে প্রিন্সিপাল (<strong>DL-PRN-01</strong>) অথবা শিক্ষা উদ্যোক্তার (<strong>DL-DIR-01..05</strong>) দাপ্তরিক পাসওয়ার্ড দিন।
               </p>
 
               <div>

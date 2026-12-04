@@ -46,11 +46,113 @@ export interface FirestoreErrorInfo {
   };
 }
 
+const QUOTA_COOLDOWN_STORAGE_KEY = 'dlikon_fs_write_quota_cooldown_v1';
+const QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
+let inMemoryQuotaExhaustedUntil = 0;
+let inMemoryQuotaUtcDay = '';
+
+function getUtcDayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function isQuotaExhaustedError(error: unknown): boolean {
+  if (!error) return false;
+  const code = typeof (error as any)?.code === 'string' ? (error as any).code.toLowerCase() : '';
+  const msg =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : String(error).toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('quota exceeded')
+  );
+}
+
+export function markFirestoreWriteQuotaExhausted(_error?: unknown): void {
+  const now = Date.now();
+  const utcDay = getUtcDayKey();
+  inMemoryQuotaExhaustedUntil = now + QUOTA_COOLDOWN_MS;
+  inMemoryQuotaUtcDay = utcDay;
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify({ until: inMemoryQuotaExhaustedUntil, utcDay });
+    try {
+      window.sessionStorage.setItem(QUOTA_COOLDOWN_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore storage error
+    }
+    try {
+      window.localStorage.setItem(QUOTA_COOLDOWN_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+export function resetFirestoreWriteQuotaCooldown(): void {
+  inMemoryQuotaExhaustedUntil = 0;
+  inMemoryQuotaUtcDay = '';
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(QUOTA_COOLDOWN_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    try {
+      window.localStorage.removeItem(QUOTA_COOLDOWN_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+export function isFirestoreWriteQuotaExhausted(): boolean {
+  const now = Date.now();
+  const currentUtcDay = getUtcDayKey();
+
+  if (inMemoryQuotaExhaustedUntil > 0) {
+    if (inMemoryQuotaUtcDay === currentUtcDay && now < inMemoryQuotaExhaustedUntil) {
+      return true;
+    }
+    inMemoryQuotaExhaustedUntil = 0;
+    inMemoryQuotaUtcDay = '';
+  }
+
+  if (typeof window !== 'undefined') {
+    for (const storage of [window.sessionStorage, window.localStorage]) {
+      try {
+        const raw = storage.getItem(QUOTA_COOLDOWN_STORAGE_KEY);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as { until?: number; utcDay?: string };
+        if (
+          parsed &&
+          parsed.utcDay === currentUtcDay &&
+          typeof parsed.until === 'number' &&
+          now < parsed.until
+        ) {
+          inMemoryQuotaExhaustedUntil = parsed.until;
+          inMemoryQuotaUtcDay = parsed.utcDay;
+          return true;
+        }
+        storage.removeItem(QUOTA_COOLDOWN_STORAGE_KEY);
+      } catch {
+        // Ignore parse/storage error
+      }
+    }
+  }
+
+  return false;
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
+  if (isQuotaExhaustedError(error)) {
+    markFirestoreWriteQuotaExhausted(error);
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {

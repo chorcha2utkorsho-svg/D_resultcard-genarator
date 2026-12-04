@@ -42,6 +42,8 @@ import {
   ExamRoutine,
   EntrepreneurProfitPayout,
   StudentHandwritingAssessment,
+  SignupInvite,
+  DevicePresenceRecord,
 } from '../types';
 import { idbSet, idbGet } from '../utils/indexedDbStorage';
 import { compressImageBase64 } from '../utils/imageCompressor';
@@ -80,6 +82,9 @@ import {
 import { numberToBengaliWords } from '../utils/bengaliWords';
 import {
   auth,
+  isFirestoreWriteQuotaExhausted,
+  isQuotaExhaustedError,
+  markFirestoreWriteQuotaExhausted,
   onAuthStateChanged,
   resolvePendingGoogleRedirect,
   signInWithGoogleCloudSync,
@@ -118,7 +123,18 @@ import {
   syncSchoolLockPolicyToFirestore,
   syncStaffAccountToFirestore,
   syncStudentRecordToFirestore,
+  GuardianSubscriberSummary,
+  pushSignupInviteToFirestore,
+  subscribeCloudSignupInvites,
+  subscribeCloudDevicePresence,
+  subscribeCloudGuardianSubscribersForAdmin,
 } from '../services/firestoreSyncService';
+import {
+  getLocalSignupInvites,
+  mergeSignupInviteLists,
+  normalizeSignupInviteDisplay,
+  saveLocalSignupInvites,
+} from '../utils/inviteToken';
 import {
   getLocalStaffAccounts,
   getLocalStaffActivities,
@@ -137,6 +153,7 @@ import {
   computeStaffWorkedMinutes,
   formatWorkedDurationBn,
   getDhakaTodayIso,
+  getDesignationMeta,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
@@ -437,6 +454,9 @@ interface SchoolContextType {
     log: SecurityGatepassLog
   ) => Promise<{ ok: boolean; guardianCount?: number; error?: string }>;
   pullCloudSecurityLogsNow: () => Promise<SecurityGatepassLog[]>;
+  cloudSignupInvites: SignupInvite[];
+  cloudDevicePresence: DevicePresenceRecord[];
+  cloudGuardianSubscribers: GuardianSubscriberSummary[];
   // Real-time Teacher & Staff Attendance, Leaves, Activities & Payroll Config
   staffAccounts: StaffAccount[];
   staffAttendance: StaffAttendanceRecord[];
@@ -509,7 +529,10 @@ interface SchoolContextType {
       Pick<
         StaffAccount,
         | 'nameBn'
+        | 'nameEn'
         | 'phone'
+        | 'email'
+        | 'indexNo'
         | 'password'
         | 'designationBn'
         | 'baseMonthlySalary'
@@ -517,6 +540,28 @@ interface SchoolContextType {
         | 'overtimeHourlyRate'
         | 'status'
         | 'unlockEpoch'
+        | 'avatarUrl'
+        | 'signatureUrl'
+        | 'fatherOrHusbandName'
+        | 'motherName'
+        | 'dateOfBirth'
+        | 'gender'
+        | 'bloodGroup'
+        | 'nidNumber'
+        | 'passportNumber'
+        | 'nationality'
+        | 'expatCountry'
+        | 'presentAddress'
+        | 'permanentAddress'
+        | 'emergencyContactName'
+        | 'emergencyPhone'
+        | 'qualification'
+        | 'subjectSpecialty'
+        | 'experienceYears'
+        | 'joiningDate'
+        | 'bankAccountInfo'
+        | 'bioNote'
+        | 'profileUpdatedAt'
         | 'isAlsoTeacher'
         | 'isExpatInvestor'
         | 'profitSharePct'
@@ -524,6 +569,12 @@ interface SchoolContextType {
       >
     >
   ) => Promise<StaffAccount | null>;
+  updateStaffProfile: (
+    staffId: string,
+    profilePatch: Partial<StaffAccount>,
+    options?: { clearAvatar?: boolean; clearSignature?: boolean }
+  ) => Promise<StaffAccount | null>;
+  createStaffProfile: (profileData: Partial<StaffAccount>) => Promise<StaffAccount | null>;
   entrepreneurPayouts: EntrepreneurProfitPayout[];
   addEntrepreneurPayout: (
     payout: Omit<EntrepreneurProfitPayout, 'id' | 'createdAt'>
@@ -977,6 +1028,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }>({ status: 'idle' });
   const [isCloudPhotoSyncing, setIsCloudPhotoSyncing] = useState<boolean>(false);
   const [cloudPhotoSyncProgress, setCloudPhotoSyncProgress] = useState<{ done: number; total: number } | null>(null);
+  const [cloudSignupInvites, setCloudSignupInvites] = useState<SignupInvite[]>([]);
+  const hasCloudInvitesBaselineRef = useRef<boolean>(false);
+  const [cloudDevicePresence, setCloudDevicePresence] = useState<DevicePresenceRecord[]>([]);
+  const [cloudGuardianSubscribers, setCloudGuardianSubscribers] = useState<GuardianSubscriberSummary[]>([]);
+  const lastReferralServerSyncSigRef = useRef<string>('');
+  const [officialSessionSignal, setOfficialSessionSignal] = useState<number>(0);
 
   useEffect(() => {
     let active = true;
@@ -993,11 +1050,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCloudUser(user);
       cloudReconnectAttemptsRef.current = 0;
       if (user) {
-        setCloudSyncError(null);
+        setCloudSyncError(
+          isFirestoreWriteQuotaExhausted()
+            ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+            : null
+        );
         setCloudUnauthorizedDomain(null);
         setCloudConnectionStatus(user.emailVerified ? 'connecting' : 'idle');
       } else {
         hasAutoSyncedCloudSessionRef.current = null;
+        hasCloudInvitesBaselineRef.current = false;
         setCloudPushAuthorized(null);
         setCloudConnectionStatus('idle');
         setCloudGuardianBindingState({ status: 'idle' });
@@ -1101,6 +1163,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           message: 'প্রথমে উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে গুগল অ্যাকাউন্ট দিয়ে সাইন ইন করুন।',
         };
       }
+      if (isFirestoreWriteQuotaExhausted()) {
+        const quotaMsg =
+          'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।';
+        setCloudSyncError(quotaMsg);
+        return { ok: false, pushedCount: 0, pulledCount: 0, message: quotaMsg };
+      }
 
       setIsCloudPhotoSyncing(true);
       setCloudSyncError(null);
@@ -1136,7 +1204,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           console.warn('Firestore pull warning (proceeding with push):', pullErr);
         }
 
-        // Step 2: Push all student records + photos to Firestore in safe chunks of 10
+        // Step 2: Push ONLY changed student records + photos to Firestore in safe chunks of 10
         const { pushedCount, failedCount } = await batchPushStudentsToFirestore(
           workingStudents,
           targetUser,
@@ -1157,14 +1225,29 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           (s) => Boolean(s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl)
         ).length;
 
+        if (isFirestoreWriteQuotaExhausted()) {
+          const quotaMsg =
+            'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।';
+          setCloudSyncError(quotaMsg);
+          return { ok: false, pushedCount, pulledCount, message: quotaMsg };
+        }
+
         return {
           ok: failedCount === 0,
           pushedCount,
           pulledCount,
-          message: `✓ ক্লাউডে ${toBengaliNumber(pushedCount)} জন শিক্ষার্থীর তথ্য (${toBengaliNumber(photoTotal)}টি ছবিসহ) স্থায়ীভাবে সংরক্ষিত হয়েছে${pulledCount > 0 ? ` এবং ${toBengaliNumber(pulledCount)}টি ছবি ক্লাউড থেকে পুনরুদ্ধার হয়েছে` : ''}।`,
+          message:
+            pushedCount > 0 || pulledCount > 0
+              ? `✓ ক্লাউডে ${toBengaliNumber(pushedCount)} জন শিক্ষার্থীর পরিবর্তিত তথ্য (${toBengaliNumber(photoTotal)}টি ছবিসহ) সংরক্ষিত হয়েছে${pulledCount > 0 ? ` এবং ${toBengaliNumber(pulledCount)}টি ছবি ক্লাউড থেকে পুনরুদ্ধার হয়েছে` : ''}।`
+              : `✓ সকল ${toBengaliNumber(workingStudents.length)} জন শিক্ষার্থীর তথ্য ইতিমধ্যেই ক্লাউডের সাথে আপডেটেড রয়েছে।`,
         };
       } catch (err: any) {
-        const msg = err?.message || 'ক্লাউডে ছবি সিঙ্ক করতে সমস্যা হয়েছে।';
+        if (isQuotaExhaustedError(err)) {
+          markFirestoreWriteQuotaExhausted(err);
+        }
+        const msg = isFirestoreWriteQuotaExhausted()
+          ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+          : err?.message || 'ক্লাউডে ছবি সিঙ্ক করতে সমস্যা হয়েছে।';
         setCloudSyncError(msg);
         return { ok: false, pushedCount: 0, pulledCount: 0, message: msg };
       } finally {
@@ -2016,6 +2099,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
+  const getAnyStaffAuthHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          (parsed?.role === 'official' || parsed?.role === 'employee') &&
+          typeof parsed?.sessionToken === 'string' &&
+          parsed.sessionToken
+        ) {
+          headers.Authorization = `Bearer ${parsed.sessionToken}`;
+        }
+      }
+    } catch {
+      // Ignore storage read issues
+    }
+    return headers;
+  };
+
   const updateStaffAccountConfig = useCallback(
     async (
       staffId: string,
@@ -2023,7 +2126,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         Pick<
           StaffAccount,
           | 'nameBn'
+          | 'nameEn'
           | 'phone'
+          | 'email'
+          | 'indexNo'
           | 'password'
           | 'designationBn'
           | 'baseMonthlySalary'
@@ -2031,6 +2137,28 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           | 'overtimeHourlyRate'
           | 'status'
           | 'unlockEpoch'
+          | 'avatarUrl'
+          | 'signatureUrl'
+          | 'fatherOrHusbandName'
+          | 'motherName'
+          | 'dateOfBirth'
+          | 'gender'
+          | 'bloodGroup'
+          | 'nidNumber'
+          | 'passportNumber'
+          | 'nationality'
+          | 'expatCountry'
+          | 'presentAddress'
+          | 'permanentAddress'
+          | 'emergencyContactName'
+          | 'emergencyPhone'
+          | 'qualification'
+          | 'subjectSpecialty'
+          | 'experienceYears'
+          | 'joiningDate'
+          | 'bankAccountInfo'
+          | 'bioNote'
+          | 'profileUpdatedAt'
           | 'isAlsoTeacher'
           | 'isExpatInvestor'
           | 'profitSharePct'
@@ -2079,6 +2207,221 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       return updatedStaff;
+    },
+    []
+  );
+
+  const updateStaffProfile = useCallback(
+    async (
+      staffId: string,
+      profilePatch: Partial<StaffAccount>,
+      options?: { clearAvatar?: boolean; clearSignature?: boolean }
+    ): Promise<StaffAccount | null> => {
+      const target = staffAccountsRef.current.find((s) => s.id === staffId);
+      if (!target) return null;
+      const nowIso = new Date().toISOString();
+      const updatedStaff: StaffAccount = {
+        ...target,
+        ...profilePatch,
+        ...(options?.clearAvatar ? { avatarUrl: '' } : {}),
+        ...(options?.clearSignature ? { signatureUrl: '' } : {}),
+        profileUpdatedAt: profilePatch.profileUpdatedAt || nowIso,
+        designationBn: normalizeStaffDesignation(profilePatch.designationBn || target.designationBn),
+        categoryKey: resolveStaffCategoryKey(
+          { ...target, ...profilePatch },
+          profilePatch.designationBn || target.designationBn
+        ),
+      };
+
+      const res = await safeFetchJson('/api/staff/profile', {
+        method: 'POST',
+        headers: getAnyStaffAuthHeaders(),
+        body: JSON.stringify({
+          staffId,
+          profile: updatedStaff,
+          clearAvatar: Boolean(options?.clearAvatar),
+          clearSignature: Boolean(options?.clearSignature),
+        }),
+      });
+
+      let finalStaff = updatedStaff;
+      if (res.reachable && res.ok && Array.isArray(res.data?.staffAccounts)) {
+        const merged = mergeCanonicalStaffRoster(res.data.staffAccounts);
+        setStaffAccounts(merged);
+        saveLocalStaffAccounts(merged);
+        finalStaff = merged.find((s) => s.id === staffId) || updatedStaff;
+      } else {
+        const nextList = staffAccountsRef.current.map((s) =>
+          s.id === staffId ? updatedStaff : s
+        );
+        const merged = mergeCanonicalStaffRoster(nextList);
+        setStaffAccounts(merged);
+        saveLocalStaffAccounts(merged);
+        finalStaff = merged.find((s) => s.id === staffId) || updatedStaff;
+      }
+
+      // Sync Principal digital signature cleanly into schoolInfo if updated on Principal profile
+      const isPrincipal =
+        finalStaff.categoryKey === 'principal' ||
+        finalStaff.id === 'staff_principal_mitu' ||
+        String(finalStaff.designationBn || '').includes('প্রিন্সিপাল');
+      if (
+        isPrincipal &&
+        (profilePatch.signatureUrl !== undefined || options?.clearSignature)
+      ) {
+        const nextSig = options?.clearSignature ? '' : finalStaff.signatureUrl || '';
+        setSchoolInfo((prev) => {
+          const nextInfo = { ...prev, principalSignatureUrl: nextSig };
+          try {
+            localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(nextInfo));
+          } catch {
+            // Ignore local storage error
+          }
+          return nextInfo;
+        });
+      }
+
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser && activeCloudUser.emailVerified) {
+        void syncStaffAccountToFirestore(
+          finalStaff,
+          activeCloudUser,
+          latestStateRef.current.schoolInfo
+        ).catch(() => {});
+      }
+
+      return finalStaff;
+    },
+    []
+  );
+
+  const createStaffProfile = useCallback(
+    async (profileData: Partial<StaffAccount>): Promise<StaffAccount | null> => {
+      const cleanNameBn = String(profileData.nameBn || '').trim();
+      if (!cleanNameBn) {
+        throw new Error('সদস্যের পূর্ণ বাংলা নাম অবশ্যই দিতে হবে।');
+      }
+
+      const normalizedDes = normalizeStaffDesignation(profileData.designationBn || 'শিক্ষক');
+      const desMeta = getDesignationMeta(normalizedDes);
+      const resolvedRole: 'official' | 'employee' =
+        desMeta.key === 'education_entrepreneur' ||
+        desMeta.key === 'principal' ||
+        desMeta.key === 'vice_principal' ||
+        profileData.role === 'official'
+          ? 'official'
+          : 'employee';
+
+      const res = await safeFetchJson('/api/staff/profile/create', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify({
+          profile: {
+            ...profileData,
+            nameBn: cleanNameBn,
+            designationBn: desMeta.labelBn,
+            role: resolvedRole,
+          },
+        }),
+      });
+
+      let createdStaff: StaffAccount | null = null;
+
+      if (res.reachable) {
+        if (!res.ok || !res.data?.success) {
+          throw new Error(res.data?.message || 'নতুন প্রোফাইল তৈরি করা যায়নি।');
+        }
+        if (Array.isArray(res.data.staffAccounts)) {
+          const merged = mergeCanonicalStaffRoster(res.data.staffAccounts);
+          setStaffAccounts(merged);
+          saveLocalStaffAccounts(merged);
+          createdStaff =
+            merged.find((s) => s.id === res.data.staff?.id) ||
+            (res.data.staff as StaffAccount) ||
+            null;
+        }
+      } else {
+        const current = staffAccountsRef.current;
+        const prefixByCategory: Record<string, string> = {
+          education_entrepreneur: 'DL-DIR',
+          principal: 'DL-PRN',
+          vice_principal: 'DL-VP',
+          accountant_clerk: 'DL-ACC',
+          teacher: 'DL-TCH',
+          office_assistant: 'DL-DPT',
+          ayah: 'DL-AYA',
+          night_guard: 'DL-NG',
+        };
+        const codePrefix =
+          prefixByCategory[desMeta.key] || (resolvedRole === 'official' ? 'DL-OFF' : 'DL-EMP');
+        const existingCodes = new Set(
+          current.map((a) => String(a.staffCode || '').trim().toUpperCase())
+        );
+        let seqNum =
+          current.filter((a) => String(a.staffCode || '').toUpperCase().startsWith(codePrefix))
+            .length + 1;
+        let staffCode = `${codePrefix}-${String(seqNum).padStart(2, '0')}`;
+        while (existingCodes.has(staffCode.toUpperCase())) {
+          seqNum += 1;
+          staffCode = `${codePrefix}-${String(seqNum).padStart(2, '0')}`;
+        }
+        const usedPasswords = new Set(
+          current.map((a) => String(a.password || '').trim().toUpperCase())
+        );
+        const rawPwd = String(profileData.password || '').trim();
+        const resolvedPwd =
+          rawPwd.length >= 4 ? rawPwd : generateStaffPassword(staffCode, usedPasswords);
+        const nowIso = new Date().toISOString();
+
+        createdStaff = {
+          ...profileData,
+          id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          staffCode,
+          role: resolvedRole,
+          categoryKey: desMeta.key,
+          nameBn: cleanNameBn,
+          designationBn: desMeta.labelBn,
+          phone: String(profileData.phone || '').trim(),
+          email: String(profileData.email || '').trim(),
+          password: resolvedPwd,
+          department: desMeta.defaultDepartment,
+          assignedClassIds: [
+            'class_play',
+            'class_nursery',
+            'class_kg',
+            'class_1',
+            'class_2',
+            'class_3',
+            'class_4',
+            'class_5',
+          ],
+          baseMonthlySalary: desMeta.defaultBaseSalary,
+          dailyShiftHours: desMeta.defaultShiftHours,
+          overtimeHourlyRate: desMeta.defaultOvertimeRatePerHour,
+          status: 'active',
+          unlockEpoch: 0,
+          createdAt: nowIso,
+          profileUpdatedAt: nowIso,
+        };
+
+        const merged = mergeCanonicalStaffRoster([...current, createdStaff]);
+        setStaffAccounts(merged);
+        saveLocalStaffAccounts(merged);
+        createdStaff = merged.find((s) => s.id === createdStaff!.id) || createdStaff;
+      }
+
+      if (createdStaff) {
+        const activeCloudUser = cloudUserRef.current;
+        if (activeCloudUser && activeCloudUser.emailVerified) {
+          void syncStaffAccountToFirestore(
+            createdStaff,
+            activeCloudUser,
+            latestStateRef.current.schoolInfo
+          ).catch(() => {});
+        }
+      }
+
+      return createdStaff;
     },
     []
   );
@@ -2417,6 +2760,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!cloudUser || !cloudUser.emailVerified) {
       hasStaffCloudBaselineRef.current = false;
+      setCloudSignupInvites([]);
+      setCloudDevicePresence([]);
+      setCloudGuardianSubscribers([]);
       return;
     }
     let cancelled = false;
@@ -2426,7 +2772,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCloudConnectionStatus(cloudReconnectAttemptsRef.current > 0 ? 'reconnecting' : 'connecting');
 
     const scheduleCloudReconnect = () => {
-      if (cancelled || reconnectTimer) return;
+      if (cancelled || reconnectTimer || isFirestoreWriteQuotaExhausted()) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setCloudConnectionStatus('reconnecting');
         return;
@@ -2454,18 +2800,37 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             pullStaffAccountsFromFirestore(cloudUser)
               .then((cloudStaff) => {
                 if (cancelled || cloudStaff.length === 0) return;
-                setStaffAccounts((prev) => {
-                  const byId = new Map<string, StaffAccount>();
-                  for (const s of prev) if (s?.id) byId.set(s.id, s);
-                  for (const cs of cloudStaff) {
-                    if (!cs?.id) continue;
-                    const ex = byId.get(cs.id);
-                    byId.set(cs.id, ex ? { ...ex, ...cs, password: ex.password } : cs);
+                const staffById = new Map<string, StaffAccount>(
+                  staffAccountsRef.current.map((s) => [s.id, s])
+                );
+                for (const cs of cloudStaff) {
+                  if (!cs?.id) continue;
+                  const ex = staffById.get(cs.id);
+                  staffById.set(cs.id, ex ? { ...ex, ...cs, password: ex.password } : cs);
+                }
+                const merged = mergeCanonicalStaffRoster(Array.from(staffById.values()));
+                saveLocalStaffAccounts(merged);
+                setStaffAccounts(merged);
+
+                if (!isFirestoreWriteQuotaExhausted()) {
+                  for (const partnerId of ['staff_ent_mosharraf', 'staff_ent_altaf']) {
+                    const cloudPartner = cloudStaff.find((s) => s?.id === partnerId);
+                    const mergedPartner = merged.find((s) => s?.id === partnerId);
+                    if (
+                      mergedPartner &&
+                      (!cloudPartner ||
+                        cloudPartner.nameBn !== mergedPartner.nameBn ||
+                        cloudPartner.designationBn !== mergedPartner.designationBn ||
+                        cloudPartner.staffCode !== mergedPartner.staffCode)
+                    ) {
+                      void syncStaffAccountToFirestore(
+                        mergedPartner,
+                        cloudUser,
+                        latestStateRef.current.schoolInfo
+                      ).catch(() => {});
+                    }
                   }
-                  const merged = mergeCanonicalStaffRoster(Array.from(byId.values()));
-                  saveLocalStaffAccounts(merged);
-                  return merged;
-                });
+                }
               })
               .catch(() => {});
             pullStaffLeavesFromFirestore(cloudUser)
@@ -2508,7 +2873,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               .catch(() => {});
             if (hasAutoSyncedCloudSessionRef.current !== cloudUser.uid) {
               hasAutoSyncedCloudSessionRef.current = cloudUser.uid;
-              syncAllPhotosToCloudWithUser(cloudUser).catch(() => {});
+              const sessionSyncKey = `dlikon_auto_photo_sync_v1:${cloudUser.uid}`;
+              let alreadySyncedInBrowserSession = false;
+              if (typeof window !== 'undefined') {
+                try {
+                  alreadySyncedInBrowserSession =
+                    window.sessionStorage.getItem(sessionSyncKey) === 'done';
+                } catch {
+                  alreadySyncedInBrowserSession = false;
+                }
+              }
+              if (!alreadySyncedInBrowserSession && !isFirestoreWriteQuotaExhausted()) {
+                if (typeof window !== 'undefined') {
+                  try {
+                    window.sessionStorage.setItem(sessionSyncKey, 'done');
+                  } catch {
+                    // Ignore storage error
+                  }
+                }
+                syncAllPhotosToCloudWithUser(cloudUser).catch(() => {});
+              }
               pullLibraryMaterialsFromFirestore(cloudUser)
                 .then((cloudMats) => {
                   if (cloudMats.length === 0) return;
@@ -2547,7 +2931,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...s,
           portalUserId: getStudentPortalId(s),
         })),
-      () => {
+      (err) => {
+        if (isQuotaExhaustedError(err) || isFirestoreWriteQuotaExhausted()) {
+          markFirestoreWriteQuotaExhausted(err);
+          if (!cancelled) {
+            setCloudSyncError(
+              'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+            );
+          }
+          return;
+        }
         scheduleCloudReconnect();
       }
     );
@@ -2557,7 +2950,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (cloudLogs) => {
         if (cancelled) return;
         cloudReconnectAttemptsRef.current = 0;
-        setCloudSyncError(null);
+        setCloudSyncError(
+          isFirestoreWriteQuotaExhausted()
+            ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+            : null
+        );
         setCloudConnectionStatus('connected');
         setServerSyncStatus('synced');
         setLastSyncedTime(
@@ -2571,6 +2968,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       },
       (err) => {
         if (cancelled) return;
+        if (isQuotaExhaustedError(err) || isFirestoreWriteQuotaExhausted()) {
+          markFirestoreWriteQuotaExhausted(err);
+          setCloudSyncError(
+            'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+          );
+          return;
+        }
         const msg = err?.message || '';
         if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
           setCloudSyncError('ক্লাউড সিঙ্ক পাঠ/শুনতে অনুমতি সমস্যা হয়েছে — স্বয়ংক্রিয়ভাবে পুনরায় চেষ্টা চলছে।');
@@ -2679,6 +3083,34 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       () => {
         // Non-fatal
       }
+    );
+
+    hasCloudInvitesBaselineRef.current = false;
+    const unsubInvitesCloud = subscribeCloudSignupInvites(
+      cloudUser,
+      (list) => {
+        if (!cancelled) {
+          hasCloudInvitesBaselineRef.current = true;
+          setCloudSignupInvites(list);
+        }
+      },
+      () => {}
+    );
+
+    const unsubPresenceCloud = subscribeCloudDevicePresence(
+      cloudUser,
+      (list) => {
+        if (!cancelled) setCloudDevicePresence(list);
+      },
+      () => {}
+    );
+
+    const unsubGuardianSubsCloud = subscribeCloudGuardianSubscribersForAdmin(
+      cloudUser,
+      (list) => {
+        if (!cancelled) setCloudGuardianSubscribers(list);
+      },
+      () => {}
     );
 
     // Immediate catch-up pull in case scans occurred while offline or waking from sleep
@@ -2821,6 +3253,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubDailyAtt();
       unsubStaffLeaves();
       unsubLockPolicy();
+      unsubInvitesCloud();
+      unsubPresenceCloud();
+      unsubGuardianSubsCloud();
     };
   }, [
     cloudUser,
@@ -2829,6 +3264,83 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     mergeCloudSecurityLogsIntoState,
     mergeCloudStaffAttendanceIntoState,
     recordRealtimeStaffAttendance,
+  ]);
+
+  // Listen for official portal login / session updates to trigger immediate server referral sync
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSessionUpdated = () => setOfficialSessionSignal((n) => n + 1);
+    window.addEventListener('dlikon-official-session-updated', onSessionUpdated);
+    return () => window.removeEventListener('dlikon-official-session-updated', onSessionUpdated);
+  }, []);
+
+  // Keep localStorage + Express server + Firestore aligned for referral invites & device presence
+  useEffect(() => {
+    const localList = getLocalSignupInvites();
+    const mergedInvites = mergeSignupInviteLists(localList, cloudSignupInvites);
+    if (mergedInvites.length > 0 && cloudSignupInvites.length > 0) {
+      saveLocalSignupInvites(mergedInvites);
+    }
+
+    if (
+      cloudUser?.emailVerified &&
+      hasCloudInvitesBaselineRef.current &&
+      !isFirestoreWriteQuotaExhausted() &&
+      mergedInvites.length > 0
+    ) {
+      const cloudById = new Map(cloudSignupInvites.map((c) => [c.id, c]));
+      for (const rawInv of mergedInvites.slice(0, 100)) {
+        if (!rawInv?.id) continue;
+        const inv = normalizeSignupInviteDisplay(rawInv);
+        const cm = cloudById.get(inv.id);
+        if (
+          !cm ||
+          cm.registeredNameBn !== inv.registeredNameBn ||
+          (inv.status === 'used' && cm.status === 'pending') ||
+          (inv.status === 'revoked' && cm.status !== 'revoked')
+        ) {
+          void pushSignupInviteToFirestore(inv, cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+        }
+      }
+    }
+
+    const headers = getOfficialAuthHeaders();
+    if (!headers.Authorization) return;
+    if (
+      mergedInvites.length === 0 &&
+      cloudDevicePresence.length === 0 &&
+      cloudGuardianSubscribers.length === 0
+    ) {
+      return;
+    }
+
+    const sig = `${headers.Authorization.slice(-12)}|${mergedInvites.map((i) => `${i.id}:${i.status}:${i.registeredNameBn}`).join(',')}|p:${cloudDevicePresence.length}:${cloudDevicePresence.reduce((m, p) => Math.max(m, p.lastSeenAt || 0), 0)}|g:${cloudGuardianSubscribers.length}`;
+    if (sig === lastReferralServerSyncSigRef.current) return;
+    lastReferralServerSyncSigRef.current = sig;
+
+    void safeFetchJson(
+      '/api/auth/invites/sync',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          invites: mergedInvites,
+          devicePresence: cloudDevicePresence,
+          guardianSubscribers: cloudGuardianSubscribers,
+        }),
+      },
+      12000
+    ).then((res) => {
+      if (!res.reachable || !res.ok) {
+        lastReferralServerSyncSigRef.current = '';
+      }
+    });
+  }, [
+    cloudUser,
+    cloudSignupInvites,
+    cloudDevicePresence,
+    cloudGuardianSubscribers,
+    officialSessionSignal,
   ]);
 
   const registerGuardianCloudSubscription = useCallback(
@@ -6616,6 +7128,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         authorizeScannerUid,
         broadcastSecurityLogToCloud,
         pullCloudSecurityLogsNow,
+        cloudSignupInvites,
+        cloudDevicePresence,
+        cloudGuardianSubscribers,
         staffAccounts,
         staffAttendance,
         staffLeaves,
@@ -6639,6 +7154,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         addStaffActivity,
         deleteStaffActivity,
         updateStaffAccountConfig,
+        updateStaffProfile,
+        createStaffProfile,
         entrepreneurPayouts,
         addEntrepreneurPayout,
         deleteEntrepreneurPayout,

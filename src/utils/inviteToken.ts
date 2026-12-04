@@ -1,4 +1,5 @@
 import { PortalRole, SignupInvite } from '../types';
+import { normalizePartnerDisplayName } from './staffDirectorySeed';
 
 export const DEFAULT_PUBLIC_PORTAL_URL = 'https://d-resultcard-genarator.vercel.app';
 export const PUBLIC_INVITE_ORIGIN_KEY = 'dlikon_public_invite_origin_v1';
@@ -121,6 +122,7 @@ export function decodePortableInviteToken(rawToken: string): {
     if (!parsed || parsed.v !== 1 || !parsed.id || !parsed.r || !parsed.n || !parsed.x) {
       return { valid: false };
     }
+    parsed.n = normalizePartnerDisplayName(parsed.tid, parsed.c || parsed.x, parsed.n) || parsed.n;
     if (parsed.exp && Date.now() > parsed.exp) {
       return { valid: false, expired: true, payload: parsed };
     }
@@ -178,13 +180,25 @@ export function saveInviteShareOrigin(originUrl: string): string {
   return clean;
 }
 
+export function normalizeSignupInviteDisplay(inv: SignupInvite): SignupInvite {
+  const nextName = normalizePartnerDisplayName(
+    inv.targetAccountId,
+    inv.accountCode || inv.indexNo,
+    inv.registeredNameBn
+  );
+  if (nextName && nextName !== inv.registeredNameBn) {
+    return { ...inv, registeredNameBn: nextName };
+  }
+  return inv;
+}
+
 export function getLocalSignupInvites(): SignupInvite[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(LOCAL_INVITES_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map(normalizeSignupInviteDisplay) : [];
   } catch {
     return [];
   }
@@ -193,15 +207,21 @@ export function getLocalSignupInvites(): SignupInvite[] {
 export function saveLocalSignupInvites(list: SignupInvite[]): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(LOCAL_INVITES_STORAGE_KEY, JSON.stringify(list.slice(0, 300)));
+    localStorage.setItem(
+      LOCAL_INVITES_STORAGE_KEY,
+      JSON.stringify(list.map(normalizeSignupInviteDisplay).slice(0, 300))
+    );
   } catch {
     // Ignore storage error
   }
 }
 
 export function upsertLocalSignupInvite(inv: SignupInvite): SignupInvite[] {
-  const existing = getLocalSignupInvites().filter((i) => i.id !== inv.id && i.token !== inv.token);
-  const next = [inv, ...existing].slice(0, 300);
+  const normalized = normalizeSignupInviteDisplay(inv);
+  const existing = getLocalSignupInvites().filter(
+    (i) => i.id !== normalized.id && i.token !== normalized.token
+  );
+  const next = [normalized, ...existing].slice(0, 300);
   saveLocalSignupInvites(next);
   return next;
 }
@@ -260,20 +280,21 @@ export function mergeSignupInviteLists(...lists: SignupInvite[][]): SignupInvite
   const rankStatus = (st?: string) => (st === 'revoked' ? 3 : st === 'used' ? 2 : 1);
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
-    for (const item of list) {
-      if (!item?.id) continue;
+    for (const rawItem of list) {
+      if (!rawItem?.id) continue;
+      const item = normalizeSignupInviteDisplay(rawItem);
       const prev = byId.get(item.id);
       if (!prev) {
         byId.set(item.id, item);
         continue;
       }
       const useIncomingStatus = rankStatus(item.status) >= rankStatus(prev.status);
-      byId.set(item.id, {
+      byId.set(item.id, normalizeSignupInviteDisplay({
         ...prev,
         ...item,
         status: useIncomingStatus ? item.status : prev.status,
         usedAt: item.usedAt || prev.usedAt,
-      });
+      }));
     }
   }
   return Array.from(byId.values()).sort((a, b) =>
@@ -297,7 +318,7 @@ export function extractInvitesFromRawText(rawText: string): SignupInvite[] {
     if (!payload) continue;
 
     const usedInfo = getLocalUsedInviteInfo(token);
-    results.push({
+    results.push(normalizeSignupInviteDisplay({
       id: payload.id,
       token,
       role: payload.r,
@@ -316,7 +337,7 @@ export function extractInvitesFromRawText(rawText: string): SignupInvite[] {
         : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
       ...(usedInfo ? { usedAt: usedInfo.usedAt } : {}),
       createdByName: 'পুনরুদ্ধারকৃত লিংক',
-    });
+    }));
   }
 
   return results;
@@ -336,11 +357,17 @@ export interface ReferralActivationTelemetry {
 export function saveReferralActivationTelemetry(entry: ReferralActivationTelemetry): void {
   if (typeof window === 'undefined' || !entry?.accountId) return;
   try {
+    const normalizedEntry: ReferralActivationTelemetry = {
+      ...entry,
+      registeredNameBn:
+        normalizePartnerDisplayName(entry.accountId, entry.portalCode, entry.registeredNameBn) ||
+        entry.registeredNameBn,
+    };
     const raw = localStorage.getItem(REFERRAL_TELEMETRY_KEY);
     const map: Record<string, ReferralActivationTelemetry> = raw ? JSON.parse(raw) : {};
-    map[entry.accountId] = entry;
-    if (entry.portalCode) {
-      map[entry.portalCode.toUpperCase()] = entry;
+    map[normalizedEntry.accountId] = normalizedEntry;
+    if (normalizedEntry.portalCode) {
+      map[normalizedEntry.portalCode.toUpperCase()] = normalizedEntry;
     }
     localStorage.setItem(REFERRAL_TELEMETRY_KEY, JSON.stringify(map));
   } catch {
@@ -357,9 +384,17 @@ export function getReferralActivationTelemetry(
     const raw = localStorage.getItem(REFERRAL_TELEMETRY_KEY);
     if (!raw) return null;
     const map = JSON.parse(raw) as Record<string, ReferralActivationTelemetry>;
-    if (accountId && map?.[accountId]) return map[accountId];
-    if (portalCode && map?.[portalCode.toUpperCase()]) return map[portalCode.toUpperCase()];
-    return null;
+    const found =
+      (accountId && map?.[accountId]) ||
+      (portalCode && map?.[portalCode.toUpperCase()]) ||
+      null;
+    if (!found) return null;
+    return {
+      ...found,
+      registeredNameBn:
+        normalizePartnerDisplayName(found.accountId, found.portalCode, found.registeredNameBn) ||
+        found.registeredNameBn,
+    };
   } catch {
     return null;
   }

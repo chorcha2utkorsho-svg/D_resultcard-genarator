@@ -16,7 +16,7 @@ import { SchoolLogo } from './SchoolLogo';
 import { getStudentPortalId, normalizeBengaliDigits } from '../utils/bengali';
 import { safeFetchJson } from '../utils/portalAuthFallback';
 import { setGuardianLiveWatchActive, unlockMobileAudioAndSpeech } from '../utils/gatepassAudio';
-import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
+import { mergeCanonicalStaffRoster, normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
 import {
   getDesignationMeta,
   normalizeStaffDesignation,
@@ -91,7 +91,29 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
         setVerifying(false);
         if (res.reachable) {
           if (res.ok && res.data?.success && res.data?.invite) {
-            setInvite(res.data.invite as VerifiedInviteDetails);
+            const rawInvite = res.data.invite as VerifiedInviteDetails;
+            const mergedStaff = mergeCanonicalStaffRoster(staffAccounts);
+            const matchedStaff =
+              rawInvite.role !== 'student'
+                ? mergedStaff.find(
+                    (a) =>
+                      (rawInvite.targetAccountId && a.id === rawInvite.targetAccountId) ||
+                      (rawInvite.accountCode &&
+                        a.staffCode.toUpperCase() === rawInvite.accountCode.toUpperCase())
+                  )
+                : undefined;
+            const resolvedNameBn =
+              rawInvite.role !== 'student'
+                ? normalizePartnerDisplayName(
+                    matchedStaff?.id || rawInvite.targetAccountId,
+                    matchedStaff?.staffCode || rawInvite.accountCode || rawInvite.indexNo,
+                    matchedStaff?.nameBn || rawInvite.registeredNameBn
+                  ) || rawInvite.registeredNameBn
+                : rawInvite.registeredNameBn;
+            setInvite({
+              ...rawInvite,
+              registeredNameBn: resolvedNameBn,
+            });
           } else {
             setInvite(null);
             setVerifyError(
@@ -124,12 +146,28 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
           return;
         }
 
+        const mergedStaff = mergeCanonicalStaffRoster(staffAccounts);
+        const matchedStaff =
+          p.r !== 'student'
+            ? mergedStaff.find(
+                (a) => a.id === p.tid || a.staffCode.toUpperCase() === p.c.toUpperCase()
+              )
+            : undefined;
+        const resolvedNameBn =
+          p.r !== 'student'
+            ? normalizePartnerDisplayName(
+                matchedStaff?.id || p.tid,
+                matchedStaff?.staffCode || p.c || p.x,
+                matchedStaff?.nameBn || p.n
+              ) || p.n
+            : p.n;
+
         const usedInfo = getLocalUsedInviteInfo(inviteToken);
         setInvite({
           status: usedInfo || localRecord?.status === 'used' ? 'used' : 'pending',
           role: p.r,
           targetAccountId: p.tid,
-          registeredNameBn: p.n,
+          registeredNameBn: resolvedNameBn,
           designationBn: p.d || '',
           indexNo: p.x,
           accountCode: p.c,
@@ -144,7 +182,7 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
     return () => {
       active = false;
     };
-  }, [inviteToken]);
+  }, [inviteToken, staffAccounts]);
 
   const roleLabelBn =
     invite?.role === 'official'
@@ -233,11 +271,18 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
         })
       : [];
 
+    const resolvedStaffName =
+      normalizePartnerDisplayName(
+        matchedStaff?.id || p.tid,
+        matchedStaff?.staffCode || p.c || p.x,
+        matchedStaff?.nameBn || p.n
+      ) || p.n;
+
     return {
       session: {
         role: p.r,
         accountId: matchedStaff?.id || p.tid,
-        displayName: matchedStaff?.nameBn || p.n,
+        displayName: resolvedStaffName,
         subLabel: normalizedDes,
         staffCode: matchedStaff?.staffCode || p.c,
         indexNo: p.x,
@@ -295,16 +340,28 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       if (res.reachable) {
         if (res.ok && res.data?.success && res.data?.session) {
           const decodedId = decodePortableInviteToken(inviteToken).payload?.id || '';
+          const normalizedDisplayName =
+            normalizePartnerDisplayName(
+              res.data.session.accountId,
+              res.data.session.staffCode || invite?.accountCode,
+              res.data.session.displayName || invite?.registeredNameBn
+            ) ||
+            res.data.session.displayName ||
+            invite?.registeredNameBn ||
+            '';
           saveReferralActivationTelemetry({
             inviteId: invite?.id || decodedId || res.data.session.accountId,
             accountId: res.data.session.accountId,
             role: res.data.session.role,
             portalCode: res.data.session.staffCode || invite?.accountCode || '',
-            registeredNameBn: res.data.session.displayName || invite?.registeredNameBn || '',
+            registeredNameBn: normalizedDisplayName,
             activatedAt: new Date().toISOString(),
           });
           onSignupComplete(
-            res.data.session,
+            {
+              ...res.data.session,
+              displayName: normalizedDisplayName || res.data.session.displayName,
+            },
             res.data.student || null,
             typeof res.data.alwaysLockDevices === 'boolean' ? res.data.alwaysLockDevices : undefined
           );
@@ -372,16 +429,28 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       if (res.reachable) {
         if (res.ok && res.data?.success && res.data?.session) {
           const decodedId = decodePortableInviteToken(inviteToken).payload?.id || '';
+          const normalizedDisplayName =
+            normalizePartnerDisplayName(
+              res.data.session.accountId,
+              res.data.session.staffCode || invite?.accountCode,
+              res.data.session.displayName || invite?.registeredNameBn
+            ) ||
+            res.data.session.displayName ||
+            invite?.registeredNameBn ||
+            '';
           saveReferralActivationTelemetry({
             inviteId: invite?.id || decodedId || res.data.session.accountId,
             accountId: res.data.session.accountId,
             role: res.data.session.role,
             portalCode: res.data.session.staffCode || invite?.accountCode || '',
-            registeredNameBn: res.data.session.displayName || invite?.registeredNameBn || '',
+            registeredNameBn: normalizedDisplayName,
             activatedAt: invite?.usedAt || new Date().toISOString(),
           });
           onSignupComplete(
-            res.data.session,
+            {
+              ...res.data.session,
+              displayName: normalizedDisplayName || res.data.session.displayName,
+            },
             res.data.student || null,
             typeof res.data.alwaysLockDevices === 'boolean' ? res.data.alwaysLockDevices : undefined
           );

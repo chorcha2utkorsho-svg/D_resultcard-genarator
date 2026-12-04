@@ -1,6 +1,7 @@
 import { StaffAccount } from '../types';
 import { getDesignationMeta, normalizeStaffDesignation, resolveStaffCategoryKey } from './staffDesignations';
 import { generateStaffPassword } from './credentialGenerator';
+import { mergeStaffProfileFields } from './staffProfile';
 
 const ALL_CLASS_IDS = [
   'class_play',
@@ -16,7 +17,7 @@ const ALL_CLASS_IDS = [
 const SEED_CREATED_AT = '2026-11-27T00:00:00.000Z';
 
 export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
-  // ১। শিক্ষা উদ্যোক্তা (৪ জন)
+  // ১। শিক্ষা উদ্যোক্তা (৫ জন — ৪ জন স্থানীয় + ১ জন প্রবাসী উদ্যোক্তা)
   {
     id: 'staff_ent_didar',
     staffCode: 'DL-DIR-01',
@@ -39,7 +40,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     staffCode: 'DL-DIR-02',
     role: 'official',
     categoryKey: 'education_entrepreneur',
-    nameBn: 'আলতাফ প্রধান',
+    nameBn: 'মোঃ রায়হান',
     designationBn: 'শিক্ষা উদ্যোক্তা',
     phone: '01710000102',
     password: 'DR7391',
@@ -85,6 +86,26 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     status: 'active',
     unlockEpoch: 0,
     createdAt: SEED_CREATED_AT,
+  },
+  {
+    id: 'staff_ent_altaf',
+    staffCode: 'DL-DIR-05',
+    indexNo: 'EXP-ALTAF',
+    role: 'official',
+    categoryKey: 'education_entrepreneur',
+    nameBn: 'আলতাফ প্রধান',
+    designationBn: 'শিক্ষা উদ্যোক্তা',
+    phone: '01710000105',
+    password: 'DR6185',
+    department: 'administration',
+    baseMonthlySalary: 0,
+    dailyShiftHours: 6,
+    overtimeHourlyRate: 0,
+    isExpatInvestor: true,
+    profitSharePct: 25,
+    status: 'active',
+    unlockEpoch: 0,
+    createdAt: '2026-12-04T00:00:00.000Z',
   },
 
   // ২। প্রিন্সিপাল (১ জন)
@@ -387,6 +408,30 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
 
 const LEGACY_PLACEHOLDER_IDS = new Set(['staff_admin_default', 'staff_emp_default']);
 
+const LEGACY_PARTNER_NAMES = new Set([
+  'মোশাররফ',
+  'মোশারফ',
+  'আলতাফ প্রধান',
+  'আলতাফ',
+  'আলতাব প্রধান',
+  'আলতাব',
+]);
+
+export function normalizePartnerDisplayName(
+  accountId?: string | null,
+  codeOrIndex?: string | null,
+  currentName?: string | null
+): string {
+  const cleanId = String(accountId || '').trim();
+  const cleanCode = String(codeOrIndex || '').trim().toUpperCase();
+  const cleanName = String(currentName || '').trim();
+  const isRaihanAccount = cleanId === 'staff_ent_mosharraf' || cleanCode === 'DL-DIR-02';
+  if (isRaihanAccount && (!cleanName || LEGACY_PARTNER_NAMES.has(cleanName))) {
+    return 'মোঃ রায়হান';
+  }
+  return cleanName;
+}
+
 export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | null): StaffAccount[] {
   const existing = Array.isArray(existingAccounts) ? existingAccounts : [];
   const filteredExisting = existing.filter((a) => a && a.id && !LEGACY_PLACEHOLDER_IDS.has(a.id));
@@ -409,15 +454,13 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
     const resolvedNameBn =
       seed.id === 'staff_ent_prince' && (!prev?.nameBn || prev.nameBn.trim() === 'প্রিন্স')
         ? 'প্রিন্স_আকাশমেলা'
-        : seed.id === 'staff_ent_mosharraf' &&
-            (!prev?.nameBn || prev.nameBn.trim() === 'মোশাররফ' || prev.nameBn.trim() === 'মোশারফ')
-          ? 'আলতাফ প্রধান'
+        : seed.id === 'staff_ent_mosharraf'
+          ? normalizePartnerDisplayName(seed.id, prev?.staffCode || seed.staffCode, prev?.nameBn) || seed.nameBn
           : prev?.nameBn || seed.nameBn;
     const resolvedIndexNo = prev?.indexNo || seed.indexNo;
     const mergedItem: StaffAccount = prev
-      ? {
-          ...seed,
-          ...prev,
+      ? ({
+          ...mergeStaffProfileFields(seed, prev),
           id: prev.id || seed.id,
           staffCode: prev.staffCode || seed.staffCode,
           nameBn: resolvedNameBn,
@@ -445,7 +488,17 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
               : typeof prev.overtimeHourlyRate === 'number'
               ? prev.overtimeHourlyRate
               : seed.overtimeHourlyRate,
-        }
+          ...(typeof prev.isExpatInvestor === 'boolean'
+            ? { isExpatInvestor: prev.isExpatInvestor }
+            : typeof seed.isExpatInvestor === 'boolean'
+            ? { isExpatInvestor: seed.isExpatInvestor }
+            : {}),
+          ...(typeof prev.profitSharePct === 'number'
+            ? { profitSharePct: prev.profitSharePct }
+            : typeof seed.profitSharePct === 'number'
+            ? { profitSharePct: seed.profitSharePct }
+            : {}),
+        } as StaffAccount)
       : { ...seed };
 
     merged.push(mergedItem);

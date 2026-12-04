@@ -22,6 +22,8 @@ import {
   Globe2,
   Heart,
   TrendingUp,
+  User,
+  UserCheck,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import {
@@ -51,6 +53,8 @@ import {
 } from '../utils/staffDesignations';
 import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
 import { generateStaffPassword } from '../utils/credentialGenerator';
+import { getStaffProfileCompleteness, isValidStaffImageRef } from '../utils/staffProfile';
+import { StaffProfileEditorModal } from './StaffProfileEditorModal';
 
 interface StaffManagementViewProps {
   canApproveLeaves?: boolean;
@@ -95,6 +99,7 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   const [showPrintStaffCards, setShowPrintStaffCards] = useState(false);
   const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
   const [invitePreset, setInvitePreset] = useState<InvitePresetTrigger | null>(null);
+  const [profileModalStaff, setProfileModalStaff] = useState<StaffAccount | null>(null);
 
   // New staff form
   const [role, setRole] = useState<'employee' | 'official'>('employee');
@@ -140,11 +145,6 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
         setStaffAttendance(att);
         setStaffAttendanceList(att);
         setAdmissionRequests(res.data.admissionRequests || []);
-        if (cloudUser?.emailVerified) {
-          for (const acc of accounts) {
-            void syncStaffAccountToFirestore(acc, cloudUser, schoolInfo).catch(() => {});
-          }
-        }
       } else {
         setStaffAccounts(
           mergeCanonicalStaffRoster(
@@ -344,7 +344,10 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
     setConfirmRegenAllStaff(false);
     const updated = await regenerateStaffPasswords();
     setStaffAccounts(updated);
-    showToast('প্রিন্সিপাল ব্যতীত সকল ১৯টি স্টাফ অ্যাকাউন্টের নতুন স্বতন্ত্র পাসওয়ার্ড জেনারেট হয়েছে।');
+    const nonPrincipalCount = updated.filter((u) => u.id !== 'staff_principal_mitu').length;
+    showToast(
+      `প্রিন্সিপাল ব্যতীত সকল ${toBengaliNumber(nonPrincipalCount)}টি স্টাফ অ্যাকাউন্টের নতুন স্বতন্ত্র পাসওয়ার্ড জেনারেট হয়েছে।`
+    );
   };
 
   const saveEditPayroll = async (st: StaffAccount) => {
@@ -765,10 +768,34 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
                           )}
                         </td>
                         <td className="py-3 px-3">
-                          <div className="font-bold text-slate-900">{st.nameBn}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {toBengaliNumber(meta.order)}। {meta.labelBn} ·{' '}
-                            {st.role === 'official' ? 'অফিসিয়াল পোর্টাল' : 'এমপ্লয়ী পোর্টাল'}
+                          <div className="flex items-start gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setProfileModalStaff(st)}
+                              title="প্রোফাইল ও ছবি দেখুন বা আপডেট করুন"
+                              className="w-9 h-10 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-[#0F1E3D] transition"
+                            >
+                              {isValidStaffImageRef(st.avatarUrl) ? (
+                                <img
+                                  src={st.avatarUrl}
+                                  alt={st.nameBn}
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              ) : (
+                                <User className="w-4 h-4 text-slate-400" />
+                              )}
+                            </button>
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900">{st.nameBn}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {toBengaliNumber(meta.order)}। {meta.labelBn} ·{' '}
+                                {st.role === 'official' ? 'অফিসিয়াল পোর্টাল' : 'এমপ্লয়ী পোর্টাল'}
+                                {' · '}
+                                <span className="font-semibold text-indigo-700">
+                                  প্রোফাইল {toBengaliNumber(getStaffProfileCompleteness(st).percentage)}%
+                                </span>
+                              </div>
+                            </div>
                           </div>
                           <div className="flex flex-wrap gap-1 mt-1">
                             {st.isAlsoTeacher && (
@@ -886,6 +913,15 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
                               >
                                 <Link2 className="w-3 h-3" />
                                 লিংক
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setProfileModalStaff(st)}
+                                className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                title="ছবিসহ পূর্ণ প্রোফাইল সংরক্ষণ ও এডিট করুন"
+                              >
+                                <UserCheck className="w-3 h-3" />
+                                প্রোফাইল
                               </button>
                               <button
                                 type="button"
@@ -1522,6 +1558,19 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {profileModalStaff && (
+        <StaffProfileEditorModal
+          staff={profileModalStaff}
+          canEditOfficialMeta
+          onClose={() => setProfileModalStaff(null)}
+          onSaved={(updated) => {
+            setProfileModalStaff(updated);
+            setFeedback(`✓ ${updated.nameBn}-এর মাস্টার প্রোফাইল ও ছবি সংরক্ষিত হয়েছে।`);
+            setTimeout(() => setFeedback(null), 4000);
+          }}
+        />
       )}
     </div>
   );

@@ -925,6 +925,14 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             </button>
             <button
               type="button"
+              onClick={() => onNavigate('staff_profiles')}
+              className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              <UserCheck className="w-4 h-4 text-amber-700" />
+              <span>প্রোফাইল, আইডি ও প্রত্যয়ন</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('students')}
               className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
             >

@@ -5,7 +5,10 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { mergeCanonicalStaffRoster } from './src/utils/staffDirectorySeed.ts';
+import {
+  mergeCanonicalStaffRoster,
+  normalizePartnerDisplayName,
+} from './src/utils/staffDirectorySeed.ts';
 import {
   getDesignationMeta,
   normalizeStaffDesignation,
@@ -19,7 +22,14 @@ import {
 } from './src/utils/credentialGenerator.ts';
 import { computeExamDetailsForScan, isExamQrPayload } from './src/utils/examRoutine.ts';
 import { resolveLinkedChildrenForAccount } from './src/utils/linkedChildren.ts';
-import { encodePortableInviteToken } from './src/utils/inviteToken.ts';
+import {
+  decodePortableInviteToken,
+  encodePortableInviteToken,
+} from './src/utils/inviteToken.ts';
+import {
+  isValidStaffImageRef,
+  mergeStaffProfileFields,
+} from './src/utils/staffProfile.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,21 +91,36 @@ function issueOfficialSessionToken(accountId: string): string {
   return `${payload}.${sig}`;
 }
 
-function verifyOfficialSessionToken(
+function issueStaffSessionToken(accountId: string, role: 'official' | 'employee'): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      accountId,
+      role,
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RUNTIME_SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyStaffSessionToken(
   req: express.Request,
   staffAccounts: any[]
-): { ok: true; accountId: string } | { ok: false; message: string } {
+): { ok: true; accountId: string; role: 'official' | 'employee' } | { ok: false; message: string } {
   const authHeader = String(req.headers.authorization || '').trim();
   if (!authHeader.startsWith('Bearer ')) {
     return {
       ok: false,
-      message: 'অফিসিয়াল অ্যাডমিন সেশন যাচাই হয়নি। অনুগ্রহ করে অফিসিয়াল আইডি দিয়ে পুনরায় সাইন ইন করুন।',
+      message: 'সেশন যাচাই হয়নি। অনুগ্রহ করে পুনরায় সাইন ইন করুন।',
     };
   }
   const token = authHeader.slice(7).trim();
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0) {
-    return { ok: false, message: 'অবৈধ অফিসিয়াল সেশন টোকেন।' };
+    return { ok: false, message: 'অবৈধ সেশন টোকেন।' };
   }
   const payloadB64 = token.slice(0, dotIdx);
   const sigB64 = token.slice(dotIdx + 1);
@@ -108,28 +133,110 @@ function verifyOfficialSessionToken(
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
     return {
       ok: false,
-      message: 'অফিসিয়াল সেশনের মেয়াদ বা স্বাক্ষর মেলেনি। পুনরায় অফিসিয়াল সাইন ইন করুন।',
+      message: 'সেশনের মেয়াদ বা স্বাক্ষর মেলেনি। পুনরায় সাইন ইন করুন।',
     };
   }
   try {
     const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-    if (!parsed || parsed.role !== 'official' || !parsed.accountId || Number(parsed.exp) < Date.now()) {
-      return { ok: false, message: 'অফিসিয়াল সেশনের মেয়াদ শেষ হয়েছে। পুনরায় সাইন ইন করুন।' };
+    if (
+      !parsed ||
+      (parsed.role !== 'official' && parsed.role !== 'employee') ||
+      !parsed.accountId ||
+      Number(parsed.exp) < Date.now()
+    ) {
+      return { ok: false, message: 'সেশনের মেয়াদ শেষ হয়েছে। পুনরায় সাইন ইন করুন।' };
     }
     const matched = staffAccounts.find(
-      (a: any) => a && a.id === parsed.accountId && a.role === 'official' && a.status !== 'pending'
+      (a: any) => a && a.id === parsed.accountId && a.status !== 'pending'
     );
     if (!matched) {
-      return { ok: false, message: 'অফিসিয়াল অ্যাকাউন্ট অনুমোদিত নয়।' };
+      return { ok: false, message: 'অ্যাকাউন্ট অনুমোদিত নয়।' };
     }
-    return { ok: true, accountId: matched.id };
+    return {
+      ok: true,
+      accountId: matched.id,
+      role: matched.role === 'official' ? 'official' : 'employee',
+    };
   } catch {
-    return { ok: false, message: 'অফিসিয়াল সেশন পার্স করা যায়নি।' };
+    return { ok: false, message: 'সেশন পার্স করা যায়নি।' };
   }
+}
+
+function verifyOfficialSessionToken(
+  req: express.Request,
+  staffAccounts: any[]
+): { ok: true; accountId: string } | { ok: false; message: string } {
+  const checked = verifyStaffSessionToken(req, staffAccounts);
+  if (!checked.ok) return checked;
+  if (checked.role !== 'official') {
+    return {
+      ok: false,
+      message: 'অফিসিয়াল অ্যাডমিন সেশন যাচাই হয়নি। অনুগ্রহ করে অফিসিয়াল আইডি দিয়ে পুনরায় সাইন ইন করুন।',
+    };
+  }
+  return { ok: true, accountId: checked.accountId };
 }
 
 // In-memory cache for fast response and concurrency safety
 let memoryDb: any = null;
+
+function normalizeInviteRecordNameServer(inv: any, staffAccounts?: any[]): any {
+  if (!inv || typeof inv !== 'object') return inv;
+  const matchedStaff =
+    inv.role !== 'student' && Array.isArray(staffAccounts)
+      ? staffAccounts.find(
+          (a: any) =>
+            a &&
+            ((inv.targetAccountId && a.id === inv.targetAccountId) ||
+              (inv.accountCode && a.staffCode === inv.accountCode))
+        )
+      : undefined;
+  const nextName =
+    normalizePartnerDisplayName(
+      matchedStaff?.id || inv.targetAccountId,
+      matchedStaff?.staffCode || inv.accountCode || inv.indexNo,
+      matchedStaff?.nameBn || inv.registeredNameBn
+    ) || inv.registeredNameBn;
+  if (nextName && nextName !== inv.registeredNameBn) {
+    return { ...inv, registeredNameBn: nextName };
+  }
+  return inv;
+}
+
+function normalizePresenceRecordNameServer(p: any, staffAccounts?: any[]): any {
+  if (!p || typeof p !== 'object') return p;
+  const matchedStaff =
+    p.role !== 'student' && Array.isArray(staffAccounts)
+      ? staffAccounts.find(
+          (a: any) =>
+            a &&
+            ((p.accountId && a.id === p.accountId) ||
+              (p.portalCode && a.staffCode === p.portalCode))
+        )
+      : undefined;
+  const nextName =
+    normalizePartnerDisplayName(
+      matchedStaff?.id || p.accountId,
+      matchedStaff?.staffCode || p.portalCode,
+      matchedStaff?.nameBn || p.displayName
+    ) || p.displayName;
+  if (nextName && nextName !== p.displayName) {
+    return { ...p, displayName: nextName };
+  }
+  return p;
+}
+
+function findInviteIndexByTokenOrDecodedId(invites: any[], rawToken: string): number {
+  const exactIdx = invites.findIndex(
+    (inv: any) => inv && typeof inv.token === 'string' && inv.token === rawToken
+  );
+  if (exactIdx !== -1) return exactIdx;
+  const decoded = decodePortableInviteToken(rawToken);
+  if (decoded.valid && decoded.payload?.id) {
+    return invites.findIndex((inv: any) => inv && inv.id === decoded.payload!.id);
+  }
+  return -1;
+}
 
 function normalizeServerDb(db: any): any {
   if (!db || typeof db !== 'object') return db;
@@ -155,11 +262,19 @@ function normalizeServerDb(db: any): any {
   const staffAccounts = mergeCanonicalStaffRoster(
     Array.isArray(db.staffAccounts) ? db.staffAccounts : []
   );
+  const signupInvites = Array.isArray(db.signupInvites)
+    ? db.signupInvites.map((inv: any) => normalizeInviteRecordNameServer(inv, staffAccounts))
+    : db.signupInvites;
+  const devicePresence = Array.isArray(db.devicePresence)
+    ? db.devicePresence.map((p: any) => normalizePresenceRecordNameServer(p, staffAccounts))
+    : db.devicePresence;
   return {
     ...db,
     schoolInfo,
     ...(students !== undefined ? { students } : {}),
     staffAccounts,
+    ...(signupInvites !== undefined ? { signupInvites } : {}),
+    ...(devicePresence !== undefined ? { devicePresence } : {}),
   };
 }
 
@@ -1001,6 +1116,7 @@ async function startServer() {
       memoryDb = normalizeServerDb(memoryDb);
       const {
         signupInvites: _omittedInvites,
+        devicePresence: _omittedPresence,
         _sessionSecret: _omittedSecret,
         ...publicDbSnapshot
       } = memoryDb;
@@ -1160,9 +1276,21 @@ async function startServer() {
       }
 
       const existingStaffAccounts = Array.isArray(memoryDb?.staffAccounts) ? memoryDb.staffAccounts : [];
-      const incomingStaffAccounts = Array.isArray(incoming.staffAccounts) ? incoming.staffAccounts : existingStaffAccounts;
+      const incomingStaffAccounts = Array.isArray(incoming.staffAccounts) ? incoming.staffAccounts : [];
+      const combinedStaffMap = new Map<string, any>();
+      for (const prevAcc of existingStaffAccounts) {
+        if (prevAcc && prevAcc.id) combinedStaffMap.set(prevAcc.id, prevAcc);
+      }
+      for (const incAcc of incomingStaffAccounts) {
+        if (!incAcc || !incAcc.id) continue;
+        const prevAcc = combinedStaffMap.get(incAcc.id);
+        combinedStaffMap.set(
+          incAcc.id,
+          prevAcc ? mergeStaffProfileFields(prevAcc, incAcc) : incAcc
+        );
+      }
       const mergedStaffAccounts = mergeCanonicalStaffRoster(
-        incomingStaffAccounts.length > 0 ? incomingStaffAccounts : existingStaffAccounts
+        combinedStaffMap.size > 0 ? Array.from(combinedStaffMap.values()) : existingStaffAccounts
       );
 
       const existingStaffAttendance = Array.isArray(memoryDb?.staffAttendance) ? memoryDb.staffAttendance : [];
@@ -1340,6 +1468,7 @@ async function startServer() {
         staffActivities: incomingStaffActivities.length > 0 ? incomingStaffActivities : existingStaffActivities,
         admissionRequests: incomingAdmissionReqs.length > 0 ? incomingAdmissionReqs : existingAdmissionReqs,
         signupInvites: Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [],
+        devicePresence: Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [],
         _sessionSecret: RUNTIME_SESSION_SECRET,
         _lastUpdated: new Date().toISOString(),
       };
@@ -2544,7 +2673,21 @@ async function startServer() {
       }
       const raw = fs.readFileSync(targetPath, 'utf-8');
       const data = JSON.parse(raw);
-      saveDatabaseToFile(data);
+      saveDatabaseToFile({
+        ...data,
+        signupInvites:
+          Array.isArray(data.signupInvites) && data.signupInvites.length > 0
+            ? data.signupInvites
+            : Array.isArray(memoryDb?.signupInvites)
+            ? memoryDb.signupInvites
+            : [],
+        devicePresence:
+          Array.isArray(data.devicePresence) && data.devicePresence.length > 0
+            ? data.devicePresence
+            : Array.isArray(memoryDb?.devicePresence)
+            ? memoryDb.devicePresence
+            : [],
+      });
       return res.json({
         success: true,
         message: 'সফলভাবে ব্যাকআপ থেকে ডেটা পুনরুদ্ধার করা হয়েছে',
@@ -2728,7 +2871,9 @@ async function startServer() {
         const categoryKey = resolveStaffCategoryKey(matched, normalizedDes);
         const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
         const officialToken =
-          matched.role === 'official' ? issueOfficialSessionToken(matched.id) : undefined;
+          matched.role === 'official'
+            ? issueOfficialSessionToken(matched.id)
+            : issueStaffSessionToken(matched.id, 'employee');
         const linkedChildren = resolveLinkedChildrenForAccount({
           students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
           classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
@@ -3195,8 +3340,12 @@ async function startServer() {
       if (!authCheck.ok) {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
-      const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
-      const devicePresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
+      const invites: any[] = (Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : []).map(
+        (inv: any) => normalizeInviteRecordNameServer(inv, staffPool)
+      );
+      const devicePresence: any[] = (
+        Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : []
+      ).map((p: any) => normalizePresenceRecordNameServer(p, staffPool));
       return res.json({ success: true, invites, devicePresence });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error loading invites' });
@@ -3430,13 +3579,17 @@ async function startServer() {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
       const incomingRaw: any[] = Array.isArray(req.body?.invites) ? req.body.invites : [];
+      const incomingPresenceRaw: any[] = Array.isArray(req.body?.devicePresence) ? req.body.devicePresence : [];
+      const incomingGuardianSubsRaw: any[] = Array.isArray(req.body?.guardianSubscribers)
+        ? req.body.guardianSubscribers
+        : [];
       const existingInvites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
       const byId = new Map<string, any>();
       const rankStatus = (st?: string) => (st === 'revoked' ? 3 : st === 'used' ? 2 : 1);
 
       for (const item of existingInvites) {
         if (item && typeof item.id === 'string' && item.id) {
-          byId.set(item.id, item);
+          byId.set(item.id, normalizeInviteRecordNameServer(item, staffPool));
         }
       }
 
@@ -3445,33 +3598,58 @@ async function startServer() {
       for (const raw of incomingRaw.slice(0, 300)) {
         if (!raw || typeof raw !== 'object') continue;
         const id = String(raw.id || '').trim();
-        const token = String(raw.token || '').trim();
-        const registeredNameBn = String(raw.registeredNameBn || '').trim();
-        const indexNo = String(raw.indexNo || raw.accountCode || '').trim();
-        if (!id || !token || !registeredNameBn || !indexNo) continue;
-
         const role = raw.role === 'official' || raw.role === 'student' ? raw.role : 'employee';
+        const registeredNameBn =
+          role === 'student'
+            ? String(raw.registeredNameBn || '').trim()
+            : normalizePartnerDisplayName(
+                raw.targetAccountId || id,
+                raw.accountCode || raw.indexNo,
+                String(raw.registeredNameBn || '').trim()
+              );
+        const indexNo = String(raw.indexNo || raw.accountCode || '').trim();
+        if (!id || !registeredNameBn || !indexNo) continue;
+
         const status = raw.status === 'used' || raw.status === 'revoked' ? raw.status : 'pending';
-        const normalized = {
-          id,
-          token,
-          role,
-          targetAccountId: String(raw.targetAccountId || id),
-          registeredNameBn,
-          ...(raw.designationBn ? { designationBn: String(raw.designationBn) } : {}),
-          indexNo,
-          accountCode: String(raw.accountCode || indexNo),
-          ...(raw.classId ? { classId: String(raw.classId) } : {}),
-          ...(raw.classNameBn ? { classNameBn: String(raw.classNameBn) } : {}),
-          ...(typeof raw.roll === 'number' && Number.isFinite(raw.roll) ? { roll: raw.roll } : {}),
-          ...(raw.recipientPhone ? { recipientPhone: String(raw.recipientPhone) } : {}),
-          ...(raw.recipientEmail ? { recipientEmail: String(raw.recipientEmail) } : {}),
-          status,
-          createdAt: String(raw.createdAt || new Date().toISOString()),
-          expiresAt: String(raw.expiresAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()),
-          ...(raw.usedAt ? { usedAt: String(raw.usedAt) } : {}),
-          ...(raw.createdByName ? { createdByName: String(raw.createdByName) } : {}),
-        };
+        const rawToken = String(raw.token || '').trim();
+        const token =
+          rawToken ||
+          encodePortableInviteToken({
+            id,
+            role,
+            targetAccountId: String(raw.targetAccountId || id),
+            registeredNameBn,
+            ...(raw.designationBn ? { designationBn: String(raw.designationBn) } : {}),
+            indexNo,
+            accountCode: String(raw.accountCode || indexNo),
+            ...(raw.classId ? { classId: String(raw.classId) } : {}),
+            ...(raw.classNameBn ? { classNameBn: String(raw.classNameBn) } : {}),
+            ...(typeof raw.roll === 'number' && Number.isFinite(raw.roll) ? { roll: raw.roll } : {}),
+            schoolName: memoryDb?.schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+          });
+        const normalized = normalizeInviteRecordNameServer(
+          {
+            id,
+            token,
+            role,
+            targetAccountId: String(raw.targetAccountId || id),
+            registeredNameBn,
+            ...(raw.designationBn ? { designationBn: String(raw.designationBn) } : {}),
+            indexNo,
+            accountCode: String(raw.accountCode || indexNo),
+            ...(raw.classId ? { classId: String(raw.classId) } : {}),
+            ...(raw.classNameBn ? { classNameBn: String(raw.classNameBn) } : {}),
+            ...(typeof raw.roll === 'number' && Number.isFinite(raw.roll) ? { roll: raw.roll } : {}),
+            ...(raw.recipientPhone ? { recipientPhone: String(raw.recipientPhone) } : {}),
+            ...(raw.recipientEmail ? { recipientEmail: String(raw.recipientEmail) } : {}),
+            status,
+            createdAt: String(raw.createdAt || new Date().toISOString()),
+            expiresAt: String(raw.expiresAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()),
+            ...(raw.usedAt ? { usedAt: String(raw.usedAt) } : {}),
+            ...(raw.createdByName ? { createdByName: String(raw.createdByName) } : {}),
+          },
+          staffPool
+        );
 
         const prev = byId.get(id);
         if (!prev) {
@@ -3479,13 +3657,21 @@ async function startServer() {
           addedCount++;
         } else {
           const useIncomingStatus = rankStatus(normalized.status) >= rankStatus(prev.status);
-          const merged = {
-            ...prev,
-            ...normalized,
-            status: useIncomingStatus ? normalized.status : prev.status,
-            usedAt: normalized.usedAt || prev.usedAt,
-          };
-          if (merged.status !== prev.status || (!prev.usedAt && merged.usedAt)) {
+          const merged = normalizeInviteRecordNameServer(
+            {
+              ...prev,
+              ...normalized,
+              token: rawToken || prev.token || normalized.token,
+              status: useIncomingStatus ? normalized.status : prev.status,
+              usedAt: normalized.usedAt || prev.usedAt,
+            },
+            staffPool
+          );
+          if (
+            merged.status !== prev.status ||
+            merged.registeredNameBn !== prev.registeredNameBn ||
+            (!prev.usedAt && merged.usedAt)
+          ) {
             updatedCount++;
           }
           byId.set(id, merged);
@@ -3496,19 +3682,123 @@ async function startServer() {
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         .slice(0, 500);
 
-      if (addedCount > 0 || updatedCount > 0) {
-        saveDatabaseToFile({
-          ...(memoryDb || {}),
-          signupInvites: nextInvites,
-          _lastUpdated: new Date().toISOString(),
-        });
+      // Also merge devicePresence & guardianSubscribers telemetry from Cloud Sync
+      const existingPresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
+      const presenceByAccount = new Map<string, any>();
+      for (const rawItem of existingPresence) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const p = normalizePresenceRecordNameServer(rawItem, staffPool);
+        const key = String(p.accountId || p.id || '').trim();
+        if (!key) continue;
+        const prev = presenceByAccount.get(key);
+        if (!prev) {
+          presenceByAccount.set(key, p);
+        } else {
+          presenceByAccount.set(
+            key,
+            normalizePresenceRecordNameServer(
+              {
+                ...prev,
+                ...p,
+                pwaInstalled: Boolean(prev.pwaInstalled || p.pwaInstalled),
+                deviceLocked: Boolean(prev.deviceLocked ?? p.deviceLocked),
+                audioUnlocked: Boolean(prev.audioUnlocked || p.audioUnlocked),
+                cloudConnected: Boolean(prev.cloudConnected || p.cloudConnected),
+                activatedViaInvite: Boolean(prev.activatedViaInvite || p.activatedViaInvite),
+                lastSeenAt: Math.max(Number(prev.lastSeenAt || 0), Number(p.lastSeenAt || 0)),
+              },
+              staffPool
+            )
+          );
+        }
+      }
+
+      const derivedGuardianPresence = incomingGuardianSubsRaw
+        .filter((sub: any) => sub && typeof sub.studentId === 'string' && sub.studentId.trim())
+        .map((sub: any) => ({
+          id: `${String(sub.studentId).trim()}__cloudsub`,
+          accountId: String(sub.studentId).trim(),
+          role: 'student',
+          portalCode: String(sub.portalUserId || '').trim(),
+          displayName: String(sub.studentNameBn || '').trim(),
+          cloudConnected: true,
+          lastSeenAt: Number(sub.updatedAtMs || 0),
+        }));
+
+      let presenceChangedCount = 0;
+      for (const rawP of [...incomingPresenceRaw, ...derivedGuardianPresence].slice(0, 600)) {
+        if (!rawP || typeof rawP !== 'object') continue;
+        const accountId = String(rawP.accountId || '').trim().slice(0, 128);
+        const roleRaw = String(rawP.role || '').trim();
+        if (!accountId || !['student', 'employee', 'official'].includes(roleRaw)) continue;
+        const prev = presenceByAccount.get(accountId);
+        const merged = normalizePresenceRecordNameServer(
+          {
+            ...(prev || {}),
+            id: String(rawP.id || prev?.id || `${accountId}__server`).slice(0, 160),
+            accountId,
+            role: roleRaw,
+            portalCode: String(rawP.portalCode || prev?.portalCode || '').slice(0, 64),
+            displayName: String(rawP.displayName || prev?.displayName || '').slice(0, 160),
+            ...(rawP.inviteId || prev?.inviteId
+              ? { inviteId: String(rawP.inviteId || prev?.inviteId).slice(0, 128) }
+              : {}),
+            activatedViaInvite: Boolean(rawP.activatedViaInvite || prev?.activatedViaInvite),
+            ...(rawP.activatedAt || prev?.activatedAt
+              ? { activatedAt: String(rawP.activatedAt || prev?.activatedAt).slice(0, 64) }
+              : {}),
+            pwaInstalled: Boolean(rawP.pwaInstalled || prev?.pwaInstalled),
+            deviceLocked: Boolean(rawP.deviceLocked ?? prev?.deviceLocked),
+            audioUnlocked: Boolean(rawP.audioUnlocked || prev?.audioUnlocked),
+            cloudConnected: Boolean(rawP.cloudConnected || prev?.cloudConnected),
+            devicePlatform:
+              rawP.devicePlatform === 'Android' ||
+              rawP.devicePlatform === 'iOS' ||
+              rawP.devicePlatform === 'Desktop'
+                ? rawP.devicePlatform
+                : prev?.devicePlatform || 'Desktop',
+            lastSeenAt: Math.max(Number(prev?.lastSeenAt || 0), Number(rawP.lastSeenAt || 0)),
+            updatedAtIso: rawP.updatedAtIso || prev?.updatedAtIso || new Date().toISOString(),
+          },
+          staffPool
+        );
+        if (
+          !prev ||
+          merged.lastSeenAt > Number(prev.lastSeenAt || 0) ||
+          merged.displayName !== prev.displayName ||
+          merged.pwaInstalled !== Boolean(prev.pwaInstalled) ||
+          merged.audioUnlocked !== Boolean(prev.audioUnlocked) ||
+          merged.cloudConnected !== Boolean(prev.cloudConnected) ||
+          merged.activatedViaInvite !== Boolean(prev.activatedViaInvite)
+        ) {
+          presenceChangedCount++;
+        }
+        presenceByAccount.set(accountId, merged);
+      }
+
+      const nextPresence = Array.from(presenceByAccount.values())
+        .sort((a, b) => Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0))
+        .slice(0, 600);
+
+      if (addedCount > 0 || updatedCount > 0 || presenceChangedCount > 0) {
+        saveDatabaseToFile(
+          {
+            ...(memoryDb || {}),
+            signupInvites: nextInvites,
+            devicePresence: nextPresence,
+            _lastUpdated: new Date().toISOString(),
+          },
+          { skipBackup: addedCount === 0 && updatedCount === 0 }
+        );
       }
 
       return res.json({
         success: true,
         addedCount,
         updatedCount,
+        presenceChangedCount,
         invites: nextInvites,
+        devicePresence: nextPresence,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error syncing invites' });
@@ -3530,14 +3820,17 @@ async function startServer() {
       }
 
       const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
-      const matched = invites.find((inv: any) => inv && typeof inv.token === 'string' && inv.token === rawToken);
-      if (!matched) {
+      const matchedIdx = findInviteIndexByTokenOrDecodedId(invites, rawToken);
+      const rawMatched = matchedIdx !== -1 ? invites[matchedIdx] : null;
+      if (!rawMatched) {
         return res.status(404).json({
           success: false,
           status: 'invalid',
           message: 'এই সাইন-আপ লিংকটি সঠিক নয় অথবা বাতিল হয়েছে।',
         });
       }
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const matched = normalizeInviteRecordNameServer(rawMatched, staffPool);
       if (matched.status === 'revoked') {
         return res.status(403).json({
           success: false,
@@ -3559,6 +3852,7 @@ async function startServer() {
           id: matched.id,
           status: matched.status,
           role: matched.role,
+          targetAccountId: matched.targetAccountId,
           registeredNameBn: matched.registeredNameBn,
           designationBn: matched.designationBn || '',
           indexNo: matched.indexNo,
@@ -3595,7 +3889,7 @@ async function startServer() {
       }
 
       const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
-      const invIdx = invites.findIndex((inv: any) => inv && inv.token === rawToken);
+      const invIdx = findInviteIndexByTokenOrDecodedId(invites, rawToken);
       if (invIdx === -1) {
         return res.status(404).json({ success: false, message: 'আমন্ত্রণ লিংকটি পাওয়া যায়নি।' });
       }
@@ -3626,8 +3920,15 @@ async function startServer() {
           return res.status(404).json({ success: false, message: 'নিবন্ধিত স্টাফ অ্যাকাউন্টটি আর সক্রিয় নেই।' });
         }
         const targetStaff = accounts[stIdx];
+        const normalizedStaffName =
+          normalizePartnerDisplayName(
+            targetStaff.id,
+            targetStaff.staffCode || invite.accountCode,
+            targetStaff.nameBn
+          ) || targetStaff.nameBn;
         const updatedStaff = {
           ...targetStaff,
+          nameBn: normalizedStaffName,
           password: rawPass,
           indexNo: invite.indexNo || targetStaff.indexNo || targetStaff.staffCode,
           status: 'active',
@@ -3636,7 +3937,12 @@ async function startServer() {
         nextAccounts[stIdx] = updatedStaff;
 
         const nextInvites = [...invites];
-        nextInvites[invIdx] = { ...invite, status: 'used', usedAt: nowIso };
+        nextInvites[invIdx] = {
+          ...invite,
+          registeredNameBn: normalizedStaffName,
+          status: 'used',
+          usedAt: nowIso,
+        };
         const prevPresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
         const presenceKey = `${updatedStaff.id}__server`;
         const nextPresence = [
@@ -3669,7 +3975,9 @@ async function startServer() {
         const normalizedDes = normalizeStaffDesignation(updatedStaff.designationBn);
         const categoryKey = resolveStaffCategoryKey(updatedStaff, normalizedDes);
         const officialToken =
-          updatedStaff.role === 'official' ? issueOfficialSessionToken(updatedStaff.id) : undefined;
+          updatedStaff.role === 'official'
+            ? issueOfficialSessionToken(updatedStaff.id)
+            : issueStaffSessionToken(updatedStaff.id, 'employee');
         const linkedChildren = resolveLinkedChildrenForAccount({
           students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
           classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
@@ -3788,7 +4096,8 @@ async function startServer() {
       }
 
       const invites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
-      const invite = invites.find((inv: any) => inv && inv.token === rawToken);
+      const invIdx = findInviteIndexByTokenOrDecodedId(invites, rawToken);
+      const invite = invIdx !== -1 ? invites[invIdx] : null;
       if (!invite || invite.status === 'revoked') {
         return res.status(403).json({ success: false, message: 'অবৈধ বা বাতিলকৃত লিংক।' });
       }
@@ -3797,12 +4106,21 @@ async function startServer() {
 
       if (invite.role === 'official' || invite.role === 'employee') {
         const accounts = ensureStarterStaffAccounts(memoryDb);
-        const matched = accounts.find(
+        const rawMatched = accounts.find(
           (a: any) => a && (a.id === invite.targetAccountId || a.staffCode === invite.accountCode)
         );
-        if (!matched) {
+        if (!rawMatched) {
           return res.status(404).json({ success: false, message: 'অ্যাকাউন্ট পাওয়া যায়নি।' });
         }
+        const matched = {
+          ...rawMatched,
+          nameBn:
+            normalizePartnerDisplayName(
+              rawMatched.id,
+              rawMatched.staffCode || invite.accountCode,
+              rawMatched.nameBn
+            ) || rawMatched.nameBn,
+        };
         const expected = normalizeDigitsServer(matched.password || '').trim();
         if (rawPass !== expected && rawPass.toLowerCase() !== expected.toLowerCase()) {
           return res.status(401).json({ success: false, message: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড দিন।' });
@@ -3812,7 +4130,9 @@ async function startServer() {
         const normalizedDes = normalizeStaffDesignation(matched.designationBn);
         const categoryKey = resolveStaffCategoryKey(matched, normalizedDes);
         const officialToken =
-          matched.role === 'official' ? issueOfficialSessionToken(matched.id) : undefined;
+          matched.role === 'official'
+            ? issueOfficialSessionToken(matched.id)
+            : issueStaffSessionToken(matched.id, 'employee');
         const linkedChildren = resolveLinkedChildrenForAccount({
           students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
           classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
@@ -3891,13 +4211,14 @@ async function startServer() {
       const prevPresence: any[] = Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [];
       const presenceId = `${accountId}__server`;
       const existing = prevPresence.find((p: any) => p?.id === presenceId) || {};
-      const entry = {
-        ...existing,
-        id: presenceId,
-        accountId,
-        role: roleRaw,
-        portalCode: String(req.body?.portalCode || existing.portalCode || '').slice(0, 64),
-        displayName: String(req.body?.displayName || existing.displayName || '').slice(0, 160),
+      const entry = normalizePresenceRecordNameServer(
+        {
+          ...existing,
+          id: presenceId,
+          accountId,
+          role: roleRaw,
+          portalCode: String(req.body?.portalCode || existing.portalCode || '').slice(0, 64),
+          displayName: String(req.body?.displayName || existing.displayName || '').slice(0, 160),
         ...(req.body?.inviteId || existing.inviteId
           ? { inviteId: String(req.body?.inviteId || existing.inviteId).slice(0, 128) }
           : {}),
@@ -3917,7 +4238,9 @@ async function startServer() {
             : existing.devicePlatform || 'Desktop',
         lastSeenAt: nowMs,
         updatedAtIso: nowIso,
-      };
+      },
+      Array.isArray(memoryDb?.staffAccounts) ? memoryDb.staffAccounts : undefined
+      );
       const nextPresence = [entry, ...prevPresence.filter((p: any) => p?.id !== presenceId)].slice(0, 600);
       saveDatabaseToFile(
         {
@@ -4421,13 +4744,13 @@ async function startServer() {
       if (type === 'upsert_staff') {
         const idx = accounts.findIndex((a: any) => a.id === payload?.id);
         const existing = idx !== -1 ? accounts[idx] : {};
-        const mergedInput = { ...existing, ...(payload || {}) };
+        const mergedInput = mergeStaffProfileFields(existing, payload || {});
         const normalizedDes = normalizeStaffDesignation(mergedInput.designationBn);
         const desMeta = getDesignationMeta(normalizedDes);
         const enrichedPayload = {
           ...mergedInput,
           designationBn: normalizedDes,
-          categoryKey: resolveStaffCategoryKey(mergedInput, normalizedDes),
+          categoryKey: resolveStaffCategoryKey(mergedInput as any, normalizedDes),
           role: mergedInput.role || desMeta.defaultRole,
           unlockEpoch: Number.isFinite(Number(mergedInput.unlockEpoch))
             ? Number(mergedInput.unlockEpoch)
@@ -4511,6 +4834,253 @@ async function startServer() {
       return res.status(400).json({ success: false, message: 'Unknown staff management action' });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Staff management error' });
+    }
+  });
+
+  // POST Update Complete Staff / Principal / Teacher / Partner / Expat Profile (Single Source of Truth)
+  app.post('/api/staff/profile', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+
+      const { staffId, profile, clearAvatar, clearSignature } = req.body || {};
+      const targetId = String(staffId || profile?.id || '').trim();
+      if (!targetId) {
+        return res.status(400).json({ success: false, message: 'staffId আবশ্যক।' });
+      }
+      if (authCheck.role !== 'official' && authCheck.accountId !== targetId) {
+        return res.status(403).json({
+          success: false,
+          message: 'আপনি শুধুমাত্র আপনার নিজের প্রোফাইল আপডেট করতে পারবেন।',
+        });
+      }
+
+      const idx = accounts.findIndex((a: any) => a.id === targetId);
+      if (idx === -1) {
+        return res.status(404).json({ success: false, message: 'সংশ্লিষ্ট স্টাফ বা পার্টনার পাওয়া যায়নি।' });
+      }
+
+      const existing = accounts[idx];
+      const rawProfile = profile && typeof profile === 'object' ? profile : {};
+      const allowedTextFields = [
+        'nameBn', 'nameEn', 'email', 'phone', 'indexNo',
+        'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+        'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+        'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+        'qualification', 'subjectSpecialty', 'joiningDate', 'bankAccountInfo', 'bioNote',
+      ];
+      const sanitizedPatch: Record<string, any> = {
+        profileUpdatedAt: new Date().toISOString(),
+      };
+      for (const field of allowedTextFields) {
+        if (Object.prototype.hasOwnProperty.call(rawProfile, field)) {
+          const val = rawProfile[field];
+          sanitizedPatch[field] = typeof val === 'string' ? val.trim() : '';
+        }
+      }
+      if (typeof rawProfile.experienceYears === 'number' && Number.isFinite(rawProfile.experienceYears)) {
+        sanitizedPatch.experienceYears = Math.max(0, Math.min(80, Math.round(rawProfile.experienceYears)));
+      } else if (rawProfile.experienceYears === '' || rawProfile.experienceYears === null) {
+        sanitizedPatch.experienceYears = undefined;
+      }
+
+      if (clearAvatar) {
+        sanitizedPatch.avatarUrl = '';
+      } else if (typeof rawProfile.avatarUrl === 'string' && isValidStaffImageRef(rawProfile.avatarUrl)) {
+        sanitizedPatch.avatarUrl = rawProfile.avatarUrl;
+      }
+
+      if (clearSignature) {
+        sanitizedPatch.signatureUrl = '';
+      } else if (typeof rawProfile.signatureUrl === 'string' && isValidStaffImageRef(rawProfile.signatureUrl)) {
+        sanitizedPatch.signatureUrl = rawProfile.signatureUrl;
+      }
+
+      // Only officials can modify designation/isAlsoTeacher/expat metadata via profile update
+      if (authCheck.role === 'official') {
+        if (typeof rawProfile.designationBn === 'string' && rawProfile.designationBn.trim()) {
+          const normalizedDes = normalizeStaffDesignation(rawProfile.designationBn);
+          sanitizedPatch.designationBn = normalizedDes;
+          sanitizedPatch.categoryKey = resolveStaffCategoryKey(
+            { ...existing, ...sanitizedPatch },
+            normalizedDes
+          );
+        }
+        if (typeof rawProfile.isAlsoTeacher === 'boolean') {
+          sanitizedPatch.isAlsoTeacher = rawProfile.isAlsoTeacher;
+        }
+        if (typeof rawProfile.isExpatInvestor === 'boolean') {
+          sanitizedPatch.isExpatInvestor = rawProfile.isExpatInvestor;
+        }
+      }
+
+      const mergedStaff = mergeStaffProfileFields(existing, sanitizedPatch, {
+        explicitClearAvatar: Boolean(clearAvatar),
+        explicitClearSignature: Boolean(clearSignature),
+      });
+      const finalStaff = {
+        ...existing,
+        ...mergedStaff,
+        ...sanitizedPatch,
+        id: existing.id,
+        staffCode: existing.staffCode,
+        password: existing.password,
+        role: existing.role,
+        status: existing.status,
+      };
+
+      const nextAccounts = accounts.map((a: any, i: number) => (i === idx ? finalStaff : a));
+      let nextSchoolInfo = memoryDb?.schoolInfo;
+      const isPrincipal =
+        finalStaff.categoryKey === 'principal' ||
+        finalStaff.id === 'staff_principal_mitu' ||
+        String(finalStaff.designationBn || '').includes('প্রিন্সিপাল');
+      if (isPrincipal && (clearSignature || typeof sanitizedPatch.signatureUrl === 'string')) {
+        nextSchoolInfo = {
+          ...(memoryDb?.schoolInfo || {}),
+          principalSignatureUrl: clearSignature ? '' : finalStaff.signatureUrl || '',
+        };
+      }
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        ...(nextSchoolInfo ? { schoolInfo: nextSchoolInfo } : {}),
+        staffAccounts: nextAccounts,
+        _lastUpdated: new Date().toISOString(),
+      });
+
+      return res.json({
+        success: true,
+        staff: finalStaff,
+        staffAccounts: nextAccounts,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Staff profile save error' });
+    }
+  });
+
+  // POST Create a Brand-New Distinct Staff / Teacher / Entrepreneur / Expat Profile
+  app.post('/api/staff/profile/create', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          message: authCheck.message || 'নতুন সদস্য বা উদ্যোক্তা যোগ করতে অফিসিয়াল সাইন ইন প্রয়োজন।',
+        });
+      }
+
+      const rawProfile = req.body?.profile && typeof req.body.profile === 'object' ? req.body.profile : req.body || {};
+      const nameBn = typeof rawProfile.nameBn === 'string' ? rawProfile.nameBn.trim() : '';
+      if (!nameBn) {
+        return res.status(400).json({ success: false, message: 'সদস্যের পূর্ণ বাংলা নাম অবশ্যই দিতে হবে।' });
+      }
+
+      const normalizedDes = normalizeStaffDesignation(rawProfile.designationBn || 'শিক্ষক');
+      const desMeta = getDesignationMeta(normalizedDes);
+      const resolvedRole: 'official' | 'employee' =
+        desMeta.key === 'education_entrepreneur' ||
+        desMeta.key === 'principal' ||
+        desMeta.key === 'vice_principal' ||
+        rawProfile.role === 'official'
+          ? 'official'
+          : 'employee';
+
+      const prefixByCategory: Record<string, string> = {
+        education_entrepreneur: 'DL-DIR',
+        principal: 'DL-PRN',
+        vice_principal: 'DL-VP',
+        accountant_clerk: 'DL-ACC',
+        teacher: 'DL-TCH',
+        office_assistant: 'DL-DPT',
+        ayah: 'DL-AYA',
+        night_guard: 'DL-NG',
+      };
+      const codePrefix = prefixByCategory[desMeta.key] || (resolvedRole === 'official' ? 'DL-OFF' : 'DL-EMP');
+      const existingCodes = new Set(accounts.map((a: any) => String(a?.staffCode || '').trim().toUpperCase()));
+      let seqNum = accounts.filter((a: any) => String(a?.staffCode || '').toUpperCase().startsWith(codePrefix)).length + 1;
+      let staffCode = `${codePrefix}-${String(seqNum).padStart(2, '0')}`;
+      while (existingCodes.has(staffCode.toUpperCase())) {
+        seqNum += 1;
+        staffCode = `${codePrefix}-${String(seqNum).padStart(2, '0')}`;
+      }
+
+      const usedPasswords = new Set(accounts.map((a: any) => String(a?.password || '').trim().toUpperCase()));
+      const rawPwd = typeof rawProfile.password === 'string' ? rawProfile.password.trim() : '';
+      const resolvedPassword = rawPwd.length >= 4 ? rawPwd : generateStaffPassword(staffCode, usedPasswords);
+
+      const allowedTextFields = [
+        'nameEn', 'email', 'phone', 'indexNo',
+        'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+        'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+        'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+        'qualification', 'subjectSpecialty', 'joiningDate', 'bankAccountInfo', 'bioNote',
+      ];
+      const extraFields: Record<string, any> = {};
+      for (const field of allowedTextFields) {
+        if (typeof rawProfile[field] === 'string' && rawProfile[field].trim()) {
+          extraFields[field] = rawProfile[field].trim();
+        }
+      }
+      if (typeof rawProfile.experienceYears === 'number' && Number.isFinite(rawProfile.experienceYears)) {
+        extraFields.experienceYears = Math.max(0, Math.min(80, Math.round(rawProfile.experienceYears)));
+      }
+      if (typeof rawProfile.avatarUrl === 'string' && isValidStaffImageRef(rawProfile.avatarUrl)) {
+        extraFields.avatarUrl = rawProfile.avatarUrl;
+      }
+      if (typeof rawProfile.signatureUrl === 'string' && isValidStaffImageRef(rawProfile.signatureUrl)) {
+        extraFields.signatureUrl = rawProfile.signatureUrl;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newStaff = {
+        id: `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        staffCode,
+        role: resolvedRole,
+        categoryKey: desMeta.key,
+        nameBn,
+        designationBn: desMeta.labelBn,
+        phone: typeof rawProfile.phone === 'string' ? rawProfile.phone.trim() : '',
+        email: typeof rawProfile.email === 'string' ? rawProfile.email.trim() : '',
+        password: resolvedPassword,
+        department: desMeta.defaultDepartment,
+        assignedClassIds: ['class_play', 'class_nursery', 'class_kg', 'class_1', 'class_2', 'class_3', 'class_4', 'class_5'],
+        baseMonthlySalary: desMeta.defaultBaseSalary,
+        dailyShiftHours: desMeta.defaultShiftHours,
+        overtimeHourlyRate: desMeta.defaultOvertimeRatePerHour,
+        ...(typeof rawProfile.isExpatInvestor === 'boolean' ? { isExpatInvestor: rawProfile.isExpatInvestor } : {}),
+        ...(typeof rawProfile.isAlsoTeacher === 'boolean' ? { isAlsoTeacher: rawProfile.isAlsoTeacher } : {}),
+        ...(Number.isFinite(Number(rawProfile.profitSharePct))
+          ? { profitSharePct: Math.max(0, Math.min(100, Number(rawProfile.profitSharePct))) }
+          : {}),
+        status: 'active' as const,
+        unlockEpoch: 0,
+        createdAt: nowIso,
+        profileUpdatedAt: nowIso,
+        ...extraFields,
+      };
+
+      const nextAccounts = [...accounts, newStaff];
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        staffAccounts: nextAccounts,
+        _lastUpdated: nowIso,
+      });
+
+      return res.json({
+        success: true,
+        staff: newStaff,
+        staffAccounts: nextAccounts,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Staff profile create error' });
     }
   });
 

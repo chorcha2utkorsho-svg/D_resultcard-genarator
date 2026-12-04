@@ -58,6 +58,7 @@ export default defineConfig(({ mode }) => {
             /^\/api/,
             /^\/ws/,
             /^\/@vite/,
+            /^\/__/,
             /^\/sw-student-icon\.js/,
             /^\/__cookie_check/,
           ],
@@ -69,6 +70,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) =>
                 url.pathname.startsWith('/api/') ||
                 url.pathname.startsWith('/ws/') ||
+                url.pathname.startsWith('/__/') ||
                 url.pathname.includes('__cookie_check'),
               handler: 'NetworkOnly',
             },

@@ -120,8 +120,10 @@ export async function checkCloudScannerAuthorization(
   }
 
   try {
-    const schoolSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID));
-    if (schoolSnap.exists() && schoolSnap.data()?.ownerUid === cleanUid) {
+    const ownedSchoolSnap = await getDocs(
+      query(collection(db, 'schools'), where('ownerUid', '==', cleanUid), limit(1))
+    );
+    if (!ownedSchoolSnap.empty) {
       return {
         authorized: true,
         isBootstrapAdmin: false,
@@ -132,7 +134,7 @@ export async function checkCloudScannerAuthorization(
     return {
       authorized: false,
       isBootstrapAdmin: false,
-      schoolExists: schoolSnap.exists(),
+      schoolExists: true,
       reason: 'not_authorized',
     };
   } catch {

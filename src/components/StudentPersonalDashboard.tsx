@@ -221,6 +221,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     libraryMaterials,
     cloudUser,
     cloudSyncError,
+    cloudUnauthorizedDomain,
     cloudConnectionStatus,
     cloudGuardianBindingState,
     connectCloudSync,
@@ -229,6 +230,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   } = useSchool();
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   useEffect(() => {
     if (cloudUser?.emailVerified && student?.id) {
@@ -871,6 +873,26 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                     : `আপনি সাইন-ইন থাকা অবস্থায় শুধুমাত্র ${student.nameBn}-এর গেটপাস নোটিফিকেশন ও অডিও এলার্ম পাবেন।`}
                 </span>
               </p>
+
+              {isCloudSignedIn && cloudUser?.email && (
+                <div className="text-[11px] pt-0.5 flex flex-wrap items-center gap-1.5 text-emerald-300 font-medium">
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Firebase ক্লাউড জিমেইল যুক্ত:{' '}
+                    <strong className="text-white font-mono">{cloudUser.email}</strong>
+                  </span>
+                  <span aria-hidden="true" className="text-slate-500">·</span>
+                  <span className={isCloudActive ? 'text-emerald-300' : 'text-amber-300'}>
+                    {isCloudActive
+                      ? 'ডিভাইস স্থায়ীভাবে যুক্ত ✓'
+                      : isCloudNeedsOfficialInit
+                      ? 'অফিস স্ক্যানার থেকে পুশ বাকি'
+                      : isCloudBindingError
+                      ? 'সংযোগ পুনঃচেষ্টা চলছে'
+                      : 'সংযোগ যুক্ত হচ্ছে...'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1097,7 +1119,37 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                   : 'এই ওয়েব লিংকে সরাসরি লাইভ সার্ভার না থাকায় আপনার Gmail দিয়ে Google ক্লাউড সিঙ্ক যুক্ত করতে হবে এবং ভয়েস এলার্ম চালু করতে হবে।'}
               </p>
               {cloudSyncError && (
-                <p className="text-[11px] font-semibold text-rose-700">{cloudSyncError}</p>
+                <p className="text-xs font-semibold text-rose-700 bg-rose-100/80 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                  {cloudSyncError}
+                </p>
+              )}
+              {cloudUnauthorizedDomain && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 space-y-2 text-xs text-amber-950">
+                  <div className="font-bold">
+                    Firebase Authentication-এ ওয়েব ডোমেইন অনুমোদন প্রয়োজন
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-amber-900">
+                    শিক্ষার্থীর ফোনটি <code className="font-mono font-bold bg-amber-100 px-1 py-0.5 rounded">{cloudUnauthorizedDomain}</code> লিংক থেকে সাইন-ইন করার চেষ্টা করেছে, যা Firebase-এ এখনো অনুমোদিত নেই। অ্যাডমিন প্যানেল থেকে একবার Firebase Console → Authentication → Settings → Authorized domains → Add domain-এ এই ডোমেইনটি যুক্ত করলেই সব শিক্ষার্থী ফোনে Gmail সিঙ্ক কাজ করবে।
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        navigator.clipboard
+                          .writeText(cloudUnauthorizedDomain)
+                          .then(() => {
+                            setCopiedDomain(true);
+                            setTimeout(() => setCopiedDomain(false), 3000);
+                          })
+                          .catch(() => {});
+                      }
+                    }}
+                    className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedDomain ? 'ডোমেইন কপি সম্পন্ন ✓' : `ডোমেইন কপি করুন (${cloudUnauthorizedDomain})`}</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1109,8 +1161,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 <div className="font-bold text-slate-900">ধাপ ১ · Google ক্লাউড লাইভ সিঙ্ক</div>
                 <div className="text-[11px] text-slate-600">
                   {isCloudSignedIn
-                    ? 'ডিভাইস পুনরায় যুক্ত করুন'
-                    : 'স্ক্যান তথ্য ফোনে আনতে আপনার Gmail যুক্ত করুন'}
+                    ? `যুক্ত আছে (${cloudUser?.email}) — পুনরায় যুক্ত করুন`
+                    : 'ফোনে Gmail লগইন থাকলেও নিচের বাটনে ট্যাপ করে পপ-আপ থেকে Gmail বেছে দিন'}
                 </div>
               </div>
               {isCloudSignedIn ? (

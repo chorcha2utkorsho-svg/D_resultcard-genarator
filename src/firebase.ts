@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   browserLocalPersistence,
+  indexedDBLocalPersistence,
   getRedirectResult,
   setPersistence,
   signInWithPopup,
@@ -185,8 +186,46 @@ async function testConnection() {
 }
 testConnection();
 
+const PENDING_REDIRECT_TS_KEY = 'dlikon_pending_google_redirect_ts';
+const PENDING_REDIRECT_MAX_AGE_MS = 5 * 60 * 1000;
+
+async function ensureAuthPersistence(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      // Ignore persistence fallback error
+    }
+  }
+}
+
+function readAndClearPendingRedirectFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_REDIRECT_TS_KEY);
+    window.sessionStorage.removeItem(PENDING_REDIRECT_TS_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < PENDING_REDIRECT_MAX_AGE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markPendingRedirectFlag(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(PENDING_REDIRECT_TS_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage error
+  }
+}
+
 if (typeof window !== 'undefined') {
-  void setPersistence(auth, browserLocalPersistence).catch(() => {});
+  void ensureAuthPersistence();
 }
 
 const googleProvider = new GoogleAuthProvider();
@@ -205,8 +244,20 @@ export function resolvePendingGoogleRedirect(): Promise<{
 }> {
   if (typeof window === 'undefined') return Promise.resolve({});
   if (!pendingRedirectResultPromise) {
+    const hadPendingRedirect = readAndClearPendingRedirectFlag();
     pendingRedirectResultPromise = getRedirectResult(auth)
-      .then((res) => ({ user: res?.user || undefined }))
+      .then((res) => {
+        if (res?.user) {
+          return { user: res.user };
+        }
+        if (hadPendingRedirect && !auth.currentUser) {
+          return {
+            errorMessage:
+              'ইনস্টল করা অ্যাপ বা মোবাইল ব্রাউজারে রিডাইরেক্ট সেশন ফিরে আসেনি। নিচের নীল বাটনে আবার ট্যাপ করে পপ-আপ থেকে Gmail নির্বাচন করুন অথবা Chrome ব্রাউজারে খুলে যুক্ত করুন।',
+          };
+        }
+        return {};
+      })
       .catch((err: any) => {
         const code = err?.code || '';
         const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -237,18 +288,6 @@ function isRunningInsideIframe(): boolean {
   }
 }
 
-function isStandalonePwaWindow(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true
-    );
-  } catch {
-    return false;
-  }
-}
-
 export async function signInWithGoogleCloudSync(): Promise<{
   ok: boolean;
   user?: User;
@@ -257,19 +296,15 @@ export async function signInWithGoogleCloudSync(): Promise<{
   message?: string;
 }> {
   const insideIframe = isRunningInsideIframe();
-  const isStandalonePwa = isStandalonePwaWindow();
 
   try {
-    await setPersistence(auth, browserLocalPersistence).catch(() => {});
+    await ensureAuthPersistence();
 
-    // Installed Android/iOS standalone PWAs frequently block or break OAuth popups;
-    // outside an iframe, signInWithRedirect completes reliably and preserves auth in standalone mode.
-    if (isStandalonePwa && !insideIframe) {
-      await signInWithRedirect(auth, googleProvider);
-      return { ok: true, redirecting: true };
-    }
-
+    // Always try popup authentication first (including installed Android/iOS PWAs):
+    // signInWithPopup uses window.opener messaging so it succeeds across .run.app origins,
+    // whereas signInWithRedirect can be silently dropped by Chrome cross-origin storage partitioning.
     const result = await signInWithPopup(auth, googleProvider);
+    readAndClearPendingRedirectFlag();
     return { ok: true, user: result.user };
   } catch (err: any) {
     const code = err?.code || '';
@@ -278,21 +313,29 @@ export async function signInWithGoogleCloudSync(): Promise<{
       return {
         ok: false,
         unauthorizedDomain: hostname,
-        message: `ডোমেইন (${hostname}) Firebase Console-এ অনুমোদিত তালিকায় যুক্ত করতে হবে।`,
+        message: `এই ওয়েব ডোমেইন (${hostname}) Firebase Authentication-এ অনুমোদিত নয়। Firebase Console-এ ডোমেইনটি যুক্ত করুন।`,
       };
     }
 
-    // Outside AI Studio iframe, fall back to redirect when popup is blocked or unsupported on mobile
+    // Outside iframe, fall back to redirect only when browser genuinely blocked/rejected popup
     if (
       !insideIframe &&
       (code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/cancelled-popup-request')
+        code === 'auth/operation-not-supported-in-this-environment')
     ) {
       try {
+        markPendingRedirectFlag();
         await signInWithRedirect(auth, googleProvider);
         return { ok: true, redirecting: true };
       } catch (redirErr: any) {
+        readAndClearPendingRedirectFlag();
+        if (redirErr?.code === 'auth/unauthorized-domain') {
+          return {
+            ok: false,
+            unauthorizedDomain: hostname,
+            message: `এই ওয়েব ডোমেইন (${hostname}) Firebase Authentication-এ অনুমোদিত নয়। Firebase Console-এ ডোমেইনটি যুক্ত করুন।`,
+          };
+        }
         return {
           ok: false,
           message: redirErr?.message || 'মোবাইল গুগল সাইন-ইন শুরু করা যায়নি।',
@@ -301,7 +344,10 @@ export async function signInWithGoogleCloudSync(): Promise<{
     }
 
     if (code === 'auth/popup-closed-by-user') {
-      return { ok: false, message: 'গুগল সাইন-ইন পপআপ বন্ধ করা হয়েছে।' };
+      return { ok: false, message: 'গুগল সাইন-ইন পপআপ সম্পন্ন হওয়ার আগেই বন্ধ হয়েছে — আবার চাপুন।' };
+    }
+    if (code === 'auth/cancelled-popup-request') {
+      return { ok: false, message: 'একাধিকবার ট্যাপ হয়েছে — একবার ট্যাপ করে পপআপ সম্পন্ন করুন।' };
     }
     if (code === 'auth/popup-blocked') {
       return {
@@ -317,6 +363,7 @@ export async function signInWithGoogleCloudSync(): Promise<{
 }
 
 export async function signOutCloudSync(): Promise<void> {
+  readAndClearPendingRedirectFlag();
   await signOut(auth);
 }
 

@@ -1039,10 +1039,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let active = true;
     resolvePendingGoogleRedirect().then((redir) => {
       if (!active) return;
-      if (redir.unauthorizedDomain) {
+      if (redir.unauthorizedDomain && !auth.currentUser) {
         setCloudUnauthorizedDomain(redir.unauthorizedDomain);
       }
-      if (redir.errorMessage) {
+      if (redir.errorMessage && !auth.currentUser) {
         setCloudSyncError(redir.errorMessage);
       }
     });
@@ -2790,12 +2790,27 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }, delayMs);
     };
 
+    let unsubLockPolicy: () => void = () => {};
     const runAuthorizationAndSync = () => {
       checkCloudScannerAuthorization(cloudUser)
         .then((authStatus) => {
           if (cancelled) return;
           setCloudPushAuthorized(authStatus.authorized);
           if (authStatus.authorized) {
+            unsubLockPolicy();
+            unsubLockPolicy = subscribeSchoolLockPolicy(cloudUser, (alwaysLocked) => {
+              if (cancelled) return;
+              setSchoolInfo((prev) => {
+                if ((prev.alwaysLockDevices !== false) === alwaysLocked) return prev;
+                const next = { ...prev, alwaysLockDevices: alwaysLocked };
+                try {
+                  localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(next));
+                } catch {
+                  // Ignore storage error
+                }
+                return next;
+              });
+            });
             ensureSchoolDocument(cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
             pullStaffAccountsFromFirestore(cloudUser)
               .then((cloudStaff) => {
@@ -3045,19 +3060,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
 
-    const unsubLockPolicy = subscribeSchoolLockPolicy(cloudUser, (alwaysLocked) => {
-      if (cancelled) return;
-      setSchoolInfo((prev) => {
-        if ((prev.alwaysLockDevices !== false) === alwaysLocked) return prev;
-        const next = { ...prev, alwaysLockDevices: alwaysLocked };
-        try {
-          localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(next));
-        } catch {
-          // Ignore storage error
-        }
-        return next;
-      });
-    });
+    // School lock policy listener is attached inside runAuthorizationAndSync only for authorized/owner accounts
 
     const unsubStaffLeaves = subscribeCloudStaffLeaves(
       cloudUser,

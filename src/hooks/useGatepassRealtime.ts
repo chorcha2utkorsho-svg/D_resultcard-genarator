@@ -229,6 +229,7 @@ export function useGatepassRealtime({
     setStaffLeavesList,
     setStaffRequisitionsList,
     recordRealtimeStaffAttendance,
+    applyStudentTrackingUpdateFromServer,
   } = useSchool();
   const [liveRingingAlert, setLiveRingingAlert] = useState<{
     log: SecurityGatepassLog;
@@ -566,6 +567,8 @@ export function useGatepassRealtime({
   setStaffRequisitionsListRef.current = setStaffRequisitionsList;
   const recordRealtimeStaffAttendanceRef = useRef(recordRealtimeStaffAttendance);
   recordRealtimeStaffAttendanceRef.current = recordRealtimeStaffAttendance;
+  const applyStudentTrackingUpdateFromServerRef = useRef(applyStudentTrackingUpdateFromServer);
+  applyStudentTrackingUpdateFromServerRef.current = applyStudentTrackingUpdateFromServer;
 
   // Pre-warm Bengali voice MP3 cache so incoming alerts play instantaneously (0ms fetch delay)
   useEffect(() => {
@@ -823,6 +826,19 @@ export function useGatepassRealtime({
         setLastSignalTransport(viaTransport);
         upsertAttendanceRecordFromServerRef.current(rawPayload.attendanceRecord, {
           suppressAutoPush: true,
+        });
+        return;
+      }
+
+      if (rawPayload.type === 'student_tracking:updated') {
+        setLastSignalType('student_tracking:updated');
+        setLastSignalAt(clientNow);
+        setLastSignalTransport(viaTransport);
+        applyStudentTrackingUpdateFromServerRef.current({
+          dailyEntry: rawPayload.dailyEntry || null,
+          event: rawPayload.event || null,
+          profile: rawPayload.profile || null,
+          handwritingAssessment: rawPayload.handwritingAssessment || null,
         });
         return;
       }

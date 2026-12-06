@@ -42,9 +42,21 @@ import {
   ExamRoutine,
   EntrepreneurProfitPayout,
   StudentHandwritingAssessment,
+  HandwritingGradeStatus,
+  StudentDailyTrackingEntry,
+  StudentTrackingEvent,
+  StudentTrackingEventType,
+  StudentDevelopmentProfile,
+  StudentDevelopmentScales,
+  StudentTargetAreaKey,
   SignupInvite,
   DevicePresenceRecord,
 } from '../types';
+import {
+  DEFAULT_DEVELOPMENT_SCALES,
+  TARGET_AREA_META,
+  clampScale,
+} from '../utils/studentDevelopment';
 import { idbSet, idbGet } from '../utils/indexedDbStorage';
 import { compressImageBase64 } from '../utils/imageCompressor';
 import {
@@ -588,6 +600,48 @@ interface SchoolContextType {
   bulkUpdateHandwritingAssessments: (
     items: Array<Omit<StudentHandwritingAssessment, 'updatedAt'> & { updatedAt?: string }>
   ) => void;
+  studentDailyTrackers: Record<string, StudentDailyTrackingEntry>;
+  studentTrackingEvents: StudentTrackingEvent[];
+  studentDevelopmentProfiles: Record<string, StudentDevelopmentProfile>;
+  updateStudentDailyTracking: (params: {
+    date: string;
+    studentId: string;
+    classId: string;
+    section?: string;
+    patch: Partial<StudentDailyTrackingEntry>;
+    eventType?: StudentTrackingEventType;
+    eventSummaryBn?: string;
+    teacherId?: string;
+    teacherNameBn: string;
+    subjectNameBn?: string;
+    noteBn?: string;
+    syncHandwriting?: HandwritingGradeStatus | null;
+    autoTarget?: StudentTargetAreaKey | null;
+    autoResolveTarget?: StudentTargetAreaKey | null;
+  }) => Promise<void>;
+  updateStudentDevelopmentScales: (params: {
+    studentId: string;
+    classId: string;
+    scales: StudentDevelopmentScales;
+    teacherGoalNoteBn?: string;
+    teacherId?: string;
+    teacherNameBn: string;
+  }) => Promise<void>;
+  toggleStudentTargetFlag: (params: {
+    studentId: string;
+    classId: string;
+    area: StudentTargetAreaKey;
+    active: boolean;
+    noteBn?: string;
+    teacherId?: string;
+    teacherNameBn: string;
+  }) => Promise<void>;
+  applyStudentTrackingUpdateFromServer: (payload: {
+    dailyEntry?: StudentDailyTrackingEntry | null;
+    event?: StudentTrackingEvent | null;
+    profile?: StudentDevelopmentProfile | null;
+    handwritingAssessment?: StudentHandwritingAssessment | null;
+  }) => void;
   dismissStaffConfirmation: () => void;
   toggleGlobalDeviceLock: (alwaysLocked: boolean) => Promise<boolean>;
   remoteUnlockAccount: (targetType: 'staff' | 'student', accountId: string) => Promise<number | null>;
@@ -855,6 +909,34 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return {};
     }
   });
+  const [studentDailyTrackers, setStudentDailyTrackers] = useState<
+    Record<string, StudentDailyTrackingEntry>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_student_daily_trackers`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [studentTrackingEvents, setStudentTrackingEvents] = useState<StudentTrackingEvent[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_student_tracking_events`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [studentDevelopmentProfiles, setStudentDevelopmentProfiles] = useState<
+    Record<string, StudentDevelopmentProfile>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_student_development_profiles`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
   const [latestStaffConfirmation, setLatestStaffConfirmation] =
     useState<StaffAttendanceRealtimeEvent | null>(null);
   const [staffConfirmationFeed, setStaffConfirmationFeed] = useState<StaffAttendanceRealtimeEvent[]>([]);
@@ -937,6 +1019,39 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save handwriting assessments', e);
     }
   }, [handwritingAssessments]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY}_student_daily_trackers`,
+        JSON.stringify(studentDailyTrackers)
+      );
+    } catch (e) {
+      console.error('Failed to save student daily trackers', e);
+    }
+  }, [studentDailyTrackers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY}_student_tracking_events`,
+        JSON.stringify(studentTrackingEvents.slice(0, 1500))
+      );
+    } catch (e) {
+      console.error('Failed to save student tracking events', e);
+    }
+  }, [studentTrackingEvents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY}_student_development_profiles`,
+        JSON.stringify(studentDevelopmentProfiles)
+      );
+    } catch (e) {
+      console.error('Failed to save student development profiles', e);
+    }
+  }, [studentDevelopmentProfiles]);
 
   useEffect(() => {
     try {
@@ -2481,6 +2596,417 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const applyStudentTrackingUpdateFromServer = useCallback(
+    (payload: {
+      dailyEntry?: StudentDailyTrackingEntry | null;
+      event?: StudentTrackingEvent | null;
+      profile?: StudentDevelopmentProfile | null;
+      handwritingAssessment?: StudentHandwritingAssessment | null;
+    }) => {
+      if (!payload) return;
+      if (payload.dailyEntry?.key) {
+        suppressNextAutoPushRef.current = true;
+        setStudentDailyTrackers((prev) => ({
+          ...prev,
+          [payload.dailyEntry!.key]: payload.dailyEntry!,
+        }));
+      }
+      if (payload.profile?.studentId) {
+        suppressNextAutoPushRef.current = true;
+        setStudentDevelopmentProfiles((prev) => ({
+          ...prev,
+          [payload.profile!.studentId]: payload.profile!,
+        }));
+      }
+      if (payload.event?.id) {
+        suppressNextAutoPushRef.current = true;
+        setStudentTrackingEvents((prev) => {
+          const filtered = prev.filter((e) => e.id !== payload.event!.id);
+          return [payload.event!, ...filtered].slice(0, 2500);
+        });
+      }
+      if (payload.handwritingAssessment?.studentId) {
+        suppressNextAutoPushRef.current = true;
+        setHandwritingAssessments((prev) => ({
+          ...prev,
+          [payload.handwritingAssessment!.studentId]: payload.handwritingAssessment!,
+        }));
+      }
+    },
+    []
+  );
+
+  const pushStudentTrackingAction = useCallback(
+    async (actionPayload: {
+      dailyEntry?: StudentDailyTrackingEntry;
+      event?: StudentTrackingEvent;
+      profile?: StudentDevelopmentProfile;
+      handwritingAssessment?: StudentHandwritingAssessment;
+      studentId?: string;
+    }) => {
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'student_tracking:updated',
+            ...actionPayload,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore BroadcastChannel error
+      }
+      await safeFetchJson('/api/student-tracking/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(actionPayload),
+      }).catch(() => {});
+    },
+    []
+  );
+
+  const updateStudentDailyTracking = useCallback(
+    async (params: {
+      date: string;
+      studentId: string;
+      classId: string;
+      section?: string;
+      patch: Partial<StudentDailyTrackingEntry>;
+      eventType?: StudentTrackingEventType;
+      eventSummaryBn?: string;
+      teacherId?: string;
+      teacherNameBn: string;
+      subjectNameBn?: string;
+      noteBn?: string;
+      syncHandwriting?: HandwritingGradeStatus | null;
+      autoTarget?: StudentTargetAreaKey | null;
+      autoResolveTarget?: StudentTargetAreaKey | null;
+    }) => {
+      const nowIso = new Date().toISOString();
+      const key = `${params.date}__${params.studentId}`;
+      const existingDaily = latestStateRef.current.studentDailyTrackers[key];
+      const nextDaily: StudentDailyTrackingEntry = {
+        ...(existingDaily || {}),
+        key,
+        date: params.date,
+        studentId: params.studentId,
+        classId: params.classId,
+        ...(params.section ? { section: params.section } : existingDaily?.section ? { section: existingDaily.section } : {}),
+        ...params.patch,
+        teacherId: params.teacherId || existingDaily?.teacherId,
+        teacherNameBn: params.teacherNameBn || existingDaily?.teacherNameBn,
+        ...(params.subjectNameBn !== undefined ? { subjectNameBn: params.subjectNameBn } : {}),
+        ...(params.noteBn !== undefined ? { noteBn: params.noteBn } : {}),
+        updatedAt: nowIso,
+      };
+
+      setStudentDailyTrackers((prev) => ({
+        ...prev,
+        [key]: nextDaily,
+      }));
+
+      let nextEvent: StudentTrackingEvent | undefined;
+      if (params.eventType && params.eventSummaryBn) {
+        nextEvent = {
+          id: `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          date: params.date,
+          studentId: params.studentId,
+          classId: params.classId,
+          ...(params.section ? { section: params.section } : {}),
+          eventType: params.eventType,
+          summaryBn: params.eventSummaryBn,
+          ...(params.subjectNameBn ? { subjectNameBn: params.subjectNameBn } : {}),
+          ...(params.noteBn ? { noteBn: params.noteBn } : {}),
+          ...(params.teacherId ? { teacherId: params.teacherId } : {}),
+          teacherNameBn: params.teacherNameBn,
+          createdAt: nowIso,
+        };
+        setStudentTrackingEvents((prev) => [nextEvent!, ...prev].slice(0, 2500));
+      }
+
+      let nextHandwriting: StudentHandwritingAssessment | undefined;
+      if (params.syncHandwriting) {
+        const existingHw = latestStateRef.current.handwritingAssessments[params.studentId];
+        const scoreMap: Record<HandwritingGradeStatus, number> = {
+          below_standard: 4,
+          needs_improvement: 5.5,
+          satisfactory: 7.5,
+          excellent: 9.5,
+        };
+        nextHandwriting = {
+          studentId: params.studentId,
+          status: params.syncHandwriting,
+          scoreOutOf10: scoreMap[params.syncHandwriting],
+          noteBn:
+            params.noteBn ||
+            existingHw?.noteBn ||
+            (params.syncHandwriting === 'below_standard'
+              ? 'শ্রেণিশিক্ষক কর্তৃক হাতের লেখা টার্গেট নির্ধারিত'
+              : params.syncHandwriting === 'needs_improvement'
+              ? 'হাতের লেখায় নিয়মিত চর্চা প্রয়োজন'
+              : 'হাতের লেখা মানসম্মত'),
+          assessedBy: params.teacherNameBn,
+          updatedAt: nowIso,
+        };
+        setHandwritingAssessments((prev) => ({
+          ...prev,
+          [params.studentId]: nextHandwriting!,
+        }));
+      }
+
+      let nextProfile: StudentDevelopmentProfile | undefined;
+      if (params.autoTarget || params.autoResolveTarget || params.patch.positivePrep === true || params.syncHandwriting) {
+        const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
+        const scales: StudentDevelopmentScales = {
+          ...DEFAULT_DEVELOPMENT_SCALES,
+          ...(existingProf?.scales || {}),
+        };
+        const targets = { ...(existingProf?.targets || {}) };
+
+        if (params.autoTarget) {
+          const prevTarget = targets[params.autoTarget];
+          const namesSet = new Set(prevTarget?.flaggedByNames || []);
+          if (params.teacherNameBn) namesSet.add(params.teacherNameBn);
+          const idsSet = new Set(prevTarget?.flaggedByIds || []);
+          if (params.teacherId) idsSet.add(params.teacherId);
+          targets[params.autoTarget] = {
+            area: params.autoTarget,
+            active: true,
+            flaggedByIds: Array.from(idsSet),
+            flaggedByNames: Array.from(namesSet),
+            noteBn: params.noteBn || prevTarget?.noteBn || TARGET_AREA_META[params.autoTarget].teacherActionBn,
+            flaggedAt: prevTarget?.active ? prevTarget.flaggedAt : nowIso,
+          };
+          if (params.autoTarget === 'handwriting') scales.handwriting = Math.min(scales.handwriting, 2);
+          if (params.autoTarget === 'lesson_gap') scales.lessonPrep = Math.min(scales.lessonPrep, 2);
+          if (params.autoTarget === 'homework') scales.homework = Math.min(scales.homework, 2);
+          if (params.autoTarget === 'jadur_kagoj') scales.jadurKagoj = Math.min(scales.jadurKagoj, 2);
+        }
+
+        if (params.autoResolveTarget && targets[params.autoResolveTarget]) {
+          targets[params.autoResolveTarget] = {
+            ...targets[params.autoResolveTarget]!,
+            active: false,
+            resolvedAt: nowIso,
+            resolvedByNameBn: params.teacherNameBn,
+          };
+          if (params.autoResolveTarget === 'handwriting') scales.handwriting = Math.max(scales.handwriting, 4);
+          if (params.autoResolveTarget === 'lesson_gap') scales.lessonPrep = Math.max(scales.lessonPrep, 4);
+          if (params.autoResolveTarget === 'homework') scales.homework = Math.max(scales.homework, 4);
+        }
+
+        if (params.syncHandwriting === 'satisfactory' || params.syncHandwriting === 'excellent') {
+          scales.handwriting = params.syncHandwriting === 'excellent' ? 5 : 4;
+        }
+
+        nextProfile = {
+          studentId: params.studentId,
+          scales,
+          targets,
+          positiveHighlightCount:
+            (existingProf?.positiveHighlightCount || 0) + (params.patch.positivePrep === true ? 1 : 0),
+          lastPositiveNoteBn:
+            params.patch.positivePrep === true
+              ? params.noteBn || 'শ্রেণিতে চমৎকার পাঠ প্রস্তুতি দেখিয়েছে'
+              : existingProf?.lastPositiveNoteBn,
+          lastPositiveBy:
+            params.patch.positivePrep === true ? params.teacherNameBn : existingProf?.lastPositiveBy,
+          lastPositiveAt:
+            params.patch.positivePrep === true ? nowIso : existingProf?.lastPositiveAt,
+          teacherGoalNoteBn: existingProf?.teacherGoalNoteBn,
+          updatedBy: params.teacherNameBn,
+          updatedAt: nowIso,
+        };
+        setStudentDevelopmentProfiles((prev) => ({
+          ...prev,
+          [params.studentId]: nextProfile!,
+        }));
+      }
+
+      await pushStudentTrackingAction({
+        dailyEntry: nextDaily,
+        event: nextEvent,
+        profile: nextProfile,
+        handwritingAssessment: nextHandwriting,
+        studentId: params.studentId,
+      });
+    },
+    [pushStudentTrackingAction]
+  );
+
+  const updateStudentDevelopmentScales = useCallback(
+    async (params: {
+      studentId: string;
+      classId: string;
+      scales: StudentDevelopmentScales;
+      teacherGoalNoteBn?: string;
+      teacherId?: string;
+      teacherNameBn: string;
+    }) => {
+      const nowIso = new Date().toISOString();
+      const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
+      const clampedScales: StudentDevelopmentScales = {
+        lessonPrep: clampScale(params.scales.lessonPrep),
+        handwriting: clampScale(params.scales.handwriting),
+        homework: clampScale(params.scales.homework),
+        jadurKagoj: clampScale(params.scales.jadurKagoj),
+        focusBehavior: clampScale(params.scales.focusBehavior),
+      };
+      const nextProfile: StudentDevelopmentProfile = {
+        studentId: params.studentId,
+        scales: clampedScales,
+        targets: existingProf?.targets || {},
+        positiveHighlightCount: existingProf?.positiveHighlightCount || 0,
+        lastPositiveNoteBn: existingProf?.lastPositiveNoteBn,
+        lastPositiveBy: existingProf?.lastPositiveBy,
+        lastPositiveAt: existingProf?.lastPositiveAt,
+        teacherGoalNoteBn:
+          params.teacherGoalNoteBn !== undefined
+            ? params.teacherGoalNoteBn
+            : existingProf?.teacherGoalNoteBn,
+        updatedBy: params.teacherNameBn,
+        updatedAt: nowIso,
+      };
+      setStudentDevelopmentProfiles((prev) => ({
+        ...prev,
+        [params.studentId]: nextProfile,
+      }));
+
+      const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+      const nextEvent: StudentTrackingEvent = {
+        id: `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        date: todayStr,
+        studentId: params.studentId,
+        classId: params.classId,
+        eventType: 'scale_updated',
+        summaryBn: '৫-মাত্রিক দক্ষতা স্কেল ও উন্নয়ন পরিকল্পনা হালনাগাদ হয়েছে',
+        noteBn: params.teacherGoalNoteBn,
+        teacherId: params.teacherId,
+        teacherNameBn: params.teacherNameBn,
+        createdAt: nowIso,
+      };
+      setStudentTrackingEvents((prev) => [nextEvent, ...prev].slice(0, 2500));
+
+      await pushStudentTrackingAction({
+        profile: nextProfile,
+        event: nextEvent,
+        studentId: params.studentId,
+      });
+    },
+    [pushStudentTrackingAction]
+  );
+
+  const toggleStudentTargetFlag = useCallback(
+    async (params: {
+      studentId: string;
+      classId: string;
+      area: StudentTargetAreaKey;
+      active: boolean;
+      noteBn?: string;
+      teacherId?: string;
+      teacherNameBn: string;
+    }) => {
+      const nowIso = new Date().toISOString();
+      const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+      const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
+      const scales: StudentDevelopmentScales = {
+        ...DEFAULT_DEVELOPMENT_SCALES,
+        ...(existingProf?.scales || {}),
+      };
+      const targets = { ...(existingProf?.targets || {}) };
+      const prevFlag = targets[params.area];
+
+      if (params.active) {
+        const namesSet = new Set(prevFlag?.flaggedByNames || []);
+        if (params.teacherNameBn) namesSet.add(params.teacherNameBn);
+        const idsSet = new Set(prevFlag?.flaggedByIds || []);
+        if (params.teacherId) idsSet.add(params.teacherId);
+        targets[params.area] = {
+          area: params.area,
+          active: true,
+          flaggedByIds: Array.from(idsSet),
+          flaggedByNames: Array.from(namesSet),
+          noteBn: params.noteBn || prevFlag?.noteBn || TARGET_AREA_META[params.area].teacherActionBn,
+          flaggedAt: prevFlag?.active ? prevFlag.flaggedAt : nowIso,
+        };
+      } else {
+        targets[params.area] = {
+          area: params.area,
+          active: false,
+          flaggedByIds: prevFlag?.flaggedByIds || [],
+          flaggedByNames: prevFlag?.flaggedByNames || [],
+          noteBn: params.noteBn || prevFlag?.noteBn,
+          flaggedAt: prevFlag?.flaggedAt || nowIso,
+          resolvedAt: nowIso,
+          resolvedByNameBn: params.teacherNameBn,
+        };
+      }
+
+      const nextProfile: StudentDevelopmentProfile = {
+        studentId: params.studentId,
+        scales,
+        targets,
+        positiveHighlightCount: existingProf?.positiveHighlightCount || 0,
+        lastPositiveNoteBn: existingProf?.lastPositiveNoteBn,
+        lastPositiveBy: existingProf?.lastPositiveBy,
+        lastPositiveAt: existingProf?.lastPositiveAt,
+        teacherGoalNoteBn: existingProf?.teacherGoalNoteBn,
+        updatedBy: params.teacherNameBn,
+        updatedAt: nowIso,
+      };
+      setStudentDevelopmentProfiles((prev) => ({
+        ...prev,
+        [params.studentId]: nextProfile,
+      }));
+
+      let nextHandwriting: StudentHandwritingAssessment | undefined;
+      if (params.area === 'handwriting') {
+        nextHandwriting = {
+          studentId: params.studentId,
+          status: params.active ? 'below_standard' : 'satisfactory',
+          scoreOutOf10: params.active ? 4 : 8,
+          noteBn:
+            params.noteBn ||
+            (params.active
+              ? 'হাতের লেখা টার্গেট গ্রুপে যুক্ত হয়েছে'
+              : 'হাতের লেখার উন্নতি সম্পন্ন ও মান-উত্তীর্ণ'),
+          assessedBy: params.teacherNameBn,
+          updatedAt: nowIso,
+        };
+        setHandwritingAssessments((prev) => ({
+          ...prev,
+          [params.studentId]: nextHandwriting!,
+        }));
+      }
+
+      const meta = TARGET_AREA_META[params.area];
+      const nextEvent: StudentTrackingEvent = {
+        id: `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        date: todayStr,
+        studentId: params.studentId,
+        classId: params.classId,
+        eventType: params.active ? 'target_added' : 'target_resolved',
+        summaryBn: params.active
+          ? `${meta.labelBn} নির্ধারিত হয়েছে`
+          : `${meta.labelBn} সম্পন্ন ও উন্নতি নিশ্চিত হয়েছে ✓`,
+        noteBn: params.noteBn,
+        teacherId: params.teacherId,
+        teacherNameBn: params.teacherNameBn,
+        createdAt: nowIso,
+      };
+      setStudentTrackingEvents((prev) => [nextEvent, ...prev].slice(0, 2500));
+
+      await pushStudentTrackingAction({
+        profile: nextProfile,
+        event: nextEvent,
+        handwritingAssessment: nextHandwriting,
+        studentId: params.studentId,
+      });
+    },
+    [pushStudentTrackingAction]
+  );
+
   const getOfficialAuthHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     try {
@@ -3488,6 +4014,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     examRoutines,
     entrepreneurPayouts,
     handwritingAssessments,
+    studentDailyTrackers,
+    studentTrackingEvents,
+    studentDevelopmentProfiles,
     staffRequisitions,
     feeHeads,
     feeInvoices,
@@ -3512,6 +4041,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       examRoutines,
       entrepreneurPayouts,
       handwritingAssessments,
+      studentDailyTrackers,
+      studentTrackingEvents,
+      studentDevelopmentProfiles,
       staffRequisitions,
       feeHeads,
       feeInvoices,
@@ -4003,6 +4535,27 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setHandwritingAssessments(db.handwritingAssessments as Record<string, StudentHandwritingAssessment>);
               }
             }
+            if (db.studentDailyTrackers && typeof db.studentDailyTrackers === 'object' && !Array.isArray(db.studentDailyTrackers)) {
+              if (JSON.stringify(latestStateRef.current.studentDailyTrackers) !== JSON.stringify(db.studentDailyTrackers)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setStudentDailyTrackers(db.studentDailyTrackers as Record<string, StudentDailyTrackingEntry>);
+              }
+            }
+            if (Array.isArray(db.studentTrackingEvents)) {
+              if (JSON.stringify(latestStateRef.current.studentTrackingEvents) !== JSON.stringify(db.studentTrackingEvents)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setStudentTrackingEvents(db.studentTrackingEvents as StudentTrackingEvent[]);
+              }
+            }
+            if (db.studentDevelopmentProfiles && typeof db.studentDevelopmentProfiles === 'object' && !Array.isArray(db.studentDevelopmentProfiles)) {
+              if (JSON.stringify(latestStateRef.current.studentDevelopmentProfiles) !== JSON.stringify(db.studentDevelopmentProfiles)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setStudentDevelopmentProfiles(db.studentDevelopmentProfiles as Record<string, StudentDevelopmentProfile>);
+              }
+            }
             if (Array.isArray(db.staffRequisitions)) {
               if (JSON.stringify(latestStateRef.current.staffRequisitions) !== JSON.stringify(db.staffRequisitions)) {
                 anySliceChanged = true;
@@ -4223,6 +4776,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     examRoutines,
     entrepreneurPayouts,
     handwritingAssessments,
+    studentDailyTrackers,
+    studentTrackingEvents,
+    studentDevelopmentProfiles,
     staffRequisitions,
     libraryMaterials,
     pushToServer,
@@ -7165,6 +7721,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handwritingAssessments,
         updateHandwritingAssessment,
         bulkUpdateHandwritingAssessments,
+        studentDailyTrackers,
+        studentTrackingEvents,
+        studentDevelopmentProfiles,
+        updateStudentDailyTracking,
+        updateStudentDevelopmentScales,
+        toggleStudentTargetFlag,
+        applyStudentTrackingUpdateFromServer,
         dismissStaffConfirmation,
         toggleGlobalDeviceLock,
         remoteUnlockAccount,

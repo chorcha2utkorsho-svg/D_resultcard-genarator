@@ -1002,4 +1002,95 @@ export interface StaffRequisition {
   updatedAt: string;
 }
 
+// ==================== CLASSROOM JADUR KAGOJ, TARGETING & DEVELOPMENT SCALING ====================
+
+export type StudentTargetAreaKey =
+  | 'handwriting'
+  | 'lesson_gap'
+  | 'homework'
+  | 'jadur_kagoj'
+  | 'focus';
+
+export type StudentLessonStatus = 'passed' | 'missed';
+export type StudentHomeworkStatus = 'done' | 'missed';
+
+export interface StudentDailyTrackingEntry {
+  key: string; // `${date}__${studentId}`
+  date: string; // YYYY-MM-DD (Asia/Dhaka)
+  studentId: string;
+  classId: string;
+  section?: string;
+  jadurKagojBrought?: boolean;
+  jadurKagojCompleted?: boolean;
+  lessonStatus?: StudentLessonStatus;
+  homeworkStatus?: StudentHomeworkStatus;
+  handwritingStatus?: HandwritingGradeStatus;
+  positivePrep?: boolean;
+  teacherId?: string;
+  teacherNameBn?: string;
+  subjectNameBn?: string;
+  noteBn?: string;
+  updatedAt: string;
+}
+
+export type StudentTrackingEventType =
+  | 'jadur_kagoj_brought'
+  | 'jadur_kagoj_completed'
+  | 'lesson_passed'
+  | 'lesson_missed'
+  | 'homework_done'
+  | 'homework_missed'
+  | 'handwriting_flagged'
+  | 'handwriting_improved'
+  | 'positive_prep'
+  | 'target_added'
+  | 'target_resolved'
+  | 'scale_updated';
+
+export interface StudentTrackingEvent {
+  id: string;
+  date: string; // YYYY-MM-DD
+  studentId: string;
+  classId: string;
+  section?: string;
+  eventType: StudentTrackingEventType;
+  summaryBn: string;
+  subjectNameBn?: string;
+  noteBn?: string;
+  teacherId?: string;
+  teacherNameBn: string;
+  createdAt: string;
+}
+
+export interface StudentTargetFlag {
+  area: StudentTargetAreaKey;
+  active: boolean;
+  flaggedByIds: string[];
+  flaggedByNames: string[];
+  noteBn?: string;
+  flaggedAt: string;
+  resolvedAt?: string;
+  resolvedByNameBn?: string;
+}
+
+export interface StudentDevelopmentScales {
+  lessonPrep: number; // 1-5
+  handwriting: number; // 1-5
+  homework: number; // 1-5
+  jadurKagoj: number; // 1-5
+  focusBehavior: number; // 1-5
+}
+
+export interface StudentDevelopmentProfile {
+  studentId: string;
+  scales: StudentDevelopmentScales;
+  targets: Partial<Record<StudentTargetAreaKey, StudentTargetFlag>>;
+  positiveHighlightCount: number;
+  lastPositiveNoteBn?: string;
+  lastPositiveBy?: string;
+  lastPositiveAt?: string;
+  teacherGoalNoteBn?: string;
+  updatedBy?: string;
+  updatedAt: string;
+}
 

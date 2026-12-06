@@ -15,6 +15,7 @@ import {
   Copy,
   CreditCard,
   Edit3,
+  FileText,
   Globe,
   GraduationCap,
   Heart,
@@ -27,6 +28,7 @@ import {
   Map as MapIcon,
   Maximize2,
   MessageSquare,
+  PenTool,
   Plus,
   RefreshCw,
   Rocket,
@@ -34,6 +36,7 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Target,
   Trash2,
   TrendingUp,
@@ -82,6 +85,13 @@ import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { StudentBadgesPanel } from './StudentBadgesPanel';
 import { AcademicMilestoneRoadmap } from './AcademicMilestoneRoadmap';
 import { DigitalLibraryView } from './DigitalLibraryView';
+import { getDhakaTodayIso } from '../utils/staffDesignations';
+import {
+  SCALE_AXIS_META,
+  SCALE_LEVEL_LABELS,
+  TARGET_AREA_META,
+  computeStudentCumulativeStats,
+} from '../utils/studentDevelopment';
 import {
   applyStudentPassportAppIcon,
   getShortStudentAppName,
@@ -219,6 +229,11 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     syllabi,
     calendarEvents,
     libraryMaterials,
+    attendanceRecords,
+    handwritingAssessments,
+    studentDailyTrackers,
+    studentTrackingEvents,
+    studentDevelopmentProfiles,
     cloudUser,
     cloudSyncError,
     cloudUnauthorizedDomain,
@@ -623,6 +638,29 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     useState<StudentMilestone['category']>('academic');
   const [newMilestoneNote, setNewMilestoneNote] = useState('');
   const [planSaveNotice, setPlanSaveNotice] = useState<string | null>(null);
+
+  const todayIso = getDhakaTodayIso();
+  const todayDailyTracking = studentDailyTrackers[`${todayIso}__${student.id}`];
+  const studentDevProfile = studentDevelopmentProfiles[student.id];
+  const studentClassroomStats = useMemo(
+    () =>
+      computeStudentCumulativeStats({
+        studentId: student.id,
+        studentDailyTrackers,
+        studentTrackingEvents,
+        studentDevelopmentProfiles,
+        attendanceRecords,
+        handwritingAssessments,
+      }),
+    [
+      student.id,
+      studentDailyTrackers,
+      studentTrackingEvents,
+      studentDevelopmentProfiles,
+      attendanceRecords,
+      handwritingAssessments,
+    ]
+  );
 
   const saveFuturePlan = (nextPlan: StudentFuturePlan, noticeText = '✓ ভবিষ্যৎ পরিকল্পনা সংরক্ষিত হয়েছে') => {
     const payload: StudentFuturePlan = {
@@ -1875,6 +1913,236 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Daily Classroom Evaluation, Jadur Kagoj & Teacher Target Feedback */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div>
+                <div className="text-xs font-semibold text-teal-800 flex items-center gap-1.5">
+                  <span>শ্রেণিকক্ষ থেকে সরাসরি প্রাপ্ত রিপোর্ট</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{todayIso}</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 font-serif mt-0.5">
+                  জাদুর কাগজ, দৈনিক পড়া মূল্যায়ন ও শিক্ষকের টার্গেট ফিডব্যাক
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                <span className="text-xs text-slate-600">সামগ্রিক প্রস্তুতি:</span>
+                <span className="px-3 py-1 rounded-lg bg-[#0F1E3D] text-amber-300 text-xs font-bold">
+                  {toBengaliNumber(studentClassroomStats.readinessPct)}%
+                </span>
+              </div>
+            </div>
+
+            {/* Positive Recognition Callout when marked today */}
+            {todayDailyTracking?.positivePrep && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3.5 flex items-start gap-2.5 text-xs text-emerald-950">
+                <Sparkles className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">আজ শ্রেণিতে প্রশংসা পেয়েছে (প্রস্তুতি ভালো ★): </span>
+                  <span>
+                    {todayDailyTracking.subjectNameBn
+                      ? `${todayDailyTracking.subjectNameBn} ক্লাসে `
+                      : ''}
+                    চমৎকার প্রস্তুতির জন্য {todayDailyTracking.teacherNameBn || 'শিক্ষক'} প্রশংসা করেছেন।
+                    {todayDailyTracking.noteBn ? ` মন্তব্য: "${todayDailyTracking.noteBn}"` : ''}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* 4 Daily & Cumulative Stat Boxes */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+              <div className="rounded-xl border border-slate-200 p-3.5 bg-slate-50/70">
+                <div className="text-xs text-slate-500 flex items-center justify-between">
+                  <span>জাদুর কাগজ এনেছে</span>
+                  <FileText className="w-4 h-4 text-indigo-700" />
+                </div>
+                <div className="text-lg font-bold text-slate-900 mt-1">
+                  {toBengaliNumber(studentClassroomStats.jadurKagojBroughtCount)} বার
+                </div>
+                <div className="text-[11px] font-semibold mt-0.5 text-indigo-800">
+                  আজ: {todayDailyTracking?.jadurKagojBrought ? 'এনেছে ✓' : 'রেকর্ড হয়নি'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3.5 bg-emerald-50/40">
+                <div className="text-xs text-slate-500 flex items-center justify-between">
+                  <span>জাদুর কাগজ করেছে</span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                </div>
+                <div className="text-lg font-bold text-emerald-900 mt-1">
+                  {toBengaliNumber(studentClassroomStats.jadurKagojCompletedCount)} বার
+                </div>
+                <div className="text-[11px] font-semibold mt-0.5 text-emerald-800">
+                  আজ: {todayDailyTracking?.jadurKagojCompleted ? 'সঠিকভাবে পূরণ ✓' : 'রেকর্ড হয়নি'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3.5 bg-slate-50/70">
+                <div className="text-xs text-slate-500 flex items-center justify-between">
+                  <span>শ্রেণি পড়া ও হোমওয়ার্ক</span>
+                  <BookOpen className="w-4 h-4 text-teal-700" />
+                </div>
+                <div className="text-sm font-bold text-slate-900 mt-1">
+                  পড়া:{' '}
+                  <span
+                    className={
+                      todayDailyTracking?.lessonStatus === 'missed'
+                        ? 'text-rose-700'
+                        : todayDailyTracking?.lessonStatus === 'passed'
+                        ? 'text-emerald-700'
+                        : 'text-slate-600'
+                    }
+                  >
+                    {todayDailyTracking?.lessonStatus === 'passed'
+                      ? 'পেরেছে ✓'
+                      : todayDailyTracking?.lessonStatus === 'missed'
+                      ? 'পারে নাই'
+                      : 'অপেক্ষমান'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  HW:{' '}
+                  {todayDailyTracking?.homeworkStatus === 'done'
+                    ? 'সম্পন্ন ✓'
+                    : todayDailyTracking?.homeworkStatus === 'missed'
+                    ? 'বাকি আছে'
+                    : '—'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3.5 bg-amber-50/40">
+                <div className="text-xs text-slate-500 flex items-center justify-between">
+                  <span>হাতের লেখা ও প্রশংসা</span>
+                  <PenTool className="w-4 h-4 text-rose-700" />
+                </div>
+                <div className="text-sm font-bold text-slate-900 mt-1">
+                  {studentClassroomStats.handwritingStatus === 'below_standard' ||
+                  studentClassroomStats.handwritingStatus === 'needs_improvement'
+                    ? 'উন্নয়ন টার্গেট'
+                    : studentClassroomStats.handwritingStatus === 'excellent'
+                    ? 'উৎকৃষ্ট ✓'
+                    : studentClassroomStats.handwritingStatus === 'satisfactory'
+                    ? 'মানসম্মত ✓'
+                    : 'স্বাভাবিক'}
+                </div>
+                <div className="text-[11px] text-amber-900 font-semibold mt-0.5">
+                  প্রশংসা পেয়েছে: {toBengaliNumber(studentClassroomStats.positivePrepCount)} ★
+                </div>
+              </div>
+            </div>
+
+            {/* 5-Axis Scaling + Active Targets & Guardian Home Guidance */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Left: 5-Axis Skill Bars */}
+              <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-[#0F1E3D]" />
+                    <span>শিক্ষার্থীর ৫-মাত্রিক দক্ষতা স্কেল</span>
+                  </span>
+                  <span className="text-slate-500">১ (সহায়তা) — ৫ (চমৎকার)</span>
+                </div>
+
+                <div className="space-y-2.5 tabular-nums">
+                  {SCALE_AXIS_META.map((axis) => {
+                    const val = studentClassroomStats.scales[axis.key];
+                    const pct = Math.round((val / 5) * 100);
+                    return (
+                      <div key={axis.key} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-800">{axis.labelBn}</span>
+                          <span className="font-bold text-slate-900">
+                            {toBengaliNumber(val)}/৫ ({SCALE_LEVEL_LABELS[val]})
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              val <= 2
+                                ? 'bg-rose-600'
+                                : val === 3
+                                ? 'bg-indigo-700'
+                                : 'bg-emerald-600'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {studentDevProfile?.teacherGoalNoteBn && (
+                  <div className="pt-2 border-t border-slate-200 text-xs text-slate-700">
+                    <strong className="text-slate-900">শিক্ষকের উন্নয়ন লক্ষ্য: </strong>
+                    {studentDevProfile.teacherGoalNoteBn}
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Active Targets + Recent Teacher Updates */}
+              <div className="lg:col-span-6 space-y-3">
+                <div className="rounded-xl border border-slate-200 p-4 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Target className="w-4 h-4 text-rose-700" />
+                    <span>বাসায় বিশেষ যত্ন ও অনুশীলন নির্দেশনা</span>
+                  </div>
+
+                  {studentClassroomStats.activeTargets.length === 0 ? (
+                    <p className="text-xs text-emerald-800 bg-emerald-50/70 border border-emerald-200 rounded-lg p-3">
+                      আলহামদুলিল্লাহ, এই মুহূর্তে কোনো বকেয়া উন্নয়ন টার্গেট নেই। জাদুর কাগজের নিয়মিত রুটিন চালু রাখুন।
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {studentClassroomStats.activeTargets.map((t) => {
+                        const meta = TARGET_AREA_META[t.area];
+                        return (
+                          <div
+                            key={t.area}
+                            className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-1 text-xs"
+                          >
+                            <div className="font-bold text-slate-900">{meta.labelBn}</div>
+                            <div className="text-slate-700">
+                              <strong>বাসায় করণীয়: </strong>
+                              {meta.guardianTipBn}
+                            </div>
+                            {t.flaggedByNames.length > 0 && (
+                              <div className="text-[11px] text-slate-500">
+                                নির্দেশনাকারী শিক্ষক: {t.flaggedByNames.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {studentClassroomStats.recentEvents.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                    <div className="text-xs font-bold text-slate-900">
+                      সাম্প্রতিক শ্রেণি মূল্যায়ন ও জাদুর কাগজ রেকর্ড
+                    </div>
+                    <div className="divide-y divide-slate-100 max-h-36 overflow-y-auto text-xs">
+                      {studentClassroomStats.recentEvents.slice(0, 6).map((ev) => (
+                        <div key={ev.id} className="py-1.5">
+                          <div className="font-semibold text-slate-800">{ev.summaryBn}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">
+                            {ev.date} · {ev.teacherNameBn}
+                            {ev.noteBn ? ` · "${ev.noteBn}"` : ''}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Academic Progress Analytics & Subject Marks */}

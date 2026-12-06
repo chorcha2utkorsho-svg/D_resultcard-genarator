@@ -49,6 +49,7 @@ import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
 import { DashboardWidget } from './DashboardWidget';
 import { InviteLinkManager } from './InviteLinkManager';
+import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -1496,6 +1497,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </table>
           </div>
         </div>
+
+        {/* Section A2: School-Wide Jadur Kagoj, Lesson Evaluation & Shared Targets */}
+        <PrincipalClassroomMonitorSection reviewerNameBn={reviewerNameBn || 'প্রিন্সিপাল / কর্তৃপক্ষ'} />
 
         {/* Section B: 9-Designation Teacher & Staff Real-Time Entry, Exit & Work Duration Board */}
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">

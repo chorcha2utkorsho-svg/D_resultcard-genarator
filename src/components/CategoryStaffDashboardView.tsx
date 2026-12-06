@@ -72,6 +72,7 @@ import {
 import { StaffProfileEditorModal } from './StaffProfileEditorModal';
 import { StaffIDCardSlip } from './StaffIDCardSlip';
 import { StaffCertificateModal } from './StaffCertificateModal';
+import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
@@ -1014,6 +1015,16 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           </div>
         </div>
       </section>
+
+      {/* 1B. TEACHER CLASSROOM ATTENDANCE, JADUR KAGOJ, TARGETING & 5-AXIS STUDENT SCALING HUB */}
+      {(categoryKey === 'teacher' || isDualTeacher) && (
+        <TeacherStudentDevelopmentHub
+          teacherId={staffProfile.id}
+          teacherNameBn={staffProfile.nameBn}
+          assignedClassIds={assignedClassIds}
+          isDualRole={isDualTeacher}
+        />
+      )}
 
       {/* 2. Month Filter & 5-KPI Personal Summary Strip */}
       <section className="space-y-3">

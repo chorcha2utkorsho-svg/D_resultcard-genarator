@@ -268,11 +268,29 @@ function normalizeServerDb(db: any): any {
   const devicePresence = Array.isArray(db.devicePresence)
     ? db.devicePresence.map((p: any) => normalizePresenceRecordNameServer(p, staffAccounts))
     : db.devicePresence;
+  const studentDailyTrackers =
+    db.studentDailyTrackers &&
+    typeof db.studentDailyTrackers === 'object' &&
+    !Array.isArray(db.studentDailyTrackers)
+      ? db.studentDailyTrackers
+      : {};
+  const studentTrackingEvents = Array.isArray(db.studentTrackingEvents)
+    ? db.studentTrackingEvents
+    : [];
+  const studentDevelopmentProfiles =
+    db.studentDevelopmentProfiles &&
+    typeof db.studentDevelopmentProfiles === 'object' &&
+    !Array.isArray(db.studentDevelopmentProfiles)
+      ? db.studentDevelopmentProfiles
+      : {};
   return {
     ...db,
     schoolInfo,
     ...(students !== undefined ? { students } : {}),
     staffAccounts,
+    studentDailyTrackers,
+    studentTrackingEvents,
+    studentDevelopmentProfiles,
     ...(signupInvites !== undefined ? { signupInvites } : {}),
     ...(devicePresence !== undefined ? { devicePresence } : {}),
   };
@@ -937,6 +955,50 @@ async function startServer() {
     }
   };
 
+  const broadcastStudentTrackingEvent = (update: {
+    dailyEntry?: any;
+    event?: any;
+    profile?: any;
+    handwritingAssessment?: any;
+    studentId?: string;
+  }) => {
+    const serialized = JSON.stringify({
+      type: 'student_tracking:updated',
+      ...update,
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    for (const client of gatepassWsClients) {
+      if (
+        client.ws.readyState === WebSocket.OPEN &&
+        (client.role === 'official' ||
+          client.role === 'employee' ||
+          (client.role === 'student' && (!update.studentId || client.studentId === update.studentId)))
+      ) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (
+        sseClient.role === 'official' ||
+        sseClient.role === 'employee' ||
+        (sseClient.role === 'student' && (!update.studentId || sseClient.studentId === update.studentId))
+      ) {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
   const broadcastStaffLeavesEvent = (
     staffLeaves: any[],
     action: 'submitted' | 'approved' | 'rejected' | 'cancelled',
@@ -1433,6 +1495,76 @@ async function startServer() {
         }
       }
 
+      // Smart merge Student Daily Trackers (key: `${date}__${studentId}`)
+      const existingDailyTrackers: Record<string, any> =
+        memoryDb?.studentDailyTrackers &&
+        typeof memoryDb.studentDailyTrackers === 'object' &&
+        !Array.isArray(memoryDb.studentDailyTrackers)
+          ? memoryDb.studentDailyTrackers
+          : {};
+      const incomingDailyTrackers: Record<string, any> | null =
+        incoming.studentDailyTrackers &&
+        typeof incoming.studentDailyTrackers === 'object' &&
+        !Array.isArray(incoming.studentDailyTrackers)
+          ? incoming.studentDailyTrackers
+          : null;
+      const mergedStudentDailyTrackers: Record<string, any> = { ...existingDailyTrackers };
+      if (incomingDailyTrackers) {
+        for (const [k, item] of Object.entries(incomingDailyTrackers)) {
+          if (!item || typeof item !== 'object') continue;
+          const prevItem = mergedStudentDailyTrackers[k];
+          const prevTs = prevItem?.updatedAt ? Date.parse(prevItem.updatedAt) : 0;
+          const nextTs = item?.updatedAt ? Date.parse(item.updatedAt) : 0;
+          if (!prevItem || nextTs >= prevTs) {
+            mergedStudentDailyTrackers[k] = item;
+          }
+        }
+      }
+
+      // Smart merge Student Development Profiles (key: studentId)
+      const existingDevProfiles: Record<string, any> =
+        memoryDb?.studentDevelopmentProfiles &&
+        typeof memoryDb.studentDevelopmentProfiles === 'object' &&
+        !Array.isArray(memoryDb.studentDevelopmentProfiles)
+          ? memoryDb.studentDevelopmentProfiles
+          : {};
+      const incomingDevProfiles: Record<string, any> | null =
+        incoming.studentDevelopmentProfiles &&
+        typeof incoming.studentDevelopmentProfiles === 'object' &&
+        !Array.isArray(incoming.studentDevelopmentProfiles)
+          ? incoming.studentDevelopmentProfiles
+          : null;
+      const mergedStudentDevProfiles: Record<string, any> = { ...existingDevProfiles };
+      if (incomingDevProfiles) {
+        for (const [stdId, item] of Object.entries(incomingDevProfiles)) {
+          if (!item || typeof item !== 'object') continue;
+          const prevItem = mergedStudentDevProfiles[stdId];
+          const prevTs = prevItem?.updatedAt ? Date.parse(prevItem.updatedAt) : 0;
+          const nextTs = item?.updatedAt ? Date.parse(item.updatedAt) : 0;
+          if (!prevItem || nextTs >= prevTs) {
+            mergedStudentDevProfiles[stdId] = item;
+          }
+        }
+      }
+
+      // Smart merge Student Tracking Events (deduplicated by id, newest first, capped at 2500)
+      const existingTrackingEvents: any[] = Array.isArray(memoryDb?.studentTrackingEvents)
+        ? memoryDb.studentTrackingEvents
+        : [];
+      const incomingTrackingEvents: any[] = Array.isArray(incoming.studentTrackingEvents)
+        ? incoming.studentTrackingEvents
+        : [];
+      const trackingEventMap = new Map<string, any>();
+      for (const ev of existingTrackingEvents) {
+        if (ev && ev.id) trackingEventMap.set(ev.id, ev);
+      }
+      for (const ev of incomingTrackingEvents) {
+        if (ev && ev.id) trackingEventMap.set(ev.id, ev);
+      }
+      const mergedStudentTrackingEvents = Array.from(trackingEventMap.values())
+        .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0))
+        .slice(0, 2500);
+
       const reconciledCalendarEvents = Array.isArray(incoming.calendarEvents)
         ? incoming.calendarEvents.map((ev: any) =>
             ev &&
@@ -1457,6 +1589,9 @@ async function startServer() {
         examRoutines: mergedExamRoutines,
         entrepreneurPayouts: mergedEntrepreneurPayouts,
         handwritingAssessments: mergedHandwritingAssessments,
+        studentDailyTrackers: mergedStudentDailyTrackers,
+        studentDevelopmentProfiles: mergedStudentDevProfiles,
+        studentTrackingEvents: mergedStudentTrackingEvents,
         libraryMaterials:
           incomingLib.length === 0 && serverLib.length > 0 && !incoming.isExplicitClearLibrary
             ? serverLib
@@ -4726,6 +4861,109 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Daily attendance save error' });
+    }
+  });
+
+  // POST Persist Classroom Jadur Kagoj, Lesson Evaluation, Target Flag, or Student Development Scale immediately & broadcast
+  app.post('/api/student-tracking/action', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const { dailyEntry, event, profile, handwritingAssessment, studentId } = req.body || {};
+      if (!dailyEntry && !event && !profile && !handwritingAssessment) {
+        return res.status(400).json({ success: false, message: 'At least one student tracking payload is required' });
+      }
+
+      const nextDailyTrackers: Record<string, any> =
+        memoryDb?.studentDailyTrackers && typeof memoryDb.studentDailyTrackers === 'object'
+          ? { ...memoryDb.studentDailyTrackers }
+          : {};
+      let savedDailyEntry: any = null;
+      if (dailyEntry && typeof dailyEntry === 'object' && dailyEntry.key) {
+        const prev = nextDailyTrackers[dailyEntry.key] || {};
+        savedDailyEntry = {
+          ...prev,
+          ...dailyEntry,
+          updatedAt: dailyEntry.updatedAt || new Date().toISOString(),
+        };
+        nextDailyTrackers[dailyEntry.key] = savedDailyEntry;
+      }
+
+      const nextDevProfiles: Record<string, any> =
+        memoryDb?.studentDevelopmentProfiles && typeof memoryDb.studentDevelopmentProfiles === 'object'
+          ? { ...memoryDb.studentDevelopmentProfiles }
+          : {};
+      let savedProfile: any = null;
+      if (profile && typeof profile === 'object' && profile.studentId) {
+        const prev = nextDevProfiles[profile.studentId] || {};
+        savedProfile = {
+          ...prev,
+          ...profile,
+          updatedAt: profile.updatedAt || new Date().toISOString(),
+        };
+        nextDevProfiles[profile.studentId] = savedProfile;
+      }
+
+      const existingEvents: any[] = Array.isArray(memoryDb?.studentTrackingEvents)
+        ? [...memoryDb.studentTrackingEvents]
+        : [];
+      let savedEvent: any = null;
+      if (event && typeof event === 'object' && event.id) {
+        savedEvent = {
+          ...event,
+          createdAt: event.createdAt || new Date().toISOString(),
+        };
+        const filtered = existingEvents.filter((e) => e && e.id !== savedEvent.id);
+        filtered.unshift(savedEvent);
+        existingEvents.splice(0, existingEvents.length, ...filtered.slice(0, 2500));
+      }
+
+      const nextHandwriting: Record<string, any> =
+        memoryDb?.handwritingAssessments && typeof memoryDb.handwritingAssessments === 'object'
+          ? { ...memoryDb.handwritingAssessments }
+          : {};
+      let savedHandwriting: any = null;
+      if (handwritingAssessment && typeof handwritingAssessment === 'object' && handwritingAssessment.studentId) {
+        savedHandwriting = {
+          ...handwritingAssessment,
+          updatedAt: handwritingAssessment.updatedAt || new Date().toISOString(),
+        };
+        nextHandwriting[handwritingAssessment.studentId] = savedHandwriting;
+      }
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        studentDailyTrackers: nextDailyTrackers,
+        studentDevelopmentProfiles: nextDevProfiles,
+        studentTrackingEvents: existingEvents,
+        handwritingAssessments: nextHandwriting,
+        _lastUpdated: new Date().toISOString(),
+      });
+
+      const resolvedStudentId =
+        studentId ||
+        savedDailyEntry?.studentId ||
+        savedProfile?.studentId ||
+        savedEvent?.studentId ||
+        savedHandwriting?.studentId;
+
+      broadcastStudentTrackingEvent({
+        dailyEntry: savedDailyEntry,
+        event: savedEvent,
+        profile: savedProfile,
+        handwritingAssessment: savedHandwriting,
+        studentId: resolvedStudentId,
+      });
+
+      return res.json({
+        success: true,
+        dailyEntry: savedDailyEntry,
+        event: savedEvent,
+        profile: savedProfile,
+        handwritingAssessment: savedHandwriting,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Student tracking action error' });
     }
   });
 

@@ -56,6 +56,7 @@ import {
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
+import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 
 interface OfficialExecutiveDashboardProps {
   session: PortalAuthSession;
@@ -66,6 +67,7 @@ interface OfficialExecutiveDashboardProps {
 type FocusSection =
   | 'all'
   | 'approvals'
+  | 'classroom_tracking'
   | 'development'
   | 'staff'
   | 'finance'
@@ -838,6 +840,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
           id: 'approvals',
           label: `প্রিন্সিপাল অনুমোদন (${toBengaliNumber(totalPendingApprovals)})`,
         },
+        { id: 'classroom_tracking', label: 'জাদুর কাগজ ও পাঠ মূল্যায়ন' },
         { id: 'staff', label: 'স্টাফ উপস্থিতি ও সেলারি লজিক' },
         { id: 'finance', label: 'ফি আদায় ও ক্ষতি প্রতিরোধ' },
         {
@@ -855,6 +858,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
           id: 'development',
           label: isEntrepreneur ? 'প্রতিষ্ঠান উন্নয়ন ও প্রস্তাব' : 'রিকুইজিশন ও উন্নয়ন প্রস্তাব',
         },
+        { id: 'classroom_tracking', label: 'জাদুর কাগজ ও পাঠ মূল্যায়ন' },
         { id: 'staff', label: 'স্টাফ উপস্থিতি ও সেলারি লজিক' },
         { id: 'finance', label: 'ফি আদায় ও ক্ষতি প্রতিরোধ' },
         {
@@ -2028,6 +2032,11 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             </div>
           )}
         </section>
+      )}
+
+      {/* 5B. CLASSROOM JADUR KAGOJ, LESSON EVALUATION & CROSS-TEACHER TARGETS */}
+      {showSection('classroom_tracking') && (
+        <PrincipalClassroomMonitorSection reviewerNameBn={session.displayName} />
       )}
 
       {/* 6. HANDWRITING STANDARD ACCOUNTABILITY WALL (WITH STUDENT PHOTOS) */}

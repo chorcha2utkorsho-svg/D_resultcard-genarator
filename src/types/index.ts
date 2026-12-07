@@ -1022,6 +1022,10 @@ export interface StudentDailyTrackingEntry {
   section?: string;
   jadurKagojBrought?: boolean;
   jadurKagojCompleted?: boolean;
+  jadurKagojMissed?: boolean;
+  jadurKagojDataEntered?: boolean;
+  jadurKagojDataEnteredBy?: string;
+  jadurKagojDataEnteredAt?: string;
   lessonStatus?: StudentLessonStatus;
   homeworkStatus?: StudentHomeworkStatus;
   handwritingStatus?: HandwritingGradeStatus;
@@ -1036,6 +1040,8 @@ export interface StudentDailyTrackingEntry {
 export type StudentTrackingEventType =
   | 'jadur_kagoj_brought'
   | 'jadur_kagoj_completed'
+  | 'jadur_kagoj_missed'
+  | 'jadur_kagoj_returned'
   | 'lesson_passed'
   | 'lesson_missed'
   | 'homework_done'

@@ -872,6 +872,19 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                   <CreditCard className="w-3.5 h-3.5 text-amber-300" />
                   <span>আমার আইডি কার্ড</span>
                 </button>
+                {(categoryKey === 'teacher' || isDualTeacher) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById('teacher-student-development-hub');
+                      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-xs font-bold text-slate-950 transition cursor-pointer shadow-xs"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-950" />
+                    <span>ক্লাস হাজিরা, জাদুর কাগজ ও পাঠ মূল্যায়ন</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowMyCertModal(true)}

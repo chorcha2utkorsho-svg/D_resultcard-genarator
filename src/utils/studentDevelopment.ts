@@ -54,11 +54,13 @@ export const TARGET_AREA_META: Record<StudentTargetAreaKey, TargetAreaMeta> = {
   },
   jadur_kagoj: {
     key: 'jadur_kagoj',
-    labelBn: 'জাদুর কাগজ (রুটিন) শৃঙ্খলা টার্গেট',
+    labelBn: 'জাদুর কাগজ (রুটিন) শৃঙ্খলা ও জমা টার্গেট',
     shortLabelBn: 'জাদুর কাগজ',
-    teacherActionBn: 'জাদুর কাগজ সঙ্গে এনেছে ও সঠিকভাবে পূরণ করেছে কিনা প্রতিদিন মিলিয়ে নিন।',
-    guardianTipBn: 'রুটিন কার্ড (জাদুর কাগজ) ব্যাগে গুছিয়ে দেওয়া ও প্রতিটি ঘর পূরণ নিশ্চিত করুন।',
-    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    teacherActionBn:
+      'প্রতিদিন ক্লাসে যাদুর কাগজ জমা ও ডেটা এন্ট্রির পর ফেরত নেওয়া নিশ্চিত করুন; না আনলে সাথে সাথে "আনেনি ✗" চিহ্নিত করুন।',
+    guardianTipBn:
+      'প্রতিদিন রাতে স্কুল ব্যাগে অন্যান্য বই-খাতার পাশাপাশি যাদুর কাগজ গুছিয়ে দেওয়া ও স্বাক্ষর নিশ্চিত করুন।',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
   },
   focus: {
     key: 'focus',
@@ -78,7 +80,11 @@ export const SCALE_AXIS_META: Array<{
   { key: 'lessonPrep', labelBn: 'দৈনিক পড়া ও পাঠ প্রস্তুতি', descBn: 'ক্লাসে পড়া বলা ও অংশগ্রহণ' },
   { key: 'handwriting', labelBn: 'হাতের লেখার মান', descBn: 'বর্ণের গড়ন, পরিচ্ছন্নতা ও গতি' },
   { key: 'homework', labelBn: 'হোমওয়ার্ক নিয়মানুবর্তিতা', descBn: 'নির্ধারিত বাড়ির কাজ সম্পন্ন করা' },
-  { key: 'jadurKagoj', labelBn: 'জাদুর কাগজ ও রুটিন অনুসরণ', descBn: 'রুটিন কার্ড আনা ও সঠিকভাবে পূরণ' },
+  {
+    key: 'jadurKagoj',
+    labelBn: 'জাদুর কাগজ ও রুটিন অনুসরণ',
+    descBn: 'প্রতিদিন জমা, সঠিকভাবে পূরণ ও ডেটা এন্ট্রি ফেরত (না আনলে স্কেল কমে)',
+  },
   { key: 'focusBehavior', labelBn: 'মনোযোগ ও শ্রেণি শৃঙ্খলা', descBn: 'ক্লাসে মনোযোগ, শিষ্টাচার ও আচরণ' },
 ];
 
@@ -138,11 +144,50 @@ export function getActiveTargetsList(
   return Object.values(map).filter((t): t is StudentTargetFlag => Boolean(t && t.active));
 }
 
+export function computeJadurKagojScaleFromStats(params: {
+  broughtCount: number;
+  completedCount: number;
+  missedCount: number;
+  consecutiveMissed: number;
+  latestWasMissed?: boolean;
+}): number {
+  const { broughtCount, completedCount, missedCount, consecutiveMissed, latestWasMissed } = params;
+  const totalTracked = broughtCount + missedCount;
+  if (totalTracked === 0) return 3;
+
+  const compliancePct = Math.round((broughtCount / totalTracked) * 100);
+
+  // Strict daily accountability: missing Jadur Kagoj directly reduces the 5-axis scale
+  if (latestWasMissed || consecutiveMissed > 0) {
+    if (consecutiveMissed >= 2 || missedCount >= 3 || compliancePct < 50) {
+      return 1; // জরুরি সহায়তা
+    }
+    return 2; // উন্নতি প্রয়োজন (একদিন আনেনি)
+  }
+
+  if (missedCount >= 3 && compliancePct < 65) return 1;
+  if (missedCount >= 2 && compliancePct < 75) return 2;
+  if (missedCount >= 1 && compliancePct < 80) return 2;
+
+  if (missedCount === 0 && broughtCount >= 3 && completedCount >= Math.max(2, broughtCount - 1)) {
+    return 5; // চমৎকার নিয়মিততা
+  }
+  if (compliancePct >= 85 && completedCount >= 1) {
+    return 4; // ভালো
+  }
+  return 3; // স্বাভাবিক
+}
+
 export interface StudentCumulativeTrackingStats {
   attendancePresentDays: number;
   attendanceTotalRecordedDays: number;
   jadurKagojBroughtCount: number;
   jadurKagojCompletedCount: number;
+  jadurKagojMissedCount: number;
+  jadurKagojDataEnteredCount: number;
+  jadurKagojConsecutiveMissed: number;
+  jadurKagojCompliancePct: number | null;
+  jadurKagojMissedDates: string[];
   lessonPassedCount: number;
   lessonMissedCount: number;
   homeworkDoneCount: number;
@@ -189,6 +234,9 @@ export function computeStudentCumulativeStats(params: {
 
   const broughtDates = new Set<string>();
   const completedDates = new Set<string>();
+  const missedDates = new Set<string>();
+  const dataEnteredDates = new Set<string>();
+  const jadurTimeline: Array<{ date: string; state: 'brought' | 'missed' }> = [];
   let lessonPassedCount = 0;
   let lessonMissedCount = 0;
   let homeworkDoneCount = 0;
@@ -197,14 +245,35 @@ export function computeStudentCumulativeStats(params: {
 
   Object.values(studentDailyTrackers || {}).forEach((entry) => {
     if (!entry || entry.studentId !== studentId) return;
-    if (entry.jadurKagojBrought) broughtDates.add(entry.date);
+    if (entry.jadurKagojBrought) {
+      broughtDates.add(entry.date);
+      jadurTimeline.push({ date: entry.date, state: 'brought' });
+    } else if (entry.jadurKagojMissed) {
+      missedDates.add(entry.date);
+      jadurTimeline.push({ date: entry.date, state: 'missed' });
+    }
     if (entry.jadurKagojCompleted) completedDates.add(entry.date);
+    if (entry.jadurKagojDataEntered) dataEnteredDates.add(entry.date);
     if (entry.lessonStatus === 'passed') lessonPassedCount += 1;
     if (entry.lessonStatus === 'missed') lessonMissedCount += 1;
     if (entry.homeworkStatus === 'done') homeworkDoneCount += 1;
     if (entry.homeworkStatus === 'missed') homeworkMissedCount += 1;
     if (entry.positivePrep) positivePrepCount += 1;
   });
+
+  jadurTimeline.sort((a, b) => b.date.localeCompare(a.date));
+  let jadurKagojConsecutiveMissed = 0;
+  for (const row of jadurTimeline) {
+    if (row.state === 'missed') {
+      jadurKagojConsecutiveMissed += 1;
+    } else {
+      break;
+    }
+  }
+  const jadurKagojMissedDates = Array.from(missedDates).sort((a, b) => b.localeCompare(a));
+  const totalJadurTracked = broughtDates.size + missedDates.size;
+  const jadurKagojCompliancePct =
+    totalJadurTracked > 0 ? Math.round((broughtDates.size / totalJadurTracked) * 100) : null;
 
   const recentEvents = (studentTrackingEvents || [])
     .filter((ev) => ev && ev.studentId === studentId)
@@ -226,6 +295,11 @@ export function computeStudentCumulativeStats(params: {
     attendanceTotalRecordedDays,
     jadurKagojBroughtCount: broughtDates.size,
     jadurKagojCompletedCount: completedDates.size,
+    jadurKagojMissedCount: missedDates.size,
+    jadurKagojDataEnteredCount: dataEnteredDates.size,
+    jadurKagojConsecutiveMissed,
+    jadurKagojCompliancePct,
+    jadurKagojMissedDates,
     lessonPassedCount,
     lessonMissedCount,
     homeworkDoneCount,

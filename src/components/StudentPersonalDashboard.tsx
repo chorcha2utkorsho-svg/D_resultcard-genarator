@@ -1954,31 +1954,63 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
               </div>
             )}
 
+            {/* Alert when Jadur Kagoj missed today */}
+            {todayDailyTracking?.jadurKagojMissed && !todayDailyTracking?.jadurKagojBrought && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50/80 p-3.5 flex items-start gap-2.5 text-xs text-rose-950">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">সতর্কবার্তা — আজ যাদুর কাগজ জমা দেয়নি: </span>
+                  <span>
+                    প্রতিদিন অন্যান্য বই-খাতার সাথে স্কুলে যাদুর কাগজ আনা বাধ্যতামূলক (ডেটা এন্ট্রি শেষে তা ক্লাসে ফেরত দেওয়া হয়)। আজ না আনায় শিক্ষার্থীর ৫-মাত্রিক &quot;জাদুর কাগজ ও রুটিন অনুসরণ&quot; স্কেল কমেছে (মোট না আনা:{' '}
+                    {toBengaliNumber(studentClassroomStats.jadurKagojMissedCount)} দিন)।
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* 4 Daily & Cumulative Stat Boxes */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
               <div className="rounded-xl border border-slate-200 p-3.5 bg-slate-50/70">
                 <div className="text-xs text-slate-500 flex items-center justify-between">
-                  <span>জাদুর কাগজ এনেছে</span>
+                  <span>যাদুর কাগজ জমা / আনেনি</span>
                   <FileText className="w-4 h-4 text-indigo-700" />
                 </div>
                 <div className="text-lg font-bold text-slate-900 mt-1">
-                  {toBengaliNumber(studentClassroomStats.jadurKagojBroughtCount)} বার
+                  {toBengaliNumber(studentClassroomStats.jadurKagojBroughtCount)} দিন জমা
                 </div>
-                <div className="text-[11px] font-semibold mt-0.5 text-indigo-800">
-                  আজ: {todayDailyTracking?.jadurKagojBrought ? 'এনেছে ✓' : 'রেকর্ড হয়নি'}
+                <div
+                  className={`text-[11px] font-semibold mt-0.5 ${
+                    todayDailyTracking?.jadurKagojMissed && !todayDailyTracking?.jadurKagojBrought
+                      ? 'text-rose-700'
+                      : 'text-indigo-800'
+                  }`}
+                >
+                  আজ:{' '}
+                  {todayDailyTracking?.jadurKagojBrought
+                    ? 'জমা দিয়েছে ✓'
+                    : todayDailyTracking?.jadurKagojMissed
+                    ? 'আনেনি ✗'
+                    : 'রেকর্ড হয়নি'}
+                  {studentClassroomStats.jadurKagojMissedCount > 0
+                    ? ` · মোট না আনা: ${toBengaliNumber(studentClassroomStats.jadurKagojMissedCount)} দিন`
+                    : ''}
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 p-3.5 bg-emerald-50/40">
                 <div className="text-xs text-slate-500 flex items-center justify-between">
-                  <span>জাদুর কাগজ করেছে</span>
+                  <span>সঠিক পূরণ ও এন্ট্রি ফেরত</span>
                   <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                 </div>
                 <div className="text-lg font-bold text-emerald-900 mt-1">
-                  {toBengaliNumber(studentClassroomStats.jadurKagojCompletedCount)} বার
+                  {toBengaliNumber(studentClassroomStats.jadurKagojCompletedCount)} দিন পূরণ
                 </div>
                 <div className="text-[11px] font-semibold mt-0.5 text-emerald-800">
-                  আজ: {todayDailyTracking?.jadurKagojCompleted ? 'সঠিকভাবে পূরণ ✓' : 'রেকর্ড হয়নি'}
+                  {todayDailyTracking?.jadurKagojDataEntered
+                    ? 'আজ ডেটা এন্ট্রি হয়ে ফেরত ✓'
+                    : todayDailyTracking?.jadurKagojCompleted
+                    ? 'আজ সঠিকভাবে পূরণ ✓'
+                    : `এন্ট্রি ফেরত: ${toBengaliNumber(studentClassroomStats.jadurKagojDataEnteredCount)} দিন`}
                 </div>
               </div>
 
@@ -2072,6 +2104,27 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {axis.key === 'jadurKagoj' &&
+                          (studentClassroomStats.jadurKagojBroughtCount > 0 ||
+                            studentClassroomStats.jadurKagojMissedCount > 0) && (
+                            <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2">
+                              <span>
+                                জমা: {toBengaliNumber(studentClassroomStats.jadurKagojBroughtCount)} দিন
+                              </span>
+                              <span>·</span>
+                              <span>
+                                পূরণ: {toBengaliNumber(studentClassroomStats.jadurKagojCompletedCount)} দিন
+                              </span>
+                              {studentClassroomStats.jadurKagojMissedCount > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span className="text-rose-700 font-bold">
+                                    আনেনি: {toBengaliNumber(studentClassroomStats.jadurKagojMissedCount)} দিন (স্কেল হ্রাস)
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          )}
                       </div>
                     );
                   })}

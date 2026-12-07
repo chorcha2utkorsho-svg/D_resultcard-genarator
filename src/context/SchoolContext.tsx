@@ -56,6 +56,7 @@ import {
   DEFAULT_DEVELOPMENT_SCALES,
   TARGET_AREA_META,
   clampScale,
+  computeJadurKagojScaleFromStats,
 } from '../utils/studentDevelopment';
 import { idbSet, idbGet } from '../utils/indexedDbStorage';
 import { compressImageBase64 } from '../utils/imageCompressor';
@@ -2755,14 +2756,95 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }));
       }
 
+      const jadurTouched =
+        params.patch.jadurKagojMissed !== undefined ||
+        params.patch.jadurKagojBrought !== undefined ||
+        params.patch.jadurKagojCompleted !== undefined;
+
       let nextProfile: StudentDevelopmentProfile | undefined;
-      if (params.autoTarget || params.autoResolveTarget || params.patch.positivePrep === true || params.syncHandwriting) {
+      if (
+        jadurTouched ||
+        params.autoTarget ||
+        params.autoResolveTarget ||
+        params.patch.positivePrep === true ||
+        params.syncHandwriting
+      ) {
         const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
         const scales: StudentDevelopmentScales = {
           ...DEFAULT_DEVELOPMENT_SCALES,
           ...(existingProf?.scales || {}),
         };
         const targets = { ...(existingProf?.targets || {}) };
+
+        if (jadurTouched) {
+          const allStudentEntries: StudentDailyTrackingEntry[] = [];
+          const mergedMap: Record<string, StudentDailyTrackingEntry> = {
+            ...latestStateRef.current.studentDailyTrackers,
+            [key]: nextDaily,
+          };
+          Object.values(mergedMap).forEach((entry) => {
+            if (entry && entry.studentId === params.studentId) {
+              allStudentEntries.push(entry);
+            }
+          });
+          let broughtCount = 0;
+          let completedCount = 0;
+          let missedCount = 0;
+          const timeline: Array<{ date: string; state: 'brought' | 'missed' }> = [];
+          allStudentEntries.forEach((e) => {
+            if (e.jadurKagojBrought) {
+              broughtCount += 1;
+              timeline.push({ date: e.date, state: 'brought' });
+            } else if (e.jadurKagojMissed) {
+              missedCount += 1;
+              timeline.push({ date: e.date, state: 'missed' });
+            }
+            if (e.jadurKagojCompleted) completedCount += 1;
+          });
+          timeline.sort((a, b) => b.date.localeCompare(a.date));
+          let consecutiveMissed = 0;
+          for (const row of timeline) {
+            if (row.state === 'missed') consecutiveMissed += 1;
+            else break;
+          }
+          const latestWasMissed = Boolean(nextDaily.jadurKagojMissed && !nextDaily.jadurKagojBrought);
+          scales.jadurKagoj = computeJadurKagojScaleFromStats({
+            broughtCount,
+            completedCount,
+            missedCount,
+            consecutiveMissed,
+            latestWasMissed,
+          });
+
+          if (latestWasMissed) {
+            const prevTarget = targets.jadur_kagoj;
+            const namesSet = new Set(prevTarget?.flaggedByNames || []);
+            if (params.teacherNameBn) namesSet.add(params.teacherNameBn);
+            const idsSet = new Set(prevTarget?.flaggedByIds || []);
+            if (params.teacherId) idsSet.add(params.teacherId);
+            targets.jadur_kagoj = {
+              area: 'jadur_kagoj',
+              active: true,
+              flaggedByIds: Array.from(idsSet),
+              flaggedByNames: Array.from(namesSet),
+              noteBn:
+                params.noteBn ||
+                `${params.date} তারিখে যাদুর কাগজ জমা দেয়নি (মোট না আনা: ${missedCount} দিন) — অন্যান্য বই-খাতার সাথে প্রতিদিন আনা বাধ্যতামূলক।`,
+              flaggedAt: prevTarget?.active ? prevTarget.flaggedAt : nowIso,
+            };
+          } else if (
+            nextDaily.jadurKagojBrought &&
+            missedCount === 0 &&
+            targets.jadur_kagoj?.active
+          ) {
+            targets.jadur_kagoj = {
+              ...targets.jadur_kagoj,
+              active: false,
+              resolvedAt: nowIso,
+              resolvedByNameBn: params.teacherNameBn,
+            };
+          }
+        }
 
         if (params.autoTarget) {
           const prevTarget = targets[params.autoTarget];
@@ -2794,6 +2876,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (params.autoResolveTarget === 'handwriting') scales.handwriting = Math.max(scales.handwriting, 4);
           if (params.autoResolveTarget === 'lesson_gap') scales.lessonPrep = Math.max(scales.lessonPrep, 4);
           if (params.autoResolveTarget === 'homework') scales.homework = Math.max(scales.homework, 4);
+          if (params.autoResolveTarget === 'jadur_kagoj') scales.jadurKagoj = Math.max(scales.jadurKagoj, 4);
         }
 
         if (params.syncHandwriting === 'satisfactory' || params.syncHandwriting === 'excellent') {

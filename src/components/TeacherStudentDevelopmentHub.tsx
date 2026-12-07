@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   BookOpen,
   Calendar,
@@ -10,6 +11,7 @@ import {
   FileText,
   Filter,
   PenTool,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
@@ -35,6 +37,7 @@ import {
   SCALE_AXIS_META,
   SCALE_LEVEL_LABELS,
   TARGET_AREA_META,
+  computeJadurKagojScaleFromStats,
   computeReadinessScore,
   computeStudentCumulativeStats,
 } from '../utils/studentDevelopment';
@@ -51,6 +54,7 @@ type HubFilterKey =
   | 'all'
   | 'targeted'
   | 'lesson_missed'
+  | 'jadur_missed'
   | 'jadur_pending'
   | 'handwriting_target'
   | 'positive_prep';
@@ -261,6 +265,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     let presentCount = 0;
     let jadurBroughtToday = 0;
     let jadurCompletedToday = 0;
+    let jadurMissedToday = 0;
+    let jadurReturnedToday = 0;
     let lessonMissedToday = 0;
     let positivePrepToday = 0;
     let targetedStudentsCount = 0;
@@ -274,6 +280,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
       const daily = studentDailyTrackers[`${activeDate}__${std.id}`];
       if (daily?.jadurKagojBrought) jadurBroughtToday += 1;
       if (daily?.jadurKagojCompleted) jadurCompletedToday += 1;
+      if (daily?.jadurKagojMissed && !daily?.jadurKagojBrought) jadurMissedToday += 1;
+      if (daily?.jadurKagojDataEntered) jadurReturnedToday += 1;
       if (daily?.lessonStatus === 'missed') lessonMissedToday += 1;
       if (daily?.positivePrep) positivePrepToday += 1;
       const stats = studentStatsMap.get(std.id);
@@ -286,6 +294,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
       presentCount,
       jadurBroughtToday,
       jadurCompletedToday,
+      jadurMissedToday,
+      jadurReturnedToday,
       lessonMissedToday,
       positivePrepToday,
       targetedStudentsCount,
@@ -306,6 +316,9 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
       const stats = studentStatsMap.get(std.id);
       if (filterKey === 'targeted') return Boolean(stats && stats.activeTargets.length > 0);
       if (filterKey === 'lesson_missed') return daily?.lessonStatus === 'missed';
+      if (filterKey === 'jadur_missed') {
+        return Boolean((daily?.jadurKagojMissed && !daily?.jadurKagojBrought) || (stats && stats.jadurKagojMissedCount > 0));
+      }
       if (filterKey === 'jadur_pending') {
         return !daily?.jadurKagojBrought || !daily?.jadurKagojCompleted;
       }
@@ -377,12 +390,86 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     );
   };
 
-  const handleJadurButton = async (std: Student, field: 'brought' | 'completed') => {
+  const handleJadurButton = async (
+    std: Student,
+    field: 'brought' | 'completed' | 'missed' | 'returned'
+  ) => {
     const dailyKey = `${activeDate}__${std.id}`;
     const current = studentDailyTrackers[dailyKey];
-    const nextVal = field === 'brought' ? !current?.jadurKagojBrought : !current?.jadurKagojCompleted;
+    const nowIso = new Date().toISOString();
+    const noteText = (noteDrafts[std.id] || '').trim() || undefined;
     setBusyStudentKey(`${std.id}_${field}`);
     try {
+      if (field === 'missed') {
+        const nextMissed = !current?.jadurKagojMissed;
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: std.section || 'ক',
+          patch: nextMissed
+            ? {
+                jadurKagojMissed: true,
+                jadurKagojBrought: false,
+                jadurKagojCompleted: false,
+                jadurKagojDataEntered: false,
+              }
+            : {
+                jadurKagojMissed: false,
+              },
+          eventType: nextMissed ? 'jadur_kagoj_missed' : undefined,
+          eventSummaryBn: nextMissed
+            ? 'যাদুর কাগজ স্কুলে আনেনি / জমা দেয়নি (জবাবদিহিতা টার্গেট ও স্কেল হ্রাস)'
+            : undefined,
+          teacherId,
+          teacherNameBn,
+          subjectNameBn: activeSubject || undefined,
+          noteBn: noteText,
+        });
+        showFeedback(
+          nextMissed
+            ? `${std.nameBn}: যাদুর কাগজ আনেনি ✗ রেকর্ড হয়েছে — ৫-মাত্রিক স্কেল স্বয়ংক্রিয়ভাবে কমেছে এবং প্রিন্সিপাল ও অভিভাবককে সতর্কবার্তা পাঠানো হয়েছে।`
+            : `${std.nameBn}: যাদুর কাগজ না আনার চিহ্ন সরানো হয়েছে।`
+        );
+        return;
+      }
+
+      if (field === 'returned') {
+        const nextReturned = !current?.jadurKagojDataEntered;
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: std.section || 'ক',
+          patch: nextReturned
+            ? {
+                jadurKagojBrought: true,
+                jadurKagojMissed: false,
+                jadurKagojDataEntered: true,
+                jadurKagojDataEnteredBy: teacherNameBn,
+                jadurKagojDataEnteredAt: nowIso,
+              }
+            : {
+                jadurKagojDataEntered: false,
+              },
+          eventType: nextReturned ? 'jadur_kagoj_returned' : undefined,
+          eventSummaryBn: nextReturned
+            ? 'ডেটা এন্ট্রি টিম এন্ট্রি সম্পন্ন করে যাদুর কাগজ ক্লাসে ফেরত দিয়েছে ✓'
+            : undefined,
+          teacherId,
+          teacherNameBn,
+          subjectNameBn: activeSubject || undefined,
+          noteBn: noteText,
+        });
+        showFeedback(
+          nextReturned
+            ? `${std.nameBn}: ডেটা এন্ট্রি সম্পন্ন করে যাদুর কাগজ ক্লাসে ফেরত দেওয়া হয়েছে ✓`
+            : `${std.nameBn}: ডেটা এন্ট্রি ফেরত অবস্থা বাতিল করা হয়েছে`
+        );
+        return;
+      }
+
+      const nextVal = field === 'brought' ? !current?.jadurKagojBrought : !current?.jadurKagojCompleted;
       await updateStudentDailyTracking({
         date: activeDate,
         studentId: std.id,
@@ -390,10 +477,13 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         section: std.section || 'ক',
         patch:
           field === 'brought'
-            ? { jadurKagojBrought: nextVal }
+            ? {
+                jadurKagojBrought: nextVal,
+                ...(nextVal ? { jadurKagojMissed: false } : {}),
+              }
             : {
                 jadurKagojCompleted: nextVal,
-                ...(nextVal ? { jadurKagojBrought: true } : {}),
+                ...(nextVal ? { jadurKagojBrought: true, jadurKagojMissed: false } : {}),
               },
         eventType: nextVal
           ? field === 'brought'
@@ -402,8 +492,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
           : undefined,
         eventSummaryBn: nextVal
           ? field === 'brought'
-            ? 'জাদুর কাগজ (ব্যক্তিগত রুটিন) শ্রেণিতে এনেছে'
-            : 'জাদুর কাগজ সঠিকভাবে পূরণ ও ব্যবহার করেছে'
+            ? 'যাদুর কাগজ (ব্যক্তিগত রুটিন) শ্রেণিতে জমা দিয়েছে'
+            : 'যাদুর কাগজ সঠিকভাবে পূরণ ও ব্যবহার করেছে'
           : undefined,
         teacherId,
         teacherNameBn,
@@ -413,12 +503,89 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         `${std.nameBn}: ${
           field === 'brought'
             ? nextVal
-              ? 'জাদুর কাগজ এনেছে ইভেন্ট কাউন্ট হয়েছে ✓'
-              : 'জাদুর কাগজ আনা অবস্থা বাতিল করা হয়েছে'
+              ? 'যাদুর কাগজ জমা দিয়েছে ইভেন্ট কাউন্ট হয়েছে ✓'
+              : 'যাদুর কাগজ আনা অবস্থা বাতিল করা হয়েছে'
             : nextVal
-            ? 'জাদুর কাগজ সঠিকভাবে পূরণ করেছে ইভেন্ট কাউন্ট হয়েছে ✓'
-            : 'জাদুর কাগজ পূরণ অবস্থা বাতিল করা হয়েছে'
+            ? 'যাদুর কাগজ সঠিকভাবে পূরণ করেছে ইভেন্ট কাউন্ট হয়েছে ✓'
+            : 'যাদুর কাগজ পূরণ অবস্থা বাতিল করা হয়েছে'
         }`
+      );
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleBatchReturnBroughtJadur = async () => {
+    const targets = classStudents.filter((std) => {
+      const d = studentDailyTrackers[`${activeDate}__${std.id}`];
+      return Boolean(d?.jadurKagojBrought && !d?.jadurKagojDataEntered);
+    });
+    if (targets.length === 0) {
+      showFeedback('আজ আনা যাদুর কাগজগুলোর মধ্যে ফেরতের বাকি কেউ নেই।');
+      return;
+    }
+    setBusyStudentKey('batch_return');
+    const nowIso = new Date().toISOString();
+    try {
+      for (const std of targets) {
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: std.section || 'ক',
+          patch: {
+            jadurKagojDataEntered: true,
+            jadurKagojDataEnteredBy: teacherNameBn,
+            jadurKagojDataEnteredAt: nowIso,
+          },
+          eventType: 'jadur_kagoj_returned',
+          eventSummaryBn: 'ডেটা এন্ট্রি টিম এন্ট্রি সম্পন্ন করে যাদুর কাগজ ক্লাসে ফেরত দিয়েছে ✓',
+          teacherId,
+          teacherNameBn,
+        });
+      }
+      showFeedback(
+        `${toBengaliNumber(targets.length)} জন শিক্ষার্থীর যাদুর কাগজ ডেটা এন্ট্রি শেষে ক্লাসে ফেরত হিসেবে সংরক্ষিত হয়েছে ✓`
+      );
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleBatchMarkPresentWithoutJadurAsMissed = async () => {
+    const targets = classStudents.filter((std) => {
+      const att = attendanceDraft[std.id]?.status;
+      const isPresent = att === 'present' || att === 'late';
+      if (!isPresent) return false;
+      const d = studentDailyTrackers[`${activeDate}__${std.id}`];
+      return !d?.jadurKagojBrought && !d?.jadurKagojMissed;
+    });
+    if (targets.length === 0) {
+      showFeedback('উপস্থিত শিক্ষার্থীদের মধ্যে যাদুর কাগজ জমা না দেওয়া কেউ বাকি নেই।');
+      return;
+    }
+    setBusyStudentKey('batch_missed');
+    try {
+      for (const std of targets) {
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: std.section || 'ক',
+          patch: {
+            jadurKagojMissed: true,
+            jadurKagojBrought: false,
+            jadurKagojCompleted: false,
+            jadurKagojDataEntered: false,
+          },
+          eventType: 'jadur_kagoj_missed',
+          eventSummaryBn: 'উপস্থিত থাকা সত্ত্বেও যাদুর কাগজ জমা দেয়নি (৫-মাত্রিক স্কেল হ্রাস ও টার্গেট সক্রিয়)',
+          teacherId,
+          teacherNameBn,
+        });
+      }
+      showFeedback(
+        `উপস্থিত কিন্তু যাদুর কাগজ জমা না দেওয়া ${toBengaliNumber(targets.length)} জনকে 'আনেনি ✗' হিসেবে রেকর্ড করা হয়েছে।`
       );
     } finally {
       setBusyStudentKey(null);
@@ -820,19 +987,25 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         </div>
 
         <div className="rounded-xl border border-slate-200 p-3.5 bg-white">
-          <div className="text-xs text-slate-500">জাদুর কাগজ এনেছে (আজ)</div>
-          <div className="text-lg font-bold text-indigo-800 mt-0.5">
-            {toBengaliNumber(classDailySummary.jadurBroughtToday)} / {toBengaliNumber(classDailySummary.total)} জন
+          <div className="text-xs text-slate-500">যাদুর কাগজ জমা / আনেনি (আজ)</div>
+          <div className="text-lg font-bold text-indigo-800 mt-0.5 flex items-baseline gap-2">
+            <span>{toBengaliNumber(classDailySummary.jadurBroughtToday)} জমা</span>
+            <span className="text-sm font-bold text-rose-700">
+              · {toBengaliNumber(classDailySummary.jadurMissedToday)} আনেনি ✗
+            </span>
           </div>
           <div className="text-[11px] text-slate-500">
-            প্রতি ট্যাপে দৈনিক ইভেন্ট কাউন্ট
+            না আনলে ৫-মাত্রিক স্কেল ও টার্গেট আপডেট হয়
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 p-3.5 bg-white">
-          <div className="text-xs text-slate-500">জাদুর কাগজ সঠিকভাবে পূরণ করেছে</div>
+          <div className="text-xs text-slate-500">পূরণ ও ডেটা এন্ট্রি ফেরত</div>
           <div className="text-lg font-bold text-emerald-800 mt-0.5">
-            {toBengaliNumber(classDailySummary.jadurCompletedToday)} / {toBengaliNumber(classDailySummary.total)} জন
+            {toBengaliNumber(classDailySummary.jadurCompletedToday)} পূরণ ·{' '}
+            <span className="text-teal-800">
+              {toBengaliNumber(classDailySummary.jadurReturnedToday)} ফেরত
+            </span>
           </div>
           <div className="text-[11px] text-slate-500">
             প্রশংসিত প্রস্তুতি: {toBengaliNumber(classDailySummary.positivePrepToday)} জন
@@ -869,6 +1042,10 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             [
               { id: 'all', label: `সকল (${toBengaliNumber(classStudents.length)})` },
               {
+                id: 'jadur_missed',
+                label: `যাদুর কাগজ আনেনি (${toBengaliNumber(classDailySummary.jadurMissedToday)})`,
+              },
+              {
                 id: 'targeted',
                 label: `সক্রিয় টার্গেট (${toBengaliNumber(classDailySummary.targetedStudentsCount)})`,
               },
@@ -876,7 +1053,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                 id: 'lesson_missed',
                 label: `পড়া পারেনি (${toBengaliNumber(classDailySummary.lessonMissedToday)})`,
               },
-              { id: 'jadur_pending', label: 'জাদুর কাগজ বাকি' },
+              { id: 'jadur_pending', label: 'জমা/পূরণ বাকি' },
               { id: 'handwriting_target', label: 'হাতের লেখা টার্গেট' },
               { id: 'positive_prep', label: 'প্রস্তুতি ভালো ★' },
             ] as Array<{ id: HubFilterKey; label: string }>
@@ -887,7 +1064,9 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
               onClick={() => setFilterKey(f.id)}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer tabular-nums ${
                 filterKey === f.id
-                  ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                  ? f.id === 'jadur_missed'
+                    ? 'bg-rose-700 text-white border-rose-700'
+                    : 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
@@ -910,6 +1089,26 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
           {workMode === 'attendance_jadur' && classStudents.length > 0 && (
             <>
+              <button
+                type="button"
+                disabled={busyStudentKey === 'batch_return'}
+                onClick={handleBatchReturnBroughtJadur}
+                title="আজ যারা যাদুর কাগজ জমা দিয়েছে সবার ডেটা এন্ট্রি শেষে ক্লাসে ফেরত নিশ্চিত করুন"
+                className="px-2.5 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>ডেটা এন্ট্রি ও ফেরত ✓</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyStudentKey === 'batch_missed'}
+                onClick={handleBatchMarkPresentWithoutJadurAsMissed}
+                title="যারা আজ উপস্থিত আছে কিন্তু এখনো যাদুর কাগজ জমা দেয়নি তাদের 'আনেনি ✗' চিহ্নিত করুন"
+                className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>বাকিদের &apos;আনেনি ✗&apos; দিন</span>
+              </button>
               <button
                 type="button"
                 onClick={handleMarkAllPresent}
@@ -1010,18 +1209,37 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            জাদুর কাগজ এনেছে:{' '}
+                            জমা:{' '}
                             <strong className="text-indigo-800">
                               {toBengaliNumber(stats.jadurKagojBroughtCount)} বার
                             </strong>
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            করেছে:{' '}
+                            পূরণ:{' '}
                             <strong className="text-emerald-800">
                               {toBengaliNumber(stats.jadurKagojCompletedCount)} বার
                             </strong>
                           </span>
+                          {stats.jadurKagojMissedCount > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-rose-700 font-bold">
+                                আনেনি: {toBengaliNumber(stats.jadurKagojMissedCount)} বার
+                                {stats.jadurKagojCompliancePct !== null
+                                  ? ` (নিয়মিততা ${toBengaliNumber(stats.jadurKagojCompliancePct)}%)`
+                                  : ''}
+                              </span>
+                            </>
+                          )}
+                          {stats.jadurKagojDataEnteredCount > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-teal-800 font-semibold">
+                                এন্ট্রি ফেরত: {toBengaliNumber(stats.jadurKagojDataEnteredCount)} বার
+                              </span>
+                            </>
+                          )}
                           {stats.positivePrepCount > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -1083,13 +1301,13 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                         <div className="hidden sm:block w-px h-6 bg-slate-200" />
 
-                        {/* 2-Button Jadur Kagoj Event Controls */}
+                        {/* 4-Button Jadur Kagoj Accountability & Data-Entry Return Controls */}
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             disabled={busyStudentKey === `${std.id}_brought`}
                             onClick={() => handleJadurButton(std, 'brought')}
-                            className={`px-3 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
                               daily?.jadurKagojBrought
                                 ? 'bg-indigo-700 text-white border-indigo-700'
                                 : 'bg-indigo-50/70 hover:bg-indigo-100 text-indigo-950 border-indigo-200'
@@ -1097,9 +1315,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                           >
                             <FileText className="w-3.5 h-3.5" />
                             <span>
-                              {daily?.jadurKagojBrought
-                                ? 'জাদুর কাগজ এনেছে ✓'
-                                : 'জাদুর কাগজ এনেছে'}
+                              {daily?.jadurKagojBrought ? 'জমা দিয়েছে ✓' : 'জমা দিয়েছে'}
                             </span>
                           </button>
 
@@ -1107,7 +1323,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                             type="button"
                             disabled={busyStudentKey === `${std.id}_completed`}
                             onClick={() => handleJadurButton(std, 'completed')}
-                            className={`px-3 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
                               daily?.jadurKagojCompleted
                                 ? 'bg-emerald-700 text-white border-emerald-700'
                                 : 'bg-emerald-50/70 hover:bg-emerald-100 text-emerald-950 border-emerald-200'
@@ -1115,9 +1331,43 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>
-                              {daily?.jadurKagojCompleted
-                                ? 'জাদুর কাগজ করেছে ✓'
-                                : 'জাদুর কাগজ করেছে'}
+                              {daily?.jadurKagojCompleted ? 'পূরণ করেছে ✓' : 'পূরণ করেছে'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyStudentKey === `${std.id}_missed`}
+                            onClick={() => handleJadurButton(std, 'missed')}
+                            title="ওই দিন যাদুর কাগজ জমা না দিলে চাপ দিন — ৫-মাত্রিক স্কেল কমে যাবে ও টার্গেট সক্রিয় হবে"
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                              daily?.jadurKagojMissed && !daily?.jadurKagojBrought
+                                ? 'bg-rose-700 text-white border-rose-700'
+                                : 'bg-rose-50/70 hover:bg-rose-100 text-rose-900 border-rose-200'
+                            }`}
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>
+                              {daily?.jadurKagojMissed && !daily?.jadurKagojBrought
+                                ? 'আনেনি ✗'
+                                : 'আনেনি'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busyStudentKey === `${std.id}_returned`}
+                            onClick={() => handleJadurButton(std, 'returned')}
+                            title="ডেটা এন্ট্রি টিম এন্ট্রি দিয়ে ক্লাসে ফিরিয়ে দিলে চাপ দিন"
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                              daily?.jadurKagojDataEntered
+                                ? 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>
+                              {daily?.jadurKagojDataEntered ? 'এন্ট্রি ও ফেরত ✓' : 'এন্ট্রি ও ফেরত'}
                             </span>
                           </button>
                         </div>
@@ -1303,7 +1553,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             </div>
 
             {/* Cumulative Event Totals */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 tabular-nums text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 tabular-nums text-xs">
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
                 <div className="text-slate-500">মোট হাজিরা</div>
                 <div className="text-base font-bold text-slate-900 mt-0.5">
@@ -1311,21 +1561,28 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                 </div>
               </div>
               <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-3">
-                <div className="text-indigo-800">জাদুর কাগজ এনেছে</div>
+                <div className="text-indigo-800">যাদুর কাগজ জমা</div>
                 <div className="text-base font-bold text-indigo-950 mt-0.5">
-                  {toBengaliNumber(inspectedStats.jadurKagojBroughtCount)} বার
+                  {toBengaliNumber(inspectedStats.jadurKagojBroughtCount)} দিন
                 </div>
               </div>
               <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
-                <div className="text-emerald-800">জাদুর কাগজ করেছে</div>
+                <div className="text-emerald-800">সঠিক পূরণ</div>
                 <div className="text-base font-bold text-emerald-950 mt-0.5">
-                  {toBengaliNumber(inspectedStats.jadurKagojCompletedCount)} বার
+                  {toBengaliNumber(inspectedStats.jadurKagojCompletedCount)} দিন
+                </div>
+              </div>
+              <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
+                <div className="text-rose-800">আনেনি / জমা দেয়নি</div>
+                <div className="text-base font-bold text-rose-800 mt-0.5">
+                  {toBengaliNumber(inspectedStats.jadurKagojMissedCount)} দিন
                 </div>
               </div>
               <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-3">
-                <div className="text-teal-800">পড়া পেরেছে / বাকি</div>
+                <div className="text-teal-800">এন্ট্রি ফেরত / পড়া</div>
                 <div className="text-base font-bold text-teal-950 mt-0.5">
-                  {toBengaliNumber(inspectedStats.lessonPassedCount)} /{' '}
+                  {toBengaliNumber(inspectedStats.jadurKagojDataEnteredCount)} ·{' '}
+                  {toBengaliNumber(inspectedStats.lessonPassedCount)}/
                   <span className="text-rose-700">
                     {toBengaliNumber(inspectedStats.lessonMissedCount)}
                   </span>
@@ -1353,17 +1610,57 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                 <div className="space-y-3">
                   {SCALE_AXIS_META.map((axis) => {
                     const curVal = scaleDraft[axis.key];
+                    const autoJadurScale =
+                      axis.key === 'jadurKagoj'
+                        ? computeJadurKagojScaleFromStats({
+                            broughtCount: inspectedStats.jadurKagojBroughtCount,
+                            completedCount: inspectedStats.jadurKagojCompletedCount,
+                            missedCount: inspectedStats.jadurKagojMissedCount,
+                            consecutiveMissed: inspectedStats.jadurKagojConsecutiveMissed,
+                            latestWasMissed: inspectedStats.jadurKagojConsecutiveMissed > 0,
+                          })
+                        : null;
                     return (
                       <div key={axis.key} className="bg-white rounded-lg border border-slate-200 p-3 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center justify-between text-xs gap-2">
                           <div>
                             <div className="font-bold text-slate-900">{axis.labelBn}</div>
                             <div className="text-[11px] text-slate-500">{axis.descBn}</div>
                           </div>
-                          <span className="font-bold text-[#0F1E3D] tabular-nums">
+                          <span className="font-bold text-[#0F1E3D] tabular-nums shrink-0">
                             {toBengaliNumber(curVal)}/৫ · {SCALE_LEVEL_LABELS[curVal]}
                           </span>
                         </div>
+
+                        {axis.key === 'jadurKagoj' && (
+                          <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] space-y-1 tabular-nums">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-slate-700">
+                                জমা: <strong>{toBengaliNumber(inspectedStats.jadurKagojBroughtCount)}</strong> ·{' '}
+                                পূরণ: <strong>{toBengaliNumber(inspectedStats.jadurKagojCompletedCount)}</strong> ·{' '}
+                                <span className="text-rose-700 font-bold">
+                                  আনেনি: {toBengaliNumber(inspectedStats.jadurKagojMissedCount)} দিন
+                                </span>{' '}
+                                · এন্ট্রি ফেরত: <strong>{toBengaliNumber(inspectedStats.jadurKagojDataEnteredCount)}</strong>
+                              </span>
+                              {autoJadurScale !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setScaleDraft((prev) => ({ ...prev, jadurKagoj: autoJadurScale }))
+                                  }
+                                  className="text-indigo-800 font-bold underline hover:no-underline cursor-pointer"
+                                >
+                                  হিসাবকৃত স্কেল ({toBengaliNumber(autoJadurScale)}/৫) বসান
+                                </button>
+                              )}
+                            </div>
+                            <div className="text-slate-600">
+                              যেদিন যাদুর কাগজ আনেনি হিসেবে চিহ্নিত হয়, সেদিন এই স্কেল স্বয়ংক্রিয়ভাবে ২ (বা পরপর ২+ দিন আনলে ১)-এ নেমে আসে।
+                            </div>
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-5 gap-1.5">
                           {[1, 2, 3, 4, 5].map((lvl) => (
                             <button

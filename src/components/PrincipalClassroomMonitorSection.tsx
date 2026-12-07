@@ -60,7 +60,7 @@ export const PrincipalClassroomMonitorSection: React.FC<
   const todayIso = getDhakaTodayIso();
   const [selectedClassId, setSelectedClassId] = useState<string>('all');
   const [watchlistMode, setWatchlistMode] = useState<
-    'targets' | 'lesson_missed' | 'positive_prep' | 'events'
+    'targets' | 'jadur_missed' | 'lesson_missed' | 'positive_prep' | 'events'
   >('targets');
 
   const classMap = useMemo(() => {
@@ -79,6 +79,9 @@ export const PrincipalClassroomMonitorSection: React.FC<
   const {
     todayJadurBroughtTotal,
     todayJadurCompletedTotal,
+    todayJadurMissedTotal,
+    todayJadurReturnedTotal,
+    todayJadurMissedList,
     todayLessonMissedList,
     todayPositivePrepList,
     targetedStudentsList,
@@ -87,6 +90,15 @@ export const PrincipalClassroomMonitorSection: React.FC<
   } = useMemo(() => {
     let brought = 0;
     let completed = 0;
+    let missedTotal = 0;
+    let returnedTotal = 0;
+    const jadurMissedList: Array<{
+      student: Student;
+      classNameBn: string;
+      totalMissedCount: number;
+      jadurScale: number;
+      teacherNameBn?: string;
+    }> = [];
     const lessonMissed: Array<{
       student: Student;
       classNameBn: string;
@@ -113,6 +125,27 @@ export const PrincipalClassroomMonitorSection: React.FC<
       const daily = studentDailyTrackers[`${todayIso}__${std.id}`];
       if (daily?.jadurKagojBrought) brought += 1;
       if (daily?.jadurKagojCompleted) completed += 1;
+      if (daily?.jadurKagojDataEntered) returnedTotal += 1;
+
+      const stats = computeStudentCumulativeStats({
+        studentId: std.id,
+        studentDailyTrackers,
+        studentTrackingEvents,
+        studentDevelopmentProfiles,
+        attendanceRecords,
+        handwritingAssessments,
+      });
+
+      if (daily?.jadurKagojMissed && !daily?.jadurKagojBrought) {
+        missedTotal += 1;
+        jadurMissedList.push({
+          student: std,
+          classNameBn: clsBn,
+          totalMissedCount: stats.jadurKagojMissedCount,
+          jadurScale: stats.scales.jadurKagoj,
+          teacherNameBn: daily.teacherNameBn,
+        });
+      }
       if (daily?.lessonStatus === 'missed') {
         lessonMissed.push({
           student: std,
@@ -132,15 +165,6 @@ export const PrincipalClassroomMonitorSection: React.FC<
         });
       }
 
-      const stats = computeStudentCumulativeStats({
-        studentId: std.id,
-        studentDailyTrackers,
-        studentTrackingEvents,
-        studentDevelopmentProfiles,
-        attendanceRecords,
-        handwritingAssessments,
-      });
-
       if (stats.activeTargets.length > 0) {
         targeted.push({ student: std, classNameBn: clsBn, stats });
       }
@@ -156,6 +180,8 @@ export const PrincipalClassroomMonitorSection: React.FC<
       const clsStudents = students.filter((s) => s.classId === cls.id);
       let cBrought = 0;
       let cCompleted = 0;
+      let cMissed = 0;
+      let cReturned = 0;
       let cLessonMissed = 0;
       let cPositive = 0;
       let cTargets = 0;
@@ -164,6 +190,8 @@ export const PrincipalClassroomMonitorSection: React.FC<
         const d = studentDailyTrackers[`${todayIso}__${s.id}`];
         if (d?.jadurKagojBrought) cBrought += 1;
         if (d?.jadurKagojCompleted) cCompleted += 1;
+        if (d?.jadurKagojMissed && !d?.jadurKagojBrought) cMissed += 1;
+        if (d?.jadurKagojDataEntered) cReturned += 1;
         if (d?.lessonStatus === 'missed') cLessonMissed += 1;
         if (d?.positivePrep) cPositive += 1;
 
@@ -184,6 +212,8 @@ export const PrincipalClassroomMonitorSection: React.FC<
         totalStudents: clsStudents.length,
         brought: cBrought,
         completed: cCompleted,
+        missed: cMissed,
+        returned: cReturned,
         lessonMissed: cLessonMissed,
         positive: cPositive,
         targets: cTargets,
@@ -197,6 +227,9 @@ export const PrincipalClassroomMonitorSection: React.FC<
     return {
       todayJadurBroughtTotal: brought,
       todayJadurCompletedTotal: completed,
+      todayJadurMissedTotal: missedTotal,
+      todayJadurReturnedTotal: returnedTotal,
+      todayJadurMissedList: jadurMissedList,
       todayLessonMissedList: lessonMissed,
       todayPositivePrepList: positives,
       targetedStudentsList: targeted,
@@ -262,21 +295,25 @@ export const PrincipalClassroomMonitorSection: React.FC<
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
         <div className="rounded-xl border border-slate-200 p-4 bg-slate-50/60">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>জাদুর কাগজ এনেছে (আজ)</span>
+            <span>যাদুর কাগজ জমা / আনেনি</span>
             <FileText className="w-4 h-4 text-indigo-700" />
           </div>
-          <div className="text-xl font-bold text-indigo-950 mt-1">
-            {toBengaliNumber(todayJadurBroughtTotal)} জন
+          <div className="text-xl font-bold text-indigo-950 mt-1 flex items-baseline gap-2">
+            <span>{toBengaliNumber(todayJadurBroughtTotal)} জমা</span>
+            <span className="text-sm font-bold text-rose-700">
+              · {toBengaliNumber(todayJadurMissedTotal)} আনেনি ✗
+            </span>
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 p-4 bg-emerald-50/40">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>জাদুর কাগজ সঠিকভাবে পূরণ</span>
+            <span>সঠিক পূরণ ও ডেটা এন্ট্রি ফেরত</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-700" />
           </div>
           <div className="text-xl font-bold text-emerald-900 mt-1">
-            {toBengaliNumber(todayJadurCompletedTotal)} জন
+            {toBengaliNumber(todayJadurCompletedTotal)} পূরণ ·{' '}
+            <span className="text-teal-800">{toBengaliNumber(todayJadurReturnedTotal)} ফেরত</span>
           </div>
         </div>
 
@@ -313,6 +350,10 @@ export const PrincipalClassroomMonitorSection: React.FC<
               label: `টার্গেটেড শিক্ষার্থী (${toBengaliNumber(targetedStudentsList.length)})`,
             },
             {
+              id: 'jadur_missed',
+              label: `যাদুর কাগজ আনেনি (${toBengaliNumber(todayJadurMissedList.length)})`,
+            },
+            {
               id: 'lesson_missed',
               label: `আজ পড়া পারেনি (${toBengaliNumber(todayLessonMissedList.length)})`,
             },
@@ -332,7 +373,9 @@ export const PrincipalClassroomMonitorSection: React.FC<
             onClick={() => setWatchlistMode(tab.id)}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
               watchlistMode === tab.id
-                ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                ? tab.id === 'jadur_missed'
+                  ? 'bg-rose-700 text-white border-rose-700'
+                  : 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
           >
@@ -405,6 +448,42 @@ export const PrincipalClassroomMonitorSection: React.FC<
                     <div className="text-[11px] text-slate-500 flex items-center gap-1 tabular-nums">
                       <Phone className="w-3 h-3" />
                       <span>অভিভাবক: {toBengaliNumber(student.guardianPhone)}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      )}
+
+      {watchlistMode === 'jadur_missed' && (
+        todayJadurMissedList.length === 0 ? (
+          <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-600">
+            আজকের তারিখে যাদুর কাগজ না আনা কোনো শিক্ষার্থী চিহ্নিত হয়নি।
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {todayJadurMissedList.map((row) => (
+              <div
+                key={row.student.id}
+                className="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5 flex items-start gap-3"
+              >
+                <PortraitMini student={row.student} />
+                <div className="min-w-0 space-y-1">
+                  <div className="font-bold text-sm text-slate-900 truncate">
+                    {row.student.nameBn}
+                  </div>
+                  <div className="text-xs text-slate-600 tabular-nums">
+                    {row.classNameBn} · রোল {toBengaliRoll(row.student.roll)}
+                  </div>
+                  <div className="text-[11px] font-bold text-rose-800 tabular-nums">
+                    মোট আনেনি: {toBengaliNumber(row.totalMissedCount)} দিন · রুটিন স্কেল: {toBengaliNumber(row.jadurScale)}/৫
+                  </div>
+                  {row.student.guardianPhone && (
+                    <div className="text-[11px] text-slate-600 flex items-center gap-1 tabular-nums">
+                      <Phone className="w-3 h-3" />
+                      <span>অভিভাবক: {toBengaliNumber(row.student.guardianPhone)}</span>
                     </div>
                   )}
                 </div>
@@ -522,8 +601,10 @@ export const PrincipalClassroomMonitorSection: React.FC<
             <tr>
               <th className="py-2.5 pl-4 pr-3 font-semibold">শ্রেণি</th>
               <th className="py-2.5 px-3 font-semibold">শিক্ষার্থী</th>
-              <th className="py-2.5 px-3 font-semibold">জাদুর কাগজ এনেছে</th>
-              <th className="py-2.5 px-3 font-semibold">জাদুর কাগজ করেছে</th>
+              <th className="py-2.5 px-3 font-semibold">জমা দিয়েছে</th>
+              <th className="py-2.5 px-3 font-semibold">সঠিক পূরণ</th>
+              <th className="py-2.5 px-3 font-semibold">আজ আনেনি ✗</th>
+              <th className="py-2.5 px-3 font-semibold">ডেটা এন্ট্রি ফেরত</th>
               <th className="py-2.5 px-3 font-semibold">আজ পড়া বাকি</th>
               <th className="py-2.5 px-3 font-semibold">প্রস্তুতি ভালো ★</th>
               <th className="py-2.5 pl-3 pr-4 font-semibold text-right">সক্রিয় টার্গেট</th>
@@ -539,6 +620,12 @@ export const PrincipalClassroomMonitorSection: React.FC<
                 </td>
                 <td className="py-2.5 px-3 font-semibold text-emerald-800">
                   {toBengaliNumber(row.completed)} জন
+                </td>
+                <td className="py-2.5 px-3 font-bold text-rose-700">
+                  {row.missed > 0 ? `${toBengaliNumber(row.missed)} জন` : '০'}
+                </td>
+                <td className="py-2.5 px-3 font-semibold text-teal-800">
+                  {row.returned > 0 ? `${toBengaliNumber(row.returned)} জন` : '—'}
                 </td>
                 <td className="py-2.5 px-3 font-semibold text-rose-700">
                   {row.lessonMissed > 0 ? `${toBengaliNumber(row.lessonMissed)} জন` : '—'}

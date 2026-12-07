@@ -178,8 +178,32 @@ function MainContent() {
     [staffAccounts]
   );
 
+  const previewTeachers = React.useMemo(
+    () =>
+      staffAccounts.filter(
+        (s) =>
+          s.role === 'employee' &&
+          s.status !== 'pending' &&
+          (resolveStaffCategoryKey(s, s.designationBn) === 'teacher' || Boolean(s.isAlsoTeacher))
+      ),
+    [staffAccounts]
+  );
+
   const previewEmployees = React.useMemo(
-    () => staffAccounts.filter((s) => s.role === 'employee' && s.status !== 'pending'),
+    () =>
+      staffAccounts
+        .filter((s) => s.role === 'employee' && s.status !== 'pending')
+        .sort((a, b) => {
+          const aIsNonTeacher =
+            resolveStaffCategoryKey(a, a.designationBn) === 'teacher' || Boolean(a.isAlsoTeacher)
+              ? 1
+              : 0;
+          const bIsNonTeacher =
+            resolveStaffCategoryKey(b, b.designationBn) === 'teacher' || Boolean(b.isAlsoTeacher)
+              ? 1
+              : 0;
+          return aIsNonTeacher - bIsNonTeacher;
+        }),
     [staffAccounts]
   );
 
@@ -271,6 +295,34 @@ function MainContent() {
       };
     }
 
+    if (devPreview.mode === 'teacher') {
+      const target =
+        previewTeachers.find((t) => t.id === devPreview.targetId) || previewTeachers[0];
+      if (target) {
+        return {
+          role: 'employee',
+          accountId: target.id,
+          displayName: target.nameBn,
+          subLabel: normalizeStaffDesignation(target.designationBn),
+          designationBn: normalizeStaffDesignation(target.designationBn),
+          categoryKey: target.categoryKey || 'teacher',
+          staffCode: target.staffCode,
+          indexNo: target.indexNo,
+          isAlsoTeacher: target.isAlsoTeacher,
+          linkedStudentIds: target.linkedStudentIds,
+        };
+      }
+      return {
+        role: 'employee',
+        accountId: 'preview_teacher',
+        displayName: 'নমুনা শিক্ষক',
+        subLabel: 'শিক্ষক',
+        designationBn: 'শিক্ষক',
+        categoryKey: 'teacher',
+        staffCode: 'DL-TCH-01',
+      };
+    }
+
     if (devPreview.mode === 'employee') {
       const target =
         previewEmployees.find((e) => e.id === devPreview.targetId) || previewEmployees[0];
@@ -347,6 +399,7 @@ function MainContent() {
     devPreview.targetId,
     previewPrincipals,
     previewEntrepreneurs,
+    previewTeachers,
     previewEmployees,
     previewStudents,
     classes,
@@ -1149,7 +1202,8 @@ function MainContent() {
                   { id: 'principal', label: 'প্রিন্সিপাল' },
                   { id: 'entrepreneur', label: 'শিক্ষা উদ্যোক্তা' },
                   { id: 'expat_entrepreneur', label: 'প্রবাসী উদ্যোক্তা' },
-                  { id: 'employee', label: 'এমপ্লয়ী / শিক্ষক' },
+                  { id: 'teacher', label: 'শিক্ষক ড্যাশবোর্ড' },
+                  { id: 'employee', label: 'অন্যান্য এমপ্লয়ী' },
                   { id: 'student', label: 'অভিভাবক / শিক্ষার্থী' },
                 ] as Array<{ id: DevPreviewMode; label: string }>
               ).map((item) => {
@@ -1200,6 +1254,21 @@ function MainContent() {
                   {previewPrincipals.map((pr) => (
                     <option key={pr.id} value={pr.id}>
                       {pr.nameBn} ({pr.staffCode})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {devPreview.mode === 'teacher' && previewTeachers.length > 0 && (
+                <select
+                  aria-label="শিক্ষক নির্বাচন"
+                  value={effectiveSession.accountId}
+                  onChange={(e) => handleSelectDevPreview('teacher', e.target.value)}
+                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
+                >
+                  {previewTeachers.map((tch) => (
+                    <option key={tch.id} value={tch.id}>
+                      {tch.nameBn} ({normalizeStaffDesignation(tch.designationBn)})
                     </option>
                   ))}
                 </select>

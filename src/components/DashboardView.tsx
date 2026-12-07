@@ -73,6 +73,7 @@ export type DevPreviewMode =
   | 'principal'
   | 'entrepreneur'
   | 'expat_entrepreneur'
+  | 'teacher'
   | 'employee'
   | 'student';
 
@@ -1001,10 +1002,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => onSelectPreview('teacher')}
+              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+            >
+              শিক্ষক ড্যাশবোর্ড (হাজিরা ও জাদুর কাগজ)
+            </button>
+            <button
+              type="button"
               onClick={() => onSelectPreview('employee')}
               className="px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-950 border border-teal-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
             >
-              শিক্ষক / এমপ্লয়ী ড্যাশবোর্ড
+              অন্যান্য এমপ্লয়ী (হিসাব/দপ্তরী)
             </button>
             <button
               type="button"

@@ -1,6 +1,6 @@
 /**
  * ID Card A4 Export & Print Engine
- * Optimized for standard CR80 ID cards (54mm x 85.6mm) on A4 sheet.
+ * Optimized for dual-part 80mm x 50mm ID cards (50mm x 80mm portrait / 80mm x 50mm landscape) on A4 sheet.
  * Supports:
  *  - Both sides paired side-by-side (for folding into plastic pouches / lanyard holders)
  *  - Front-only batch
@@ -151,6 +151,24 @@ export function generateIdCardsFullHtml(
       margin: 0 auto !important;
     }
 
+    .student-id-card.id-card-portrait {
+      width: 50mm !important;
+      max-width: 50mm !important;
+      min-width: 50mm !important;
+      height: 80mm !important;
+      max-height: 80mm !important;
+      min-height: 80mm !important;
+    }
+
+    .student-id-card.id-card-landscape {
+      width: 80mm !important;
+      max-width: 80mm !important;
+      min-width: 80mm !important;
+      height: 50mm !important;
+      max-height: 50mm !important;
+      min-height: 50mm !important;
+    }
+
     .id-card-fold-half {
       margin: 0 !important;
       padding: 0 !important;
@@ -278,7 +296,7 @@ export function generateIdCardsFullHtml(
           স্মার্ট ডিজিটাল আইডি কার্ড প্রিন্ট ভিউ (${classNameBn})
         </h1>
         <p class="text-[11px] text-amber-300">
-          প্রিন্ট মোড: ${modeDescription} • এ৪ পেপারে ৪টি কার্ড (2x2 গ্রিড) • নিখুঁত কাটিং গাইড
+          প্রিন্ট মোড: ${modeDescription} • কার্ড সাইজ: ৮০ × ৫০ মিমি • এ৪ পেপারে ৪টি কার্ড (নিখুঁত কাটিং ও ভাঁজ গাইড)
         </p>
       </div>
     </div>

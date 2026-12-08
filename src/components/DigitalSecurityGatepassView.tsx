@@ -4859,7 +4859,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                   <span>কিউআর কোড যুক্ত এপিঠ ওপিঠ আইডি কার্ড জেনারেটর (Double-Sided ID Cards)</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  প্রথম পৃষ্ঠায় (এপিঠ) শিক্ষার্থীর আত্মবিশ্বাসী ছবি ও কিউআর কোড • অপর পৃষ্ঠায় (ওপিঠ) পিতা-মাতার ছবিসহ পূর্ণ পরিচয় ও এনআইডি।
+                  ক্যানভা স্ট্যান্ডার্ড ৮০ × ৫০ মিমি দুই-পৃষ্ঠার ডিজাইন • এপিঠে শিক্ষার্থীর ছবি ও কিউআর কোড এবং ওপিঠে বাবা-মায়ের জোড়াছবিসহ পূর্ণ পারিবারিক পরিচয়।
                 </p>
               </div>
 
@@ -4973,9 +4973,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                         ? 'bg-indigo-600 text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
-                    title="স্ট্যান্ডার্ড পোর্ট্রেট ল্যানিয়ার্ড ফিতা ও প্লাস্টিক পাউচ সাইজ (৫৪ × ৮৬ মিমি)"
+                    title="স্ট্যান্ডার্ড পোর্ট্রেট ল্যানিয়ার্ড ও প্লাস্টিক পাউচ সাইজ (৫০ × ৮০ মিমি)"
                   >
-                    <span>📱 পোর্ট্রেট (৫৪×৮৬ মিমি)</span>
+                    <span>📱 পোর্ট্রেট (৫০×৮০ মিমি)</span>
                   </button>
                   <button
                     type="button"
@@ -4985,9 +4985,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                         ? 'bg-indigo-600 text-white shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
-                    title="স্ট্যান্ডার্ড ল্যান্ডস্কেপ আড়াআড়ি ওয়ালেট সাইজ (৮৬ × ৫৪ মিমি)"
+                    title="স্ট্যান্ডার্ড ল্যান্ডস্কেপ আড়াআড়ি সাইজ (৮০ × ৫০ মিমি)"
                   >
-                    <span>💳 ল্যান্ডস্কেপ (৮৬×৫৪ মিমি)</span>
+                    <span>💳 ল্যান্ডস্কেপ (৮০×৫০ মিমি)</span>
                   </button>
                 </div>
               </div>
@@ -5277,8 +5277,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                   শিক্ষার্থী {toBengaliNumber(sIdx + 1)}: {student.nameBn} (রোল {toBengaliRoll(student.roll)}) • স্পর্শমান এপিঠ-ওপিঠ ভাজ ইউনিট
                                 </span>
                               </div>
-                              <div className="relative inline-flex items-center justify-center p-0.5 border-2 border-dashed border-slate-500 rounded-2xl bg-white shadow-sm overflow-hidden">
-                                <div className="absolute top-1 left-1/2 -translate-x-1/2 z-20 bg-slate-900 text-white text-[9px] font-bold px-2 py-0.5 rounded shadow pointer-events-none">
+                              <div className="relative inline-flex items-center justify-center px-1 pb-1 pt-5 border-2 border-dashed border-slate-400 rounded-2xl bg-white shadow-sm">
+                                <div className="absolute top-1 left-1/2 -translate-x-1/2 z-20 bg-[#0B1F44] text-amber-300 text-[8.5px] font-bold px-2 py-0.5 rounded shadow pointer-events-none whitespace-nowrap">
                                   ▼ ভাঁজ রেখা (Fold Line) ▼
                                 </div>
                                 <div className="shrink-0">
@@ -5428,9 +5428,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                         </div>
 
                         {/* Touching Pair Unit */}
-                        <div className="relative inline-flex flex-row items-center justify-center p-0.5 border-2 border-dashed border-slate-500 rounded-2xl bg-white shadow-md overflow-hidden">
+                        <div className="relative inline-flex flex-row items-center justify-center px-1 pb-1 pt-5 border-2 border-dashed border-slate-400 rounded-2xl bg-white shadow-md">
                           {/* Top Fold Indicator Badge */}
-                          <div className="no-print absolute top-1 left-1/2 -translate-x-1/2 z-20 bg-slate-900 text-white text-[9.5px] font-bold px-2 py-0.5 rounded shadow pointer-events-none">
+                          <div className="no-print absolute top-1 left-1/2 -translate-x-1/2 z-20 bg-[#0B1F44] text-amber-300 text-[9px] font-bold px-2 py-0.5 rounded shadow pointer-events-none whitespace-nowrap">
                             ▼ ভাঁজ রেখা (Fold Line) ▼
                           </div>
 

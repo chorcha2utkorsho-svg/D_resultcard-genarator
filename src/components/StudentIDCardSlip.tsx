@@ -3,7 +3,9 @@ import QRCode from 'qrcode';
 import { SchoolInfo, Student } from '../types';
 import { getStudentPortalId, toBengaliRoll, toBengaliNumber } from '../utils/bengali';
 import { SchoolLogo } from './SchoolLogo';
-import { User, ShieldCheck, Phone, Heart, Camera, CheckCircle2, Edit3 } from 'lucide-react';
+import { User, ShieldCheck, Phone, Camera, Edit3, Users, MapPin } from 'lucide-react';
+
+export type StudentIDCardPhotoRole = 'student' | 'father' | 'mother' | 'parents_couple';
 
 export interface StudentIDCardSlipProps {
   student: Student;
@@ -14,8 +16,61 @@ export interface StudentIDCardSlipProps {
   customLogoUrl?: string;
   principalSignatureUrl?: string;
   academicYear?: string;
-  onPhotoUpload?: (studentId: string, role: 'student' | 'father' | 'mother', base64: string) => void;
+  onPhotoUpload?: (studentId: string, role: StudentIDCardPhotoRole, base64: string) => void;
   onEditDetails?: (student: Student) => void;
+}
+
+function resolveBackCardFamilyAddress(student: Student) {
+  const father = (student.fatherNameBn || student.fatherName || '').trim();
+  const mother = (student.motherNameBn || student.motherName || '').trim();
+  const fallbackFamilyName =
+    father && mother
+      ? `${father} ও ${mother}`
+      : father || mother || (student.guardianName || '').trim() || '-';
+
+  // Optional smart parse of trailing comma-separated tokens from presentAddress when structured fields aren't set yet
+  const rawAddr = (student.presentAddress || '').replace(/[।.]+$/g, '').trim();
+  const tokens = rawAddr
+    ? rawAddr
+        .split(/[,،]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+    : [];
+
+  let fallbackVillage = '';
+  let fallbackUnion = '';
+  let fallbackUpazila = '';
+  let fallbackDistrict = '';
+
+  const hasAnyExplicitLocation = Boolean(
+    student.houseNameBn?.trim() ||
+      student.paraNameBn?.trim() ||
+      student.villageNameBn?.trim() ||
+      student.wardNoBn?.trim() ||
+      student.unionNameBn?.trim() ||
+      student.upazilaNameBn?.trim() ||
+      student.districtNameBn?.trim()
+  );
+
+  if (!hasAnyExplicitLocation && tokens.length >= 2) {
+    fallbackDistrict = tokens[tokens.length - 1] || '';
+    fallbackUpazila = tokens[tokens.length - 2] || '';
+    if (tokens.length >= 3) fallbackUnion = tokens[tokens.length - 3] || '';
+    if (tokens.length >= 4) fallbackVillage = tokens[tokens.length - 4] || '';
+  }
+
+  return {
+    familyName: (student.familyNameBn || '').trim() || fallbackFamilyName,
+    houseName: (student.houseNameBn || '').trim() || '-',
+    paraName: (student.paraNameBn || '').trim() || '-',
+    villageName: (student.villageNameBn || '').trim() || fallbackVillage || '-',
+    wardNo: (student.wardNoBn || '').trim() || '-',
+    unionName: (student.unionNameBn || '').trim() || fallbackUnion || '-',
+    upazilaName: (student.upazilaNameBn || '').trim() || fallbackUpazila || '-',
+    districtName: (student.districtNameBn || '').trim() || fallbackDistrict || '-',
+    emergencyPhone:
+      (student.emergencyPhone || student.guardianPhone || student.fatherPhone || student.motherPhone || '').trim(),
+  };
 }
 
 export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
@@ -32,8 +87,7 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
 }) => {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const studentFileRef = useRef<HTMLInputElement>(null);
-  const fatherFileRef = useRef<HTMLInputElement>(null);
-  const motherFileRef = useRef<HTMLInputElement>(null);
+  const parentsCoupleFileRef = useRef<HTMLInputElement>(null);
 
   const activeLogo = customLogoUrl || schoolInfo.logoUrl;
   const activePrincipalSig = principalSignatureUrl || schoolInfo.principalSignatureUrl;
@@ -62,10 +116,7 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
     };
   }, [qrPayload]);
 
-  const handleFileChange = (
-    role: 'student' | 'father' | 'mother',
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleFileChange = (role: StudentIDCardPhotoRole, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !onPhotoUpload) return;
     const reader = new FileReader();
@@ -76,9 +127,13 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
       }
     };
     reader.readAsDataURL(file);
-    // Reset input value to allow re-uploading same file if desired
     e.target.value = '';
   };
+
+  const familyInfo = resolveBackCardFamilyAddress(student);
+  const hasIndividualParentFallback = Boolean(
+    !student.parentsCoupleAvatarUrl && (student.fatherAvatarUrl || student.motherAvatarUrl)
+  );
 
   // =========================================================================
   // 1. PORTRAIT ORIENTATION (ভার্টিক্যাল - ৫৪ মিমি × ৮৫.৬ মিমি) - STANDARD CR80
@@ -107,27 +162,27 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             style={{
               background: 'linear-gradient(135deg, #091e42 0%, #0f2b61 100%)',
               color: '#ffffff',
-              padding: '6px 8px 5px',
+              padding: '5px 8px 4px',
               textAlign: 'center',
               borderBottom: '2px solid #d97706',
               position: 'relative',
             }}
           >
-            <div className="flex items-center justify-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-              <span className="text-[10px] font-bold text-white tracking-wide">
-                অভিভাবক ও নিরাপত্তা তথ্য
+            <div className="flex items-center justify-center gap-1">
+              <ShieldCheck className="w-3 h-3 text-amber-400 shrink-0" />
+              <span className="text-[9.5px] font-bold text-white tracking-wide truncate">
+                অভিভাবক ও পারিবারিক পরিচয়
               </span>
             </div>
-            <div className="text-[7.5px] text-amber-300 font-bold uppercase tracking-wider">
+            <div className="text-[7px] text-amber-300 font-bold tracking-wider truncate">
               {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
             </div>
             {onEditDetails && (
               <button
                 type="button"
                 onClick={() => onEditDetails(student)}
-                className="no-print absolute right-1.5 top-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-1.5 py-0.5 rounded text-[7.5px] flex items-center gap-0.5 cursor-pointer shadow-xs transition"
-                title="পিতা ও মাতার নাম, মোবাইল নম্বর ও এনআইডি এডিট করতে ক্লিক করুন"
+                className="no-print absolute right-1.5 top-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-1.5 py-0.5 rounded text-[7px] flex items-center gap-0.5 cursor-pointer shadow-xs transition"
+                title="পরিবার ও ঠিকানার তথ্য এডিট করুন"
               >
                 <Edit3 className="w-2.5 h-2.5" />
                 <span>এডিট</span>
@@ -135,130 +190,153 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             )}
           </div>
 
-          {/* Father Details */}
-          <div className="px-2.5 py-1.5 space-y-2 flex-1">
-            {/* Father Section */}
-            <div className="border border-slate-300 rounded-lg p-1.5 bg-slate-50/90 space-y-1">
-              <div className="flex items-center justify-between pb-0.5 border-b border-slate-200">
-                <span className="text-[8px] font-bold text-indigo-950 uppercase flex items-center gap-1">
-                  <span>পিতার পরিচিতি (Father)</span>
-                </span>
-                <span className="text-[7px] text-slate-500 font-mono">
-                  {student.fatherNid ? 'NID Verified' : ''}
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div
-                  onClick={() => onPhotoUpload && fatherFileRef.current?.click()}
-                  title="পিতার ছবি আপলোড করতে ক্লিক করুন"
-                  className="w-9 h-11 rounded border border-indigo-900 bg-white overflow-hidden shrink-0 flex items-center justify-center relative cursor-pointer shadow-2xs group"
-                >
-                  {student.fatherAvatarUrl ? (
-                    <img src={student.fatherAvatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="text-center text-slate-400">
-                      <User className="w-5 h-5 mx-auto text-slate-300" />
-                      <span className="text-[6.5px] font-bold block text-slate-500">ছবি নেই</span>
+          {/* Body: Large Joint Parents Photo Above + Structured Family & Address Below */}
+          <div className="px-2 py-1.5 flex-1 flex flex-col justify-between gap-1.5 min-h-0">
+            {/* Upper Large Joint Parents Couple Photo (Larger than Passport Size for Instant Identification) */}
+            <div className="shrink-0">
+              <div
+                onClick={() => onPhotoUpload && parentsCoupleFileRef.current?.click()}
+                title={onPhotoUpload ? 'বাবা-মায়ের জোড়াছবি আপলোড বা পরিবর্তন করতে ক্লিক করুন' : undefined}
+                className={`w-full h-[138px] rounded-lg border-2 border-[#091e42] bg-slate-100 overflow-hidden relative shadow-xs group ${
+                  onPhotoUpload ? 'cursor-pointer' : ''
+                }`}
+              >
+                {student.parentsCoupleAvatarUrl ? (
+                  <img
+                    src={student.parentsCoupleAvatarUrl}
+                    alt="বাবা-মায়ের জোড়াছবি"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover object-top block"
+                  />
+                ) : hasIndividualParentFallback ? (
+                  <div className="grid grid-cols-2 w-full h-full divide-x divide-slate-200 bg-white">
+                    <div className="w-full h-full overflow-hidden flex items-center justify-center bg-slate-50">
+                      {student.fatherAvatarUrl ? (
+                        <img
+                          src={student.fatherAvatarUrl}
+                          alt="পিতা"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top block"
+                        />
+                      ) : (
+                        <div className="text-center text-slate-400 p-1">
+                          <User className="w-6 h-6 mx-auto text-slate-300" />
+                          <span className="text-[7px] font-bold block text-slate-500">পিতা</span>
+                        </div>
+                      )}
                     </div>
-                  )}
-                  {onPhotoUpload && (
-                    <div className="no-print absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[7px] font-bold transition">
-                      আপলোড
+                    <div className="w-full h-full overflow-hidden flex items-center justify-center bg-slate-50">
+                      {student.motherAvatarUrl ? (
+                        <img
+                          src={student.motherAvatarUrl}
+                          alt="মাতা"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top block"
+                        />
+                      ) : (
+                        <div className="text-center text-slate-400 p-1">
+                          <User className="w-6 h-6 mx-auto text-slate-300" />
+                          <span className="text-[7px] font-bold block text-slate-500">মাতা</span>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 bg-slate-50 p-2 text-center">
+                    <Users className="w-9 h-9 text-indigo-300 mb-1" />
+                    <span className="text-[9px] font-bold text-slate-700">বাবা-মায়ের জোড়াছবি</span>
+                    {onPhotoUpload && (
+                      <span className="no-print text-[7.5px] text-indigo-700 underline font-semibold mt-0.5">
+                        ক্লিক করে ছবি যুক্ত করুন
+                      </span>
+                    )}
+                  </div>
+                )}
 
-                <div 
-                  onClick={() => onEditDetails && onEditDetails(student)}
-                  className={`flex-1 min-w-0 text-[8px] leading-tight space-y-0.5 ${onEditDetails ? 'cursor-pointer hover:bg-slate-100/60 p-0.5 rounded transition' : ''}`}
-                  title={onEditDetails ? 'পিতার তথ্য পরিবর্তন করতে ক্লিক করুন' : undefined}
-                >
-                  <div className="font-bold text-indigo-950 text-[9px] truncate">
-                    {student.fatherNameBn || student.fatherName || student.guardianName || 'পিতার নাম দিন'}
-                  </div>
-                  <div className="text-slate-500 font-sans text-[7.5px] truncate">
-                    {student.fatherNameEn || 'Father'}
-                  </div>
-                  <div className="text-slate-700">
-                    <span className="text-slate-500 font-semibold">NID:</span>{' '}
-                    <span className="font-mono font-bold">{student.fatherNid || student.guardianNid || '-'}</span>
-                  </div>
-                  <div className="text-slate-700">
-                    <span className="text-slate-500 font-semibold">মোবাইল:</span>{' '}
-                    <span className="font-mono">{student.fatherPhone || student.guardianPhone || student.emergencyPhone || '-'}</span>
-                  </div>
-                </div>
+                {onPhotoUpload && (
+                  <>
+                    <div className="no-print absolute inset-0 bg-slate-950/55 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white transition duration-150">
+                      <Camera className="w-4 h-4 text-amber-300" />
+                      <span className="text-[8px] font-bold mt-0.5">
+                        {student.parentsCoupleAvatarUrl ? 'জোড়াছবি পরিবর্তন' : 'জোড়াছবি আপলোড'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        parentsCoupleFileRef.current?.click();
+                      }}
+                      className="no-print absolute bottom-1 right-1 bg-indigo-900/85 hover:bg-indigo-800 text-white px-1.5 py-0.5 rounded text-[7px] font-bold flex items-center gap-0.5 shadow-xs cursor-pointer"
+                    >
+                      <Camera className="w-2.5 h-2.5 text-amber-300" />
+                      <span>জোড়াছবি</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Mother Section */}
-            <div className="border border-slate-300 rounded-lg p-1.5 bg-slate-50/90 space-y-1">
-              <div className="flex items-center justify-between pb-0.5 border-b border-slate-200">
-                <span className="text-[8px] font-bold text-rose-950 uppercase flex items-center gap-1">
-                  <span>মাতার পরিচিতি (Mother)</span>
-                </span>
-                <span className="text-[7px] text-slate-500 font-mono">
-                  {student.motherNid ? 'NID Verified' : ''}
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div
-                  onClick={() => onPhotoUpload && motherFileRef.current?.click()}
-                  title="মাতার ছবি আপলোড করতে ক্লিক করুন"
-                  className="w-9 h-11 rounded border border-rose-900 bg-white overflow-hidden shrink-0 flex items-center justify-center relative cursor-pointer shadow-2xs group"
-                >
-                  {student.motherAvatarUrl ? (
-                    <img src={student.motherAvatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="text-center text-slate-400">
-                      <Heart className="w-5 h-5 mx-auto text-rose-300" />
-                      <span className="text-[6.5px] font-bold block text-slate-500">ছবি নেই</span>
-                    </div>
-                  )}
-                  {onPhotoUpload && (
-                    <div className="no-print absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[7px] font-bold transition">
-                      আপলোড
-                    </div>
-                  )}
+            {/* Lower Structured Family & Address Details */}
+            <div
+              onClick={() => onEditDetails && onEditDetails(student)}
+              title={onEditDetails ? 'পরিবার ও ঠিকানার তথ্য এডিট করতে ক্লিক করুন' : undefined}
+              className={`flex-1 min-h-0 border border-slate-300 rounded-lg bg-slate-50/95 px-2 py-1.5 flex flex-col justify-between text-[8px] leading-tight ${
+                onEditDetails ? 'cursor-pointer hover:border-indigo-400 transition' : ''
+              }`}
+            >
+              {/* Family Name Banner */}
+              <div className="pb-1 border-b border-slate-200">
+                <div className="text-[7px] font-semibold text-slate-500 flex items-center gap-1">
+                  <MapPin className="w-2.5 h-2.5 text-indigo-700 shrink-0" />
+                  <span>পরিবারের নাম:</span>
                 </div>
-
-                <div 
-                  onClick={() => onEditDetails && onEditDetails(student)}
-                  className={`flex-1 min-w-0 text-[8px] leading-tight space-y-0.5 ${onEditDetails ? 'cursor-pointer hover:bg-slate-100/60 p-0.5 rounded transition' : ''}`}
-                  title={onEditDetails ? 'মাতার তথ্য পরিবর্তন করতে ক্লিক করুন' : undefined}
-                >
-                  <div className="font-bold text-rose-950 text-[9px] truncate">
-                    {student.motherNameBn || student.motherName || 'মাতার নাম দিন'}
-                  </div>
-                  <div className="text-slate-500 font-sans text-[7.5px] truncate">
-                    {student.motherNameEn || 'Mother'}
-                  </div>
-                  <div className="text-slate-700">
-                    <span className="text-slate-500 font-semibold">NID:</span>{' '}
-                    <span className="font-mono font-bold">{student.motherNid || '-'}</span>
-                  </div>
-                  <div className="text-slate-700">
-                    <span className="text-slate-500 font-semibold">মোবাইল:</span>{' '}
-                    <span className="font-mono">{student.motherPhone || student.guardianPhone || '-'}</span>
-                  </div>
+                <div className="font-extrabold text-[#091e42] text-[9.5px] leading-snug truncate">
+                  {familyInfo.familyName}
                 </div>
               </div>
-            </div>
 
-            {/* Address & Emergency Helpline */}
-            <div className="border border-slate-200 rounded-lg p-1.5 bg-slate-100/80 text-[7.5px] space-y-1">
-              <div>
-                <span className="font-bold text-slate-800">ঠিকানা:</span>{' '}
-                <span className="text-slate-600">
-                  {student.presentAddress || 'দক্ষিণগাঁও, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
-                </span>
+              {/* 2-Column Structured Address Fields */}
+              <div className="grid grid-cols-2 gap-x-2 gap-y-1 py-1 text-[7.8px]">
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">বাড়ির নাম: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.houseName}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">পাড়ার নাম: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.paraName}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">গ্রামের নাম: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.villageName}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">ওয়ার্ড নং: </span>
+                  <span className="text-slate-900 font-bold font-mono tabular-nums">{familyInfo.wardNo}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">ইউনিয়ন: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.unionName}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">উপজেলা: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.upazilaName}</span>
+                </div>
+                <div className="col-span-2 truncate">
+                  <span className="text-slate-500 font-semibold">জেলা: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.districtName}</span>
+                </div>
               </div>
-              <div className="flex items-center justify-between font-bold text-indigo-950 pt-0.5 border-t border-slate-200">
-                <span className="flex items-center gap-1">
-                  <Phone className="w-2.5 h-2.5 text-indigo-600" />
-                  <span>জরুরি: {toBengaliNumber(student.guardianPhone || student.fatherPhone || schoolInfo.phone || '')}</span>
+
+              {/* Emergency Contact Footer inside Address Card */}
+              <div className="flex items-center justify-between pt-1 border-t border-slate-200 text-[7.5px] font-bold text-indigo-950">
+                <span className="flex items-center gap-1 truncate">
+                  <Phone className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
+                  <span className="font-mono tabular-nums">
+                    জরুরি: {toBengaliNumber(familyInfo.emergencyPhone || schoolInfo.phone || '')}
+                  </span>
                 </span>
-                <span className="text-emerald-700">সক্রিয় গেটপাস</span>
+                <span className="text-emerald-700 shrink-0">সক্রিয় গেটপাস</span>
               </div>
             </div>
           </div>
@@ -283,24 +361,15 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             </span>
           </div>
 
-          {/* Hidden inputs for uploading parent photos */}
+          {/* Hidden input for uploading joint parents couple photo */}
           {onPhotoUpload && (
-            <>
-              <input
-                ref={fatherFileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleFileChange('father', e)}
-              />
-              <input
-                ref={motherFileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleFileChange('mother', e)}
-              />
-            </>
+            <input
+              ref={parentsCoupleFileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => handleFileChange('parents_couple', e)}
+            />
           )}
         </div>
       );
@@ -549,7 +618,7 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           <div className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
             <span style={{ fontSize: '9.5px', fontWeight: 'bold', color: '#ffffff' }}>
-              পিতা-মাতার ছবিসহ পরিচয় ও নিরাপত্তা তথ্য
+              বাবা-মায়ের ছবিসহ পারিবারিক পরিচয়
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -570,97 +639,137 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           </div>
         </div>
 
-        <div className="p-2 grid grid-cols-2 gap-2 flex-1">
-          {/* Father */}
-          <div className="border border-slate-300 rounded-lg p-1.5 bg-slate-50/80 flex items-start gap-1.5">
-            <div
-              onClick={() => onPhotoUpload && fatherFileRef.current?.click()}
-              className="w-10 h-13 rounded border border-indigo-900 bg-white overflow-hidden shrink-0 flex items-center justify-center relative cursor-pointer shadow-2xs"
-            >
-              {student.fatherAvatarUrl ? (
-                <img src={student.fatherAvatarUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <div className="text-center text-slate-400 p-0.5">
-                  <User className="w-4 h-4 mx-auto text-slate-300" />
-                  <span className="text-[6.5px] font-bold block text-slate-500">পিতার ছবি</span>
+        <div className="p-2 flex gap-2 flex-1 min-h-0 items-stretch">
+          {/* Large Joint Parents Photo (Left) */}
+          <div
+            onClick={() => onPhotoUpload && parentsCoupleFileRef.current?.click()}
+            title={onPhotoUpload ? 'বাবা-মায়ের জোড়াছবি আপলোড করতে ক্লিক করুন' : undefined}
+            className={`w-[148px] shrink-0 rounded-lg border-2 border-[#091e42] bg-slate-100 overflow-hidden relative shadow-xs group ${
+              onPhotoUpload ? 'cursor-pointer' : ''
+            }`}
+          >
+            {student.parentsCoupleAvatarUrl ? (
+              <img
+                src={student.parentsCoupleAvatarUrl}
+                alt="বাবা-মায়ের জোড়াছবি"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-top block"
+              />
+            ) : hasIndividualParentFallback ? (
+              <div className="grid grid-cols-2 w-full h-full divide-x divide-slate-200 bg-white">
+                <div className="w-full h-full overflow-hidden flex items-center justify-center bg-slate-50">
+                  {student.fatherAvatarUrl ? (
+                    <img
+                      src={student.fatherAvatarUrl}
+                      alt="পিতা"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-top block"
+                    />
+                  ) : (
+                    <User className="w-5 h-5 text-slate-300" />
+                  )}
                 </div>
-              )}
-            </div>
-            <div 
-              onClick={() => onEditDetails && onEditDetails(student)}
-              className={`flex-1 min-w-0 text-[8px] leading-tight space-y-0.5 ${onEditDetails ? 'cursor-pointer hover:bg-slate-100/60 p-0.5 rounded transition' : ''}`}
-            >
-              <div className="font-bold text-indigo-950 text-[8.5px] truncate">
-                {student.fatherNameBn || student.fatherName || student.guardianName || 'পিতার নাম দিন'}
+                <div className="w-full h-full overflow-hidden flex items-center justify-center bg-slate-50">
+                  {student.motherAvatarUrl ? (
+                    <img
+                      src={student.motherAvatarUrl}
+                      alt="মাতা"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-top block"
+                    />
+                  ) : (
+                    <User className="w-5 h-5 text-slate-300" />
+                  )}
+                </div>
               </div>
-              <div className="text-slate-700">
-                <span className="text-slate-500 font-semibold">NID:</span>{' '}
-                <span className="font-mono">{student.fatherNid || student.guardianNid || '-'}</span>
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center text-center p-1.5 bg-slate-50">
+                <Users className="w-7 h-7 text-indigo-300 mb-0.5" />
+                <span className="text-[8px] font-bold text-slate-700">বাবা-মায়ের জোড়াছবি</span>
+                {onPhotoUpload && (
+                  <span className="no-print text-[6.8px] text-indigo-700 underline font-semibold">
+                    আপলোড করুন
+                  </span>
+                )}
               </div>
-              <div className="text-slate-700">
-                <span className="text-slate-500 font-semibold">মোবাইল:</span>{' '}
-                <span className="font-mono">{student.fatherPhone || student.guardianPhone || student.emergencyPhone || '-'}</span>
+            )}
+            {onPhotoUpload && (
+              <div className="no-print absolute inset-0 bg-slate-950/55 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white transition">
+                <Camera className="w-3.5 h-3.5 text-amber-300" />
+                <span className="text-[7px] font-bold mt-0.5">জোড়াছবি</span>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Mother */}
-          <div className="border border-slate-300 rounded-lg p-1.5 bg-slate-50/80 flex items-start gap-1.5">
-            <div
-              onClick={() => onPhotoUpload && motherFileRef.current?.click()}
-              className="w-10 h-13 rounded border border-rose-900 bg-white overflow-hidden shrink-0 flex items-center justify-center relative cursor-pointer shadow-2xs"
-            >
-              {student.motherAvatarUrl ? (
-                <img src={student.motherAvatarUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <div className="text-center text-slate-400 p-0.5">
-                  <Heart className="w-4 h-4 mx-auto text-rose-300" />
-                  <span className="text-[6.5px] font-bold block text-slate-500">মাতার ছবি</span>
-                </div>
-              )}
+          {/* Structured Family & Address Details (Right) */}
+          <div
+            onClick={() => onEditDetails && onEditDetails(student)}
+            className={`flex-1 min-w-0 border border-slate-300 rounded-lg p-1.5 bg-slate-50/90 flex flex-col justify-between text-[7.4px] leading-tight ${
+              onEditDetails ? 'cursor-pointer hover:border-indigo-400 transition' : ''
+            }`}
+          >
+            <div className="border-b border-slate-200 pb-0.5">
+              <div className="text-[6.5px] font-semibold text-slate-500">পরিবারের নাম</div>
+              <div className="font-extrabold text-[#091e42] text-[8.5px] truncate">
+                {familyInfo.familyName}
+              </div>
             </div>
-            <div 
-              onClick={() => onEditDetails && onEditDetails(student)}
-              className={`flex-1 min-w-0 text-[8px] leading-tight space-y-0.5 ${onEditDetails ? 'cursor-pointer hover:bg-slate-100/60 p-0.5 rounded transition' : ''}`}
-            >
-              <div className="font-bold text-rose-950 text-[8.5px] truncate">
-                {student.motherNameBn || student.motherName || 'মাতার নাম দিন'}
+
+            <div className="space-y-0.5">
+              <div className="truncate">
+                <span className="text-slate-500 font-semibold">বাড়ি: </span>
+                <span className="text-slate-900 font-bold">{familyInfo.houseName}</span>
               </div>
-              <div className="text-slate-700">
-                <span className="text-slate-500 font-semibold">NID:</span>{' '}
-                <span className="font-mono">{student.motherNid || '-'}</span>
+              <div className="truncate">
+                <span className="text-slate-500 font-semibold">পাড়া: </span>
+                <span className="text-slate-900 font-bold">{familyInfo.paraName}</span>
               </div>
-              <div className="text-slate-700">
-                <span className="text-slate-500 font-semibold">মোবাইল:</span>{' '}
-                <span className="font-mono">{student.motherPhone || student.guardianPhone || '-'}</span>
+              <div className="grid grid-cols-2 gap-1">
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">গ্রাম: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.villageName}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">ওয়ার্ড: </span>
+                  <span className="text-slate-900 font-bold font-mono">{familyInfo.wardNo}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">ইউনিয়ন: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.unionName}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-500 font-semibold">উপজেলা: </span>
+                  <span className="text-slate-900 font-bold">{familyInfo.upazilaName}</span>
+                </div>
+              </div>
+              <div className="truncate">
+                <span className="text-slate-500 font-semibold">জেলা: </span>
+                <span className="text-slate-900 font-bold">{familyInfo.districtName}</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="px-2 pb-1 text-[7.5px] text-slate-700 flex items-center justify-between bg-slate-100 border-t border-slate-200">
-          <span className="truncate max-w-[200px]">ঠিকানা: {student.presentAddress || 'কাপাসিয়া, গাজীপুর।'}</span>
-          <span className="font-bold font-mono">Helpline: {schoolInfo.phone || '01313-159459'}</span>
+        <div className="px-2 py-0.5 text-[7px] text-slate-200 flex items-center justify-between bg-[#091e42]">
+          <span className="font-mono">
+            জরুরি: {toBengaliNumber(familyInfo.emergencyPhone || schoolInfo.phone || '01313-159459')}
+          </span>
+          <span className="font-mono font-bold text-amber-300">
+            ID: {student.id.slice(-6).toUpperCase()}
+          </span>
         </div>
 
-        {/* Hidden inputs */}
+        {/* Hidden input */}
         {onPhotoUpload && (
-          <>
-            <input
-              ref={fatherFileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => handleFileChange('father', e)}
-            />
-            <input
-              ref={motherFileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => handleFileChange('mother', e)}
-            />
-          </>
+          <input
+            ref={parentsCoupleFileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => handleFileChange('parents_couple', e)}
+          />
         )}
       </div>
     );

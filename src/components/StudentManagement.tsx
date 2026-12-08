@@ -161,6 +161,17 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     // অভিভাবক পিন (অভিভাবক পোর্টাল লগইন)
     guardianPin: '',
 
+    // বাবা-মায়ের জোড়াছবি ও পারিবারিক পরিচয় (আইডি কার্ডের পেছনের জন্য)
+    parentsCoupleAvatarUrl: '',
+    familyNameBn: '',
+    houseNameBn: '',
+    paraNameBn: '',
+    villageNameBn: '',
+    wardNoBn: '',
+    unionNameBn: '',
+    upazilaNameBn: '',
+    districtNameBn: '',
+
     // ঠিকানা ও স্থানীয় অভিভাবক
     presentAddress: '',
     permanentAddress: '',
@@ -341,6 +352,17 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
       // অভিভাবক পিন
       guardianPin: resolvedPin,
 
+      // বাবা-মায়ের জোড়াছবি ও পারিবারিক ঠিকানা
+      parentsCoupleAvatarUrl: student.parentsCoupleAvatarUrl || '',
+      familyNameBn: student.familyNameBn || '',
+      houseNameBn: student.houseNameBn || '',
+      paraNameBn: student.paraNameBn || '',
+      villageNameBn: student.villageNameBn || '',
+      wardNoBn: student.wardNoBn || '',
+      unionNameBn: student.unionNameBn || '',
+      upazilaNameBn: student.upazilaNameBn || '',
+      districtNameBn: student.districtNameBn || '',
+
       // ঠিকানা ও অভিভাবক
       presentAddress: student.presentAddress || '',
       permanentAddress: student.permanentAddress || '',
@@ -394,22 +416,40 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
         finalMotherAvatar = await compressImageBase64(finalMotherAvatar);
       }
 
+      let finalCoupleAvatar = formData.parentsCoupleAvatarUrl;
+      if (finalCoupleAvatar && finalCoupleAvatar.length > 18000) {
+        finalCoupleAvatar = await compressImageBase64(finalCoupleAvatar, 440, 320, 0.78);
+      }
+
       // Keep legacy fatherName and motherName synchronized
       const syncFather = formData.fatherNameBn || formData.fatherName || '';
       const syncMother = formData.motherNameBn || formData.motherName || '';
       const syncGuardianPhone = formData.guardianPhone || formData.fatherPhone || formData.motherPhone || '';
+      const structuredAddrParts = [
+        formData.houseNameBn?.trim(),
+        formData.paraNameBn?.trim(),
+        formData.villageNameBn?.trim(),
+        formData.wardNoBn?.trim() ? `ওয়ার্ড-${formData.wardNoBn.trim()}` : '',
+        formData.unionNameBn?.trim(),
+        formData.upazilaNameBn?.trim(),
+        formData.districtNameBn?.trim(),
+      ].filter(Boolean);
+      const syncPresentAddress = formData.presentAddress.trim() || structuredAddrParts.join(', ');
 
       const photosChanged = editingStudent
         ? (finalAvatar || '') !== (editingStudent.avatarUrl || '') ||
           (finalFatherAvatar || '') !== (editingStudent.fatherAvatarUrl || '') ||
-          (finalMotherAvatar || '') !== (editingStudent.motherAvatarUrl || '')
-        : Boolean(finalAvatar || finalFatherAvatar || finalMotherAvatar);
+          (finalMotherAvatar || '') !== (editingStudent.motherAvatarUrl || '') ||
+          (finalCoupleAvatar || '') !== (editingStudent.parentsCoupleAvatarUrl || '')
+        : Boolean(finalAvatar || finalFatherAvatar || finalMotherAvatar || finalCoupleAvatar);
 
       const payload = {
         ...formData,
         avatarUrl: finalAvatar,
         fatherAvatarUrl: finalFatherAvatar,
         motherAvatarUrl: finalMotherAvatar,
+        parentsCoupleAvatarUrl: finalCoupleAvatar,
+        presentAddress: syncPresentAddress,
         photoUpdatedAt: photosChanged
           ? new Date().toISOString()
           : editingStudent?.photoUpdatedAt,
@@ -423,7 +463,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
       const hasExplicitClear = Boolean(
         explicitPhotoClears.avatarUrl ||
           explicitPhotoClears.fatherAvatarUrl ||
-          explicitPhotoClears.motherAvatarUrl
+          explicitPhotoClears.motherAvatarUrl ||
+          explicitPhotoClears.parentsCoupleAvatarUrl
       );
 
       if (editingStudent) {
@@ -2233,10 +2274,175 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
               {/* TAB 4: ADDRESS & LOCAL GUARDIAN */}
               {studentModalTab === 'address' && (
                 <div className="space-y-4 animate-in fade-in-50 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                  {/* Joint Parents Couple Photo Uploader for ID Card Back */}
+                  <div className="flex flex-col sm:flex-row items-center gap-4 p-3 bg-white rounded-xl border border-indigo-200">
+                    <div className="flex flex-col items-center">
+                      <div className="w-40 h-26 rounded-lg border-2 border-[#091e42] bg-slate-100 flex items-center justify-center overflow-hidden relative shadow-2xs">
+                        {formData.parentsCoupleAvatarUrl ? (
+                          <img
+                            src={formData.parentsCoupleAvatarUrl}
+                            alt="বাবা-মায়ের জোড়াছবি"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <div className="text-center p-2 text-slate-400">
+                            <Users className="w-7 h-7 mx-auto text-indigo-300" />
+                            <span className="text-[9px] font-bold block text-slate-500 mt-0.5">
+                              বাবা-মায়ের জোড়াছবি
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <label className="mt-1.5 cursor-pointer">
+                        <span className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold rounded shadow-2xs transition inline-block">
+                          জোড়াছবি আপলোড
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onload = async (ev) => {
+                                const base64 = ev.target?.result as string;
+                                if (base64) {
+                                  const comp = await compressImageBase64(base64, 440, 320, 0.78);
+                                  setFormData((prev) => ({ ...prev, parentsCoupleAvatarUrl: comp }));
+                                  setExplicitPhotoClears((prev) => ({
+                                    ...prev,
+                                    parentsCoupleAvatarUrl: false,
+                                  }));
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }
+                          }}
+                        />
+                      </label>
+                      {formData.parentsCoupleAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData((prev) => ({ ...prev, parentsCoupleAvatarUrl: '' }));
+                            setExplicitPhotoClears((prev) => ({
+                              ...prev,
+                              parentsCoupleAvatarUrl: true,
+                            }));
+                          }}
+                          className="text-[9px] text-rose-600 hover:underline mt-0.5 cursor-pointer"
+                        >
+                          জোড়াছবি মুছুন
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex-1 text-xs text-slate-600">
+                      <div className="font-bold text-slate-800 text-sm">
+                        বাবা-মায়ের জোড়াছবি ও পারিবারিক পরিচয় (আইডি কার্ডের পেছনের অংশ)
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        স্মার্ট আইডি কার্ডের পেছনে (ওপিঠ) পাসপোর্ট সাইজের চেয়ে বড় আকারে বাবা-মায়ের জোড়াছবি এবং নিচে পরিবারের নামসহ বিস্তারিত ঠিকানা প্রিন্ট হবে।
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Structured Family & Address Inputs */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        পরিবারের নাম (Family Name)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="যেমন: মোঃ আব্দুল করিম ও ফাতেমা বেগম পরিবার"
+                        value={formData.familyNameBn}
+                        onChange={(e) => setFormData({ ...formData, familyNameBn: e.target.value })}
+                        className="w-full border border-slate-300 rounded-lg p-2"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">বাড়ির নাম</label>
+                        <input
+                          type="text"
+                          placeholder="বাড়ির নাম"
+                          value={formData.houseNameBn}
+                          onChange={(e) => setFormData({ ...formData, houseNameBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">পাড়ার নাম</label>
+                        <input
+                          type="text"
+                          placeholder="পাড়ার নাম"
+                          value={formData.paraNameBn}
+                          onChange={(e) => setFormData({ ...formData, paraNameBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">গ্রামের নাম</label>
+                        <input
+                          type="text"
+                          placeholder="গ্রামের নাম"
+                          value={formData.villageNameBn}
+                          onChange={(e) => setFormData({ ...formData, villageNameBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">ওয়ার্ড নং</label>
+                        <input
+                          type="text"
+                          placeholder="যেমন: ০৩"
+                          value={formData.wardNoBn}
+                          onChange={(e) => setFormData({ ...formData, wardNoBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2 font-mono"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">ইউনিয়ন</label>
+                        <input
+                          type="text"
+                          placeholder="ইউনিয়নের নাম"
+                          value={formData.unionNameBn}
+                          onChange={(e) => setFormData({ ...formData, unionNameBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">উপজেলা</label>
+                        <input
+                          type="text"
+                          placeholder="উপজেলার নাম"
+                          value={formData.upazilaNameBn}
+                          onChange={(e) => setFormData({ ...formData, upazilaNameBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">জেলা</label>
+                        <input
+                          type="text"
+                          placeholder="জেলার নাম"
+                          value={formData.districtNameBn}
+                          onChange={(e) => setFormData({ ...formData, districtNameBn: e.target.value })}
+                          className="w-full border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        বর্তমান ঠিকানা (গ্রাম/মহল্লা, ডাকঘর, উপজেলা, জেলা)
+                        বর্তমান ঠিকানা (পূর্ণ ঠিকানা)
                       </label>
                       <textarea
                         rows={2}

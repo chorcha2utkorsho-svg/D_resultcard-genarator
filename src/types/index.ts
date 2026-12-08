@@ -62,6 +62,17 @@ export interface Student {
   motherPhone?: string;
   motherOccupation?: string;
 
+  // বাবা-মায়ের জোড়াছবি ও পারিবারিক পরিচয় (আইডি কার্ডের পেছনের অংশের জন্য)
+  parentsCoupleAvatarUrl?: string; // বাবা-মায়ের জোড়াছবি
+  familyNameBn?: string; // পরিবারের নাম
+  houseNameBn?: string; // বাড়ির নাম
+  paraNameBn?: string; // পাড়ার নাম
+  villageNameBn?: string; // গ্রামের নাম
+  wardNoBn?: string; // ওয়ার্ড নং
+  unionNameBn?: string; // ইউনিয়ন
+  upazilaNameBn?: string; // উপজেলা
+  districtNameBn?: string; // জেলা
+
   // অভিভাবক ও যোগাযোগ
   guardianName?: string;
   guardianRelation?: 'পিতা' | 'মাতা' | 'ভাই' | 'চাচা' | 'অন্যান্য';
@@ -921,6 +932,7 @@ export interface ExplicitPhotoClearFlags {
   avatarUrl?: boolean;
   fatherAvatarUrl?: boolean;
   motherAvatarUrl?: boolean;
+  parentsCoupleAvatarUrl?: boolean;
 }
 
 export interface StudentPhotoRegistryEntry {
@@ -932,6 +944,7 @@ export interface StudentPhotoRegistryEntry {
   avatarUrl?: string;
   fatherAvatarUrl?: string;
   motherAvatarUrl?: string;
+  parentsCoupleAvatarUrl?: string;
   photoUpdatedAt?: string;
   updatedAt?: string;
 }

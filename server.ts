@@ -332,7 +332,13 @@ function countStudentsWithPhotos(students: any[]): number {
   if (!Array.isArray(students)) return 0;
   let count = 0;
   for (const s of students) {
-    if (s && (isValidImageRef(s.avatarUrl) || isValidImageRef(s.fatherAvatarUrl) || isValidImageRef(s.motherAvatarUrl))) {
+    if (
+      s &&
+      (isValidImageRef(s.avatarUrl) ||
+        isValidImageRef(s.fatherAvatarUrl) ||
+        isValidImageRef(s.motherAvatarUrl) ||
+        isValidImageRef(s.parentsCoupleAvatarUrl))
+    ) {
       count++;
     }
   }
@@ -379,7 +385,8 @@ function syncStudentPhotoRegistry(
     const hasAvatar = isValidImageRef(s.avatarUrl);
     const hasFather = isValidImageRef(s.fatherAvatarUrl);
     const hasMother = isValidImageRef(s.motherAvatarUrl);
-    if (hasAvatar || hasFather || hasMother) {
+    const hasCouple = isValidImageRef(s.parentsCoupleAvatarUrl);
+    if (hasAvatar || hasFather || hasMother || hasCouple) {
       const prevEntry = registry[s.id] || {};
       registry[s.id] = {
         studentId: s.id,
@@ -390,6 +397,7 @@ function syncStudentPhotoRegistry(
         avatarUrl: hasAvatar ? s.avatarUrl : '',
         fatherAvatarUrl: hasFather ? s.fatherAvatarUrl : '',
         motherAvatarUrl: hasMother ? s.motherAvatarUrl : '',
+        parentsCoupleAvatarUrl: hasCouple ? s.parentsCoupleAvatarUrl : '',
         photoUpdatedAt: s.photoUpdatedAt || prevEntry.photoUpdatedAt || nowIso,
         updatedAt: nowIso,
       };
@@ -422,7 +430,9 @@ function reconcileStudentWithRegistry(
 
   let protectedCount = 0;
 
-  const isFieldCleared = (field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl'): boolean => {
+  const isFieldCleared = (
+    field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl' | 'parentsCoupleAvatarUrl'
+  ): boolean => {
     if (explicitClear === true) return true;
     if (explicitClear && typeof explicitClear === 'object') {
       return Boolean(explicitClear[field]);
@@ -430,7 +440,9 @@ function reconcileStudentWithRegistry(
     return false;
   };
 
-  const resolveField = (field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl'): string => {
+  const resolveField = (
+    field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl' | 'parentsCoupleAvatarUrl'
+  ): string => {
     const incVal = isValidImageRef(incStd[field]) ? String(incStd[field]).trim() : '';
     const srvVal = isValidImageRef(srvStd?.[field]) ? String(srvStd[field]).trim() : '';
     const regVal = isValidImageRef(regEntry?.[field]) ? String(regEntry[field]).trim() : '';
@@ -464,6 +476,7 @@ function reconcileStudentWithRegistry(
   const mergedAvatar = resolveField('avatarUrl');
   const mergedFather = resolveField('fatherAvatarUrl');
   const mergedMother = resolveField('motherAvatarUrl');
+  const mergedCouple = resolveField('parentsCoupleAvatarUrl');
   const mergedPhotoUpdatedAt =
     incTime > srvTime
       ? incStd.photoUpdatedAt
@@ -485,6 +498,7 @@ function reconcileStudentWithRegistry(
     avatarUrl: mergedAvatar,
     fatherAvatarUrl: mergedFather,
     motherAvatarUrl: mergedMother,
+    parentsCoupleAvatarUrl: mergedCouple,
     ...(mergedDreamGallery !== undefined ? { dreamGallery: mergedDreamGallery } : {}),
     ...(mergedPhotoUpdatedAt ? { photoUpdatedAt: mergedPhotoUpdatedAt } : {}),
     portalUserId: incStd.portalUserId || srvStd?.portalUserId,
@@ -511,7 +525,8 @@ function createTimestampedBackup(data: any) {
         sum +
         (s?.avatarUrl?.length || 0) +
         (s?.fatherAvatarUrl?.length || 0) +
-        (s?.motherAvatarUrl?.length || 0),
+        (s?.motherAvatarUrl?.length || 0) +
+        (s?.parentsCoupleAvatarUrl?.length || 0),
       0
     );
     const signature = `${data.students.length}:${photoCount}:${totalAvatarBytes}:${Object.keys(data.examRecords || {}).length}:${(data.feeReceipts || []).length}`;
@@ -1211,7 +1226,7 @@ async function startServer() {
       const registryRelationMap = new Map<string, any>();
       for (const entry of Object.values(existingRegistry)) {
         const rk = buildRelationKey(entry);
-        if (rk && (isValidImageRef(entry?.avatarUrl) || isValidImageRef(entry?.fatherAvatarUrl) || isValidImageRef(entry?.motherAvatarUrl))) {
+        if (rk && (isValidImageRef(entry?.avatarUrl) || isValidImageRef(entry?.fatherAvatarUrl) || isValidImageRef(entry?.motherAvatarUrl) || isValidImageRef(entry?.parentsCoupleAvatarUrl))) {
           registryRelationMap.set(rk, entry);
         }
       }
@@ -1235,7 +1250,7 @@ async function startServer() {
           if (s && s.id) {
             serverStdMap.set(s.id, s);
             const rk = buildRelationKey(s);
-            if (rk && (isValidImageRef(s.avatarUrl) || isValidImageRef(s.fatherAvatarUrl) || isValidImageRef(s.motherAvatarUrl))) {
+            if (rk && (isValidImageRef(s.avatarUrl) || isValidImageRef(s.fatherAvatarUrl) || isValidImageRef(s.motherAvatarUrl) || isValidImageRef(s.parentsCoupleAvatarUrl))) {
               serverRelMap.set(rk, s);
             }
           }
@@ -1658,13 +1673,13 @@ async function startServer() {
         if (!cs) continue;
         if (cs.id) idMap.set(cs.id, cs);
         const rk = buildRelationKey(cs);
-        if (rk && (isValidImageRef(cs.avatarUrl) || isValidImageRef(cs.fatherAvatarUrl) || isValidImageRef(cs.motherAvatarUrl))) {
+        if (rk && (isValidImageRef(cs.avatarUrl) || isValidImageRef(cs.fatherAvatarUrl) || isValidImageRef(cs.motherAvatarUrl) || isValidImageRef(cs.parentsCoupleAvatarUrl))) {
           relMap.set(rk, cs);
         }
       }
       for (const entry of Object.values(existingRegistry)) {
         const rk = buildRelationKey(entry);
-        if (rk && !relMap.has(rk) && (isValidImageRef(entry?.avatarUrl) || isValidImageRef(entry?.fatherAvatarUrl) || isValidImageRef(entry?.motherAvatarUrl))) {
+        if (rk && !relMap.has(rk) && (isValidImageRef(entry?.avatarUrl) || isValidImageRef(entry?.fatherAvatarUrl) || isValidImageRef(entry?.motherAvatarUrl) || isValidImageRef(entry?.parentsCoupleAvatarUrl))) {
           relMap.set(rk, entry);
         }
       }
@@ -1730,7 +1745,8 @@ async function startServer() {
       const hasPhotoUpdate =
         Object.prototype.hasOwnProperty.call(updates, 'avatarUrl') ||
         Object.prototype.hasOwnProperty.call(updates, 'fatherAvatarUrl') ||
-        Object.prototype.hasOwnProperty.call(updates, 'motherAvatarUrl');
+        Object.prototype.hasOwnProperty.call(updates, 'motherAvatarUrl') ||
+        Object.prototype.hasOwnProperty.call(updates, 'parentsCoupleAvatarUrl');
 
       const effectiveExplicitClear = explicitPhotoClear ?? updates._explicitPhotoClear;
       const stampedUpdates: Record<string, any> = hasPhotoUpdate
@@ -1846,6 +1862,9 @@ async function startServer() {
             ...(inc.avatarUrl !== undefined ? { avatarUrl: inc.avatarUrl } : {}),
             ...(inc.fatherAvatarUrl !== undefined ? { fatherAvatarUrl: inc.fatherAvatarUrl } : {}),
             ...(inc.motherAvatarUrl !== undefined ? { motherAvatarUrl: inc.motherAvatarUrl } : {}),
+            ...(inc.parentsCoupleAvatarUrl !== undefined
+              ? { parentsCoupleAvatarUrl: inc.parentsCoupleAvatarUrl }
+              : {}),
             photoUpdatedAt: inc.photoUpdatedAt || s.photoUpdatedAt || new Date().toISOString(),
           },
           s,
@@ -1857,7 +1876,8 @@ async function startServer() {
         if (
           reconciled.avatarUrl !== s.avatarUrl ||
           reconciled.fatherAvatarUrl !== s.fatherAvatarUrl ||
-          reconciled.motherAvatarUrl !== s.motherAvatarUrl
+          reconciled.motherAvatarUrl !== s.motherAvatarUrl ||
+          reconciled.parentsCoupleAvatarUrl !== s.parentsCoupleAvatarUrl
         ) {
           updatedCount++;
         }
@@ -1918,7 +1938,7 @@ async function startServer() {
     const relationMap = new Map<string, any>();
     for (const entry of Object.values(existingRegistry)) {
       const rk = buildRelationKey(entry);
-      if (rk && (isValidImageRef(entry?.avatarUrl) || isValidImageRef(entry?.fatherAvatarUrl) || isValidImageRef(entry?.motherAvatarUrl))) {
+      if (rk && (isValidImageRef(entry?.avatarUrl) || isValidImageRef(entry?.fatherAvatarUrl) || isValidImageRef(entry?.motherAvatarUrl) || isValidImageRef(entry?.parentsCoupleAvatarUrl))) {
         relationMap.set(rk, entry);
       }
     }

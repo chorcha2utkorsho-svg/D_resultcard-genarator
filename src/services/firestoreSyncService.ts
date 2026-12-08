@@ -709,7 +709,7 @@ function buildStudentFirestorePayload(
   student: Student,
   user: User,
   existingData?: Record<string, any>,
-  explicitClear?: boolean | { avatarUrl?: boolean; fatherAvatarUrl?: boolean; motherAvatarUrl?: boolean }
+  explicitClear?: boolean | { avatarUrl?: boolean; fatherAvatarUrl?: boolean; motherAvatarUrl?: boolean; parentsCoupleAvatarUrl?: boolean }
 ): Record<string, any> {
   const cleanStudentId = safeId(student.id);
   const payload: Record<string, any> = {
@@ -752,16 +752,18 @@ function buildStudentFirestorePayload(
     payload.guardianUids = Array.from(mergedGuardianUids).slice(0, 10);
   }
 
-  const isCleared = (field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl') =>
+  const isCleared = (field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl' | 'parentsCoupleAvatarUrl') =>
     explicitClear === true || Boolean(explicitClear && typeof explicitClear === 'object' && explicitClear[field]);
 
   const avatar = safePhotoStr(student.avatarUrl);
   const fatherAvatar = safePhotoStr(student.fatherAvatarUrl);
   const motherAvatar = safePhotoStr(student.motherAvatarUrl);
+  const coupleAvatar = safePhotoStr(student.parentsCoupleAvatarUrl);
 
   const existingAvatar = safePhotoStr(existingData?.avatarUrl);
   const existingFather = safePhotoStr(existingData?.fatherAvatarUrl);
   const existingMother = safePhotoStr(existingData?.motherAvatarUrl);
+  const existingCouple = safePhotoStr(existingData?.parentsCoupleAvatarUrl);
 
   if (avatar) payload.avatarUrl = avatar;
   else if (isCleared('avatarUrl') && existingAvatar) payload.avatarUrl = '';
@@ -774,6 +776,10 @@ function buildStudentFirestorePayload(
   if (motherAvatar) payload.motherAvatarUrl = motherAvatar;
   else if (isCleared('motherAvatarUrl') && existingMother) payload.motherAvatarUrl = '';
   else if (existingMother) payload.motherAvatarUrl = existingMother;
+
+  if (coupleAvatar) payload.parentsCoupleAvatarUrl = coupleAvatar;
+  else if (isCleared('parentsCoupleAvatarUrl') && existingCouple) payload.parentsCoupleAvatarUrl = '';
+  else if (existingCouple) payload.parentsCoupleAvatarUrl = existingCouple;
 
   const photoTimestamp = student.photoUpdatedAt || existingData?.photoUpdatedAt;
   if (photoTimestamp) payload.photoUpdatedAt = clampStr(photoTimestamp, 64);
@@ -810,6 +816,7 @@ function hasStudentRecordChangedInFirestore(
   if (String(existingData.avatarUrl || '') !== String(payload.avatarUrl || '')) return true;
   if (String(existingData.fatherAvatarUrl || '') !== String(payload.fatherAvatarUrl || '')) return true;
   if (String(existingData.motherAvatarUrl || '') !== String(payload.motherAvatarUrl || '')) return true;
+  if (String(existingData.parentsCoupleAvatarUrl || '') !== String(payload.parentsCoupleAvatarUrl || '')) return true;
   if (String(existingData.photoUpdatedAt || '') !== String(payload.photoUpdatedAt || '')) return true;
   return false;
 }
@@ -818,7 +825,7 @@ export async function syncStudentRecordToFirestore(
   student: Student,
   user: User,
   schoolInfo: SchoolInfo,
-  explicitClear?: boolean | { avatarUrl?: boolean; fatherAvatarUrl?: boolean; motherAvatarUrl?: boolean }
+  explicitClear?: boolean | { avatarUrl?: boolean; fatherAvatarUrl?: boolean; motherAvatarUrl?: boolean; parentsCoupleAvatarUrl?: boolean }
 ): Promise<void> {
   if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   await ensureSchoolDocument(user, schoolInfo);
@@ -973,6 +980,8 @@ export async function pullStudentsFromFirestore(
         avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined,
         fatherAvatarUrl: typeof data.fatherAvatarUrl === 'string' ? data.fatherAvatarUrl : undefined,
         motherAvatarUrl: typeof data.motherAvatarUrl === 'string' ? data.motherAvatarUrl : undefined,
+        parentsCoupleAvatarUrl:
+          typeof data.parentsCoupleAvatarUrl === 'string' ? data.parentsCoupleAvatarUrl : undefined,
         photoUpdatedAt: typeof data.photoUpdatedAt === 'string' ? data.photoUpdatedAt : undefined,
       };
     });

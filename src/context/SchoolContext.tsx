@@ -197,11 +197,18 @@ interface SchoolContextType {
   updateStudent: (student: Student, options?: { explicitPhotoClear?: ExplicitPhotoClearFlags }) => Promise<boolean>;
   updateStudentPhoto: (
     studentId: string,
-    role: 'student' | 'father' | 'mother',
+    role: 'student' | 'father' | 'mother' | 'parents_couple',
     base64: string
   ) => Promise<{ ok: boolean; avatarUrl: string; message: string }>;
   batchUpdateStudentPhotos: (
-    items: { id: string; avatarUrl?: string; fatherAvatarUrl?: string; motherAvatarUrl?: string; photoUpdatedAt?: string }[]
+    items: {
+      id: string;
+      avatarUrl?: string;
+      fatherAvatarUrl?: string;
+      motherAvatarUrl?: string;
+      parentsCoupleAvatarUrl?: string;
+      photoUpdatedAt?: string;
+    }[]
   ) => Promise<{ ok: boolean; updatedCount: number; message: string }>;
   deleteStudent: (studentId: string) => void;
   bulkImportStudents: (
@@ -1114,9 +1121,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         avatarUrl?: string;
         fatherAvatarUrl?: string;
         motherAvatarUrl?: string;
+        parentsCoupleAvatarUrl?: string;
         photoUpdatedAt: string;
         updatedAtMs: number;
-        explicitlyCleared?: { avatarUrl?: boolean; fatherAvatarUrl?: boolean; motherAvatarUrl?: boolean };
+        explicitlyCleared?: {
+          avatarUrl?: boolean;
+          fatherAvatarUrl?: boolean;
+          motherAvatarUrl?: boolean;
+          parentsCoupleAvatarUrl?: boolean;
+        };
       }
     >
   >(new Map());
@@ -4136,8 +4149,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const getStudentPhotoSig = (s?: Partial<Student> | null): string => {
-    if (!s) return '0:0:0:';
-    return `${s.avatarUrl?.length || 0}:${s.fatherAvatarUrl?.length || 0}:${s.motherAvatarUrl?.length || 0}:${s.photoUpdatedAt || ''}`;
+    if (!s) return '0:0:0:0:';
+    return `${s.avatarUrl?.length || 0}:${s.fatherAvatarUrl?.length || 0}:${s.motherAvatarUrl?.length || 0}:${s.parentsCoupleAvatarUrl?.length || 0}:${s.photoUpdatedAt || ''}`;
   };
 
   const persistStudentPhotoMapToIdb = useCallback((studentList: Student[]) => {
@@ -4149,7 +4162,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const validAvatar = isValidImageReference(s.avatarUrl) ? s.avatarUrl : '';
       const validFather = isValidImageReference(s.fatherAvatarUrl) ? s.fatherAvatarUrl : '';
       const validMother = isValidImageReference(s.motherAvatarUrl) ? s.motherAvatarUrl : '';
-      if (validAvatar || validFather || validMother) {
+      const validCouple = isValidImageReference(s.parentsCoupleAvatarUrl) ? s.parentsCoupleAvatarUrl : '';
+      if (validAvatar || validFather || validMother || validCouple) {
         mapObj[s.id] = {
           studentId: s.id,
           classId: s.classId,
@@ -4159,13 +4173,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...(validAvatar ? { avatarUrl: validAvatar } : {}),
           ...(validFather ? { fatherAvatarUrl: validFather } : {}),
           ...(validMother ? { motherAvatarUrl: validMother } : {}),
+          ...(validCouple ? { parentsCoupleAvatarUrl: validCouple } : {}),
           ...(s.photoUpdatedAt ? { photoUpdatedAt: s.photoUpdatedAt } : {}),
           updatedAt: nowIso,
         };
       } else if (mapObj[s.id]) {
         // Check if explicitly cleared right now by recentLocalPhotoUploadsRef
         const recent = recentLocalPhotoUploadsRef.current.get(s.id);
-        if (recent?.explicitlyCleared?.avatarUrl && recent?.explicitlyCleared?.fatherAvatarUrl && recent?.explicitlyCleared?.motherAvatarUrl) {
+        if (
+          recent?.explicitlyCleared?.avatarUrl &&
+          recent?.explicitlyCleared?.fatherAvatarUrl &&
+          recent?.explicitlyCleared?.motherAvatarUrl &&
+          recent?.explicitlyCleared?.parentsCoupleAvatarUrl
+        ) {
           delete mapObj[s.id];
         }
       }
@@ -4177,12 +4197,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Helper: upload student photos in safe 8-student chunks so proxy payload limits never cause silent failures
   const pushPhotosInChunks = useCallback(async (targetStudents: Student[]): Promise<boolean> => {
     const items = targetStudents
-      .filter((s) => Boolean(s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl || s.photoUpdatedAt))
+      .filter((s) =>
+        Boolean(
+          s.avatarUrl ||
+            s.fatherAvatarUrl ||
+            s.motherAvatarUrl ||
+            s.parentsCoupleAvatarUrl ||
+            s.photoUpdatedAt
+        )
+      )
       .map((s) => ({
         id: s.id,
         avatarUrl: s.avatarUrl || '',
         fatherAvatarUrl: s.fatherAvatarUrl || '',
         motherAvatarUrl: s.motherAvatarUrl || '',
+        parentsCoupleAvatarUrl: s.parentsCoupleAvatarUrl || '',
         photoUpdatedAt: s.photoUpdatedAt || new Date().toISOString(),
         studentRecord: s,
       }));
@@ -4217,7 +4246,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       // Determine only students whose photos haven't yet been confirmed on server
       const dirtyPhotoStudents = payload.students.filter((s) => {
-        const hasAnyPhoto = Boolean(s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl);
+        const hasAnyPhoto = Boolean(
+          s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl || s.parentsCoupleAvatarUrl
+        );
         if (!hasAnyPhoto) return false;
         const confirmedSig = syncedServerPhotoSigRef.current.get(s.id);
         return confirmedSig !== getStudentPhotoSig(s);
@@ -4236,7 +4267,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         coreOk = res.ok;
         if (coreOk) {
           for (const s of payload.students) {
-            if (s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl) {
+            if (s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl || s.parentsCoupleAvatarUrl) {
               syncedServerPhotoSigRef.current.set(s.id, getStudentPhotoSig(s));
             }
           }
@@ -4252,6 +4283,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             avatarUrl: '',
             fatherAvatarUrl: '',
             motherAvatarUrl: '',
+            parentsCoupleAvatarUrl: '',
             _photosStripped: true,
           })),
         };
@@ -4322,7 +4354,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
               // Record confirmed server photo signatures
               for (const srvStd of cleanedStudents) {
-                if (srvStd && srvStd.id && (srvStd.avatarUrl || srvStd.fatherAvatarUrl || srvStd.motherAvatarUrl)) {
+                if (
+                  srvStd &&
+                  srvStd.id &&
+                  (srvStd.avatarUrl || srvStd.fatherAvatarUrl || srvStd.motherAvatarUrl || srvStd.parentsCoupleAvatarUrl)
+                ) {
                   syncedServerPhotoSigRef.current.set(srvStd.id, getStudentPhotoSig(srvStd));
                 }
               }
@@ -4360,7 +4396,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     const srvPhotoTime = new Date(srvStd.photoUpdatedAt || 0).getTime();
 
                     const mergePhoto = (
-                      field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl',
+                      field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl' | 'parentsCoupleAvatarUrl',
                       prevVal?: string,
                       srvVal?: string
                     ) => {
@@ -4380,6 +4416,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     const nextAvatar = mergePhoto('avatarUrl', effectivePrev.avatarUrl, srvStd.avatarUrl);
                     const nextFather = mergePhoto('fatherAvatarUrl', effectivePrev.fatherAvatarUrl, srvStd.fatherAvatarUrl);
                     const nextMother = mergePhoto('motherAvatarUrl', effectivePrev.motherAvatarUrl, srvStd.motherAvatarUrl);
+                    const nextCouple = mergePhoto(
+                      'parentsCoupleAvatarUrl',
+                      effectivePrev.parentsCoupleAvatarUrl,
+                      srvStd.parentsCoupleAvatarUrl
+                    );
                     const nextPhotoUpdatedAt =
                       srvPhotoTime > prevPhotoTime
                         ? srvStd.photoUpdatedAt
@@ -4389,13 +4430,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                       (Boolean(nextAvatar) && !srvStd.avatarUrl) ||
                       (Boolean(nextFather) && !srvStd.fatherAvatarUrl) ||
                       (Boolean(nextMother) && !srvStd.motherAvatarUrl) ||
-                      (guardActive && prevPhotoTime > srvPhotoTime && (nextAvatar !== (srvStd.avatarUrl || '') || nextFather !== (srvStd.fatherAvatarUrl || '') || nextMother !== (srvStd.motherAvatarUrl || '')));
+                      (Boolean(nextCouple) && !srvStd.parentsCoupleAvatarUrl) ||
+                      (guardActive &&
+                        prevPhotoTime > srvPhotoTime &&
+                        (nextAvatar !== (srvStd.avatarUrl || '') ||
+                          nextFather !== (srvStd.fatherAvatarUrl || '') ||
+                          nextMother !== (srvStd.motherAvatarUrl || '') ||
+                          nextCouple !== (srvStd.parentsCoupleAvatarUrl || '')));
 
                     const resultStd: Student = {
                       ...srvStd,
                       avatarUrl: nextAvatar,
                       fatherAvatarUrl: nextFather,
                       motherAvatarUrl: nextMother,
+                      parentsCoupleAvatarUrl: nextCouple,
                       ...(nextPhotoUpdatedAt ? { photoUpdatedAt: nextPhotoUpdatedAt } : {}),
                     };
 
@@ -4428,6 +4476,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                         (p.avatarUrl || '') === (m.avatarUrl || '') &&
                         (p.fatherAvatarUrl || '') === (m.fatherAvatarUrl || '') &&
                         (p.motherAvatarUrl || '') === (m.motherAvatarUrl || '') &&
+                        (p.parentsCoupleAvatarUrl || '') === (m.parentsCoupleAvatarUrl || '') &&
+                        (p.familyNameBn || '') === (m.familyNameBn || '') &&
+                        (p.houseNameBn || '') === (m.houseNameBn || '') &&
+                        (p.paraNameBn || '') === (m.paraNameBn || '') &&
+                        (p.villageNameBn || '') === (m.villageNameBn || '') &&
+                        (p.wardNoBn || '') === (m.wardNoBn || '') &&
+                        (p.unionNameBn || '') === (m.unionNameBn || '') &&
+                        (p.upazilaNameBn || '') === (m.upazilaNameBn || '') &&
+                        (p.districtNameBn || '') === (m.districtNameBn || '') &&
+                        (p.presentAddress || '') === (m.presentAddress || '') &&
                         (p.photoUpdatedAt || '') === (m.photoUpdatedAt || '') &&
                         (p.guardianPhone || '') === (m.guardianPhone || '') &&
                         (p.portalUserId || '') === (m.portalUserId || '') &&
@@ -4684,7 +4742,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     Promise.all([
       idbGet<Student[]>(`${STORAGE_KEY}_students`).catch(() => null),
       idbGet<
-        Record<string, { avatarUrl?: string; fatherAvatarUrl?: string; motherAvatarUrl?: string; photoUpdatedAt?: string }>
+        Record<
+          string,
+          {
+            avatarUrl?: string;
+            fatherAvatarUrl?: string;
+            motherAvatarUrl?: string;
+            parentsCoupleAvatarUrl?: string;
+            photoUpdatedAt?: string;
+          }
+        >
       >(`${STORAGE_KEY}_student_photos_map`).catch(() => null),
     ])
       .then(([idbStudents, idbPhotoMap]) => {
@@ -4738,6 +4805,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const nextAvatar = pickBest(curStd.avatarUrl, cachedStd?.avatarUrl, mappedPhoto?.avatarUrl);
               const nextFather = pickBest(curStd.fatherAvatarUrl, cachedStd?.fatherAvatarUrl, mappedPhoto?.fatherAvatarUrl);
               const nextMother = pickBest(curStd.motherAvatarUrl, cachedStd?.motherAvatarUrl, mappedPhoto?.motherAvatarUrl);
+              const nextCouple = pickBest(
+                curStd.parentsCoupleAvatarUrl,
+                cachedStd?.parentsCoupleAvatarUrl,
+                mappedPhoto?.parentsCoupleAvatarUrl
+              );
               const nextPhotoTime = cachedTime > curTime
                 ? (cachedStd?.photoUpdatedAt || mappedPhoto?.photoUpdatedAt)
                 : (curStd.photoUpdatedAt || cachedStd?.photoUpdatedAt || mappedPhoto?.photoUpdatedAt);
@@ -4745,7 +4817,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (
                 nextAvatar !== (curStd.avatarUrl || '') ||
                 nextFather !== (curStd.fatherAvatarUrl || '') ||
-                nextMother !== (curStd.motherAvatarUrl || '')
+                nextMother !== (curStd.motherAvatarUrl || '') ||
+                nextCouple !== (curStd.parentsCoupleAvatarUrl || '')
               ) {
                 anyUpdated = true;
                 const updatedStd: Student = {
@@ -4753,6 +4826,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   avatarUrl: nextAvatar,
                   fatherAvatarUrl: nextFather,
                   motherAvatarUrl: nextMother,
+                  parentsCoupleAvatarUrl: nextCouple,
                   ...(nextPhotoTime ? { photoUpdatedAt: nextPhotoTime } : {}),
                 };
                 if (isInitialServerLoadDone.current) {
@@ -5071,7 +5145,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const addStudent = (studentData: Omit<Student, 'id'>): Student => {
     const newId = `std_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const qrCode = studentData.securityQrCode || `DLIKON-SEC-${(studentData.classId || 'CLS').toUpperCase()}-${studentData.roll}-${newId.slice(-4).toUpperCase()}`;
-    const hasAnyPhoto = Boolean(studentData.avatarUrl || studentData.fatherAvatarUrl || studentData.motherAvatarUrl);
+    const hasAnyPhoto = Boolean(
+      studentData.avatarUrl ||
+        studentData.fatherAvatarUrl ||
+        studentData.motherAvatarUrl ||
+        studentData.parentsCoupleAvatarUrl
+    );
     const stampedTime = hasAnyPhoto ? (studentData.photoUpdatedAt || new Date().toISOString()) : undefined;
     const usedPins = new Set<string>(
       latestStateRef.current.students.map((s) => String(s.guardianPin || '').trim()).filter(Boolean)
@@ -5100,6 +5179,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         avatarUrl: newStudent.avatarUrl || '',
         fatherAvatarUrl: newStudent.fatherAvatarUrl || '',
         motherAvatarUrl: newStudent.motherAvatarUrl || '',
+        parentsCoupleAvatarUrl: newStudent.parentsCoupleAvatarUrl || '',
         photoUpdatedAt: stampedTime,
         updatedAtMs: Date.now(),
       });
@@ -5118,6 +5198,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (studentData.motherAvatarUrl && studentData.motherAvatarUrl.length > 18000) {
           updates.motherAvatarUrl = await compressImageBase64(studentData.motherAvatarUrl);
         }
+        if (studentData.parentsCoupleAvatarUrl && studentData.parentsCoupleAvatarUrl.length > 18000) {
+          updates.parentsCoupleAvatarUrl = await compressImageBase64(
+            studentData.parentsCoupleAvatarUrl,
+            440,
+            320,
+            0.78
+          );
+        }
         const finalized = { ...newStudent, ...updates };
         if (Object.keys(updates).length > 0) {
           setStudents((prev) => prev.map((s) => (s.id === newId ? finalized : s)));
@@ -5127,6 +5215,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             avatarUrl: finalized.avatarUrl || '',
             fatherAvatarUrl: finalized.fatherAvatarUrl || '',
             motherAvatarUrl: finalized.motherAvatarUrl || '',
+            parentsCoupleAvatarUrl: finalized.parentsCoupleAvatarUrl || '',
             photoUpdatedAt: finalized.photoUpdatedAt || new Date().toISOString(),
             updatedAtMs: Date.now(),
           });
@@ -5200,6 +5289,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 avatarUrl: payload.avatarUrl || '',
                 fatherAvatarUrl: payload.fatherAvatarUrl || '',
                 motherAvatarUrl: payload.motherAvatarUrl || '',
+                parentsCoupleAvatarUrl: payload.parentsCoupleAvatarUrl || '',
                 photoUpdatedAt: payload.photoUpdatedAt || new Date().toISOString(),
                 ...(explicitPhotoClear ? { explicitClear: explicitPhotoClear } : {}),
                 studentRecord: payload,
@@ -5245,6 +5335,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isValidImageReference(student.motherAvatarUrl) && student.motherAvatarUrl.length > 18000
           ? await compressImageBase64(student.motherAvatarUrl)
           : student.motherAvatarUrl;
+      const compCouple =
+        isValidImageReference(student.parentsCoupleAvatarUrl) && student.parentsCoupleAvatarUrl.length > 18000
+          ? await compressImageBase64(student.parentsCoupleAvatarUrl, 440, 320, 0.78)
+          : student.parentsCoupleAvatarUrl;
 
       const latestExisting = latestStateRef.current.students.find((s) => s.id === student.id) || existing;
       const regEntry = studentPhotoMapRef.current[student.id];
@@ -5254,6 +5348,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         avatarUrl: compAvatar,
         fatherAvatarUrl: compFather,
         motherAvatarUrl: compMother,
+        parentsCoupleAvatarUrl: compCouple,
       };
 
       const { student: finalStudent } = reconcileStudentPhotoReferences(
@@ -5266,7 +5361,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const photosModified =
         (finalStudent.avatarUrl || '') !== (latestExisting?.avatarUrl || '') ||
         (finalStudent.fatherAvatarUrl || '') !== (latestExisting?.fatherAvatarUrl || '') ||
-        (finalStudent.motherAvatarUrl || '') !== (latestExisting?.motherAvatarUrl || '');
+        (finalStudent.motherAvatarUrl || '') !== (latestExisting?.motherAvatarUrl || '') ||
+        (finalStudent.parentsCoupleAvatarUrl || '') !== (latestExisting?.parentsCoupleAvatarUrl || '');
 
       const nowIso = new Date().toISOString();
       if (photosModified) {
@@ -5276,18 +5372,27 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           avatarUrl: finalStudent.avatarUrl || '',
           fatherAvatarUrl: finalStudent.fatherAvatarUrl || '',
           motherAvatarUrl: finalStudent.motherAvatarUrl || '',
+          parentsCoupleAvatarUrl: finalStudent.parentsCoupleAvatarUrl || '',
           photoUpdatedAt: nowIso,
           updatedAtMs: Date.now(),
           explicitlyCleared: {
             avatarUrl: Boolean(explicitClear?.avatarUrl && !finalStudent.avatarUrl),
             fatherAvatarUrl: Boolean(explicitClear?.fatherAvatarUrl && !finalStudent.fatherAvatarUrl),
             motherAvatarUrl: Boolean(explicitClear?.motherAvatarUrl && !finalStudent.motherAvatarUrl),
+            parentsCoupleAvatarUrl: Boolean(
+              explicitClear?.parentsCoupleAvatarUrl && !finalStudent.parentsCoupleAvatarUrl
+            ),
           },
         });
       }
 
       // Update registry cache synchronously (honoring explicit clear if set)
-      if (finalStudent.avatarUrl || finalStudent.fatherAvatarUrl || finalStudent.motherAvatarUrl) {
+      if (
+        finalStudent.avatarUrl ||
+        finalStudent.fatherAvatarUrl ||
+        finalStudent.motherAvatarUrl ||
+        finalStudent.parentsCoupleAvatarUrl
+      ) {
         studentPhotoMapRef.current[finalStudent.id] = {
           studentId: finalStudent.id,
           classId: finalStudent.classId,
@@ -5297,10 +5402,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...(finalStudent.avatarUrl ? { avatarUrl: finalStudent.avatarUrl } : {}),
           ...(finalStudent.fatherAvatarUrl ? { fatherAvatarUrl: finalStudent.fatherAvatarUrl } : {}),
           ...(finalStudent.motherAvatarUrl ? { motherAvatarUrl: finalStudent.motherAvatarUrl } : {}),
+          ...(finalStudent.parentsCoupleAvatarUrl
+            ? { parentsCoupleAvatarUrl: finalStudent.parentsCoupleAvatarUrl }
+            : {}),
           photoUpdatedAt: finalStudent.photoUpdatedAt,
           updatedAt: nowIso,
         };
-      } else if (explicitClear?.avatarUrl || explicitClear?.fatherAvatarUrl || explicitClear?.motherAvatarUrl) {
+      } else if (
+        explicitClear?.avatarUrl ||
+        explicitClear?.fatherAvatarUrl ||
+        explicitClear?.motherAvatarUrl ||
+        explicitClear?.parentsCoupleAvatarUrl
+      ) {
         delete studentPhotoMapRef.current[finalStudent.id];
       }
 
@@ -5328,17 +5441,27 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateStudentPhoto = async (
     studentId: string,
-    role: 'student' | 'father' | 'mother',
+    role: 'student' | 'father' | 'mother' | 'parents_couple',
     base64: string
   ): Promise<{ ok: boolean; avatarUrl: string; message: string }> => {
     lastLocalPhotoMutationTimeRef.current = Date.now();
     inFlightPhotoSyncCountRef.current++;
     try {
       const sanitizedInput = base64 && isValidImageReference(base64) ? base64 : '';
-      const compressed = sanitizedInput ? await compressImageBase64(sanitizedInput, 220, 280, 0.72) : '';
+      const compressed = sanitizedInput
+        ? role === 'parents_couple'
+          ? await compressImageBase64(sanitizedInput, 440, 320, 0.78)
+          : await compressImageBase64(sanitizedInput, 220, 280, 0.72)
+        : '';
       const photoUpdatedAt = new Date().toISOString();
       const fieldKey =
-        role === 'student' ? 'avatarUrl' : role === 'father' ? 'fatherAvatarUrl' : 'motherAvatarUrl';
+        role === 'student'
+          ? 'avatarUrl'
+          : role === 'father'
+          ? 'fatherAvatarUrl'
+          : role === 'mother'
+          ? 'motherAvatarUrl'
+          : 'parentsCoupleAvatarUrl';
 
       const currentLatest = latestStateRef.current.students.find((s) => s.id === studentId);
       if (!currentLatest) {
@@ -5351,6 +5474,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         avatarUrl: role === 'student' ? compressed : prevGuard?.avatarUrl ?? currentLatest.avatarUrl ?? '',
         fatherAvatarUrl: role === 'father' ? compressed : prevGuard?.fatherAvatarUrl ?? currentLatest.fatherAvatarUrl ?? '',
         motherAvatarUrl: role === 'mother' ? compressed : prevGuard?.motherAvatarUrl ?? currentLatest.motherAvatarUrl ?? '',
+        parentsCoupleAvatarUrl:
+          role === 'parents_couple'
+            ? compressed
+            : prevGuard?.parentsCoupleAvatarUrl ?? currentLatest.parentsCoupleAvatarUrl ?? '',
         photoUpdatedAt,
         updatedAtMs: Date.now(),
         explicitlyCleared: {
@@ -5405,6 +5532,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       avatarUrl?: string;
       fatherAvatarUrl?: string;
       motherAvatarUrl?: string;
+      parentsCoupleAvatarUrl?: string;
       photoUpdatedAt?: string;
     }[]
   ): Promise<{ ok: boolean; updatedCount: number; message: string }> => {
@@ -5424,6 +5552,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             avatarUrl: it.avatarUrl,
             fatherAvatarUrl: it.fatherAvatarUrl,
             motherAvatarUrl: it.motherAvatarUrl,
+            parentsCoupleAvatarUrl: it.parentsCoupleAvatarUrl,
             photoUpdatedAt: ts,
             updatedAtMs: Date.now(),
           });
@@ -5441,6 +5570,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ...(inc.avatarUrl !== undefined ? { avatarUrl: inc.avatarUrl } : {}),
               ...(inc.fatherAvatarUrl !== undefined ? { fatherAvatarUrl: inc.fatherAvatarUrl } : {}),
               ...(inc.motherAvatarUrl !== undefined ? { motherAvatarUrl: inc.motherAvatarUrl } : {}),
+              ...(inc.parentsCoupleAvatarUrl !== undefined
+                ? { parentsCoupleAvatarUrl: inc.parentsCoupleAvatarUrl }
+                : {}),
               photoUpdatedAt: inc.photoUpdatedAt || nowIso,
             },
             s,
@@ -5466,6 +5598,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 ...(inc.avatarUrl !== undefined ? { avatarUrl: inc.avatarUrl } : {}),
                 ...(inc.fatherAvatarUrl !== undefined ? { fatherAvatarUrl: inc.fatherAvatarUrl } : {}),
                 ...(inc.motherAvatarUrl !== undefined ? { motherAvatarUrl: inc.motherAvatarUrl } : {}),
+                ...(inc.parentsCoupleAvatarUrl !== undefined
+                  ? { parentsCoupleAvatarUrl: inc.parentsCoupleAvatarUrl }
+                  : {}),
                 photoUpdatedAt: inc.photoUpdatedAt || nowIso,
               },
               s,
@@ -7323,7 +7458,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           (s, idx) =>
             (s.avatarUrl || '') !== (currentStudents[idx]?.avatarUrl || '') ||
             (s.fatherAvatarUrl || '') !== (currentStudents[idx]?.fatherAvatarUrl || '') ||
-            (s.motherAvatarUrl || '') !== (currentStudents[idx]?.motherAvatarUrl || '')
+            (s.motherAvatarUrl || '') !== (currentStudents[idx]?.motherAvatarUrl || '') ||
+            (s.parentsCoupleAvatarUrl || '') !== (currentStudents[idx]?.parentsCoupleAvatarUrl || '')
         );
         if (repairedItems.length > 0) {
           await pushPhotosInChunks(repairedItems).catch(() => {});
@@ -7361,7 +7497,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           mergedStudents = mergedStudents.map((loc) => {
             const srvMatch = srvById.get(loc.id) || srvByRel.get(buildStudentRelationKey(loc, false));
             const resRec = reconcileStudentPhotoReferences(loc, srvMatch, studentPhotoMapRef.current[loc.id]);
-            if (resRec.protectedFields.length > 0 && (srvMatch?.avatarUrl || srvMatch?.fatherAvatarUrl || srvMatch?.motherAvatarUrl)) {
+            if (
+              resRec.protectedFields.length > 0 &&
+              (srvMatch?.avatarUrl ||
+                srvMatch?.fatherAvatarUrl ||
+                srvMatch?.motherAvatarUrl ||
+                srvMatch?.parentsCoupleAvatarUrl)
+            ) {
               totalProtected += resRec.protectedFields.length;
             }
             return resRec.student;
@@ -7574,7 +7716,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (!existing) {
             baseMap.set(item.id, item);
             addedStudentCount++;
-            if (item.avatarUrl || item.fatherAvatarUrl || item.motherAvatarUrl) {
+            if (item.avatarUrl || item.fatherAvatarUrl || item.motherAvatarUrl || item.parentsCoupleAvatarUrl) {
               recoveredPhotoCount++;
             }
           } else {
@@ -7582,10 +7724,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const nextAvatar = existing.avatarUrl || item.avatarUrl || '';
             const nextFather = existing.fatherAvatarUrl || item.fatherAvatarUrl || '';
             const nextMother = existing.motherAvatarUrl || item.motherAvatarUrl || '';
+            const nextCouple = existing.parentsCoupleAvatarUrl || item.parentsCoupleAvatarUrl || '';
             if (
               (!existing.avatarUrl && item.avatarUrl) ||
               (!existing.fatherAvatarUrl && item.fatherAvatarUrl) ||
-              (!existing.motherAvatarUrl && item.motherAvatarUrl)
+              (!existing.motherAvatarUrl && item.motherAvatarUrl) ||
+              (!existing.parentsCoupleAvatarUrl && item.parentsCoupleAvatarUrl)
             ) {
               photoFound = true;
               recoveredPhotoCount++;
@@ -7596,6 +7740,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 avatarUrl: nextAvatar,
                 fatherAvatarUrl: nextFather,
                 motherAvatarUrl: nextMother,
+                parentsCoupleAvatarUrl: nextCouple,
                 photoUpdatedAt: existing.photoUpdatedAt || item.photoUpdatedAt || new Date().toISOString(),
               });
             }

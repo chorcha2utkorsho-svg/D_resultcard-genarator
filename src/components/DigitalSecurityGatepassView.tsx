@@ -54,6 +54,8 @@ import {
   Mic,
   MicOff,
   Wifi,
+  Users,
+  MapPin,
 } from 'lucide-react';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
@@ -2408,6 +2410,22 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     const father = (quickEditStudent.fatherNameBn || quickEditStudent.fatherName || '').trim();
     const mother = (quickEditStudent.motherNameBn || quickEditStudent.motherName || '').trim();
     const phone = (quickEditStudent.fatherPhone || quickEditStudent.guardianPhone || '').trim();
+    const existingRecord = students.find((s) => s.id === quickEditStudent.id);
+    const explicitCoupleClear = Boolean(
+      existingRecord?.parentsCoupleAvatarUrl && !quickEditStudent.parentsCoupleAvatarUrl
+    );
+
+    const structuredParts = [
+      quickEditStudent.houseNameBn?.trim(),
+      quickEditStudent.paraNameBn?.trim(),
+      quickEditStudent.villageNameBn?.trim(),
+      quickEditStudent.wardNoBn?.trim() ? `ওয়ার্ড-${quickEditStudent.wardNoBn.trim()}` : '',
+      quickEditStudent.unionNameBn?.trim(),
+      quickEditStudent.upazilaNameBn?.trim(),
+      quickEditStudent.districtNameBn?.trim(),
+    ].filter(Boolean);
+    const computedAddress =
+      (quickEditStudent.presentAddress || '').trim() || structuredParts.join(', ');
 
     const updated: Student = {
       ...quickEditStudent,
@@ -2417,8 +2435,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       motherNameBn: mother,
       fatherPhone: phone,
       guardianPhone: phone,
+      presentAddress: computedAddress,
     };
-    const ok = await updateStudent(updated);
+    const ok = await updateStudent(
+      updated,
+      explicitCoupleClear ? { explicitPhotoClear: { parentsCoupleAvatarUrl: true } } : undefined
+    );
     setQuickEditStudent(null);
     setPhotoUploadStatus({
       ok,
@@ -2434,7 +2456,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   // Handle uploading photos directly from ID card component (atomic photo update)
   const handleIdCardPhotoUpload = async (
     studentId: string,
-    role: 'student' | 'father' | 'mother',
+    role: 'student' | 'father' | 'mother' | 'parents_couple',
     base64: string
   ) => {
     setPhotoUploadStatus({ ok: true, message: 'ছবি প্রক্রিয়াকরণ ও সার্ভারে সংরক্ষণ করা হচ্ছে...' });
@@ -4961,10 +4983,10 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                           type="button"
                           onClick={() => setQuickEditStudent(std)}
                           className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-[10.5px] rounded-lg transition flex items-center gap-1 shadow-2xs cursor-pointer"
-                          title="পিতা ও মাতার নাম, ফোন নম্বর ও এনআইডি এডিট করুন"
+                          title="বাবা-মায়ের জোড়াছবি, পরিবারের নাম ও ঠিকানা এডিট করুন"
                         >
                           <Edit3 className="w-3 h-3" />
-                          <span>পিতা-মাতার তথ্য এডিট</span>
+                          <span>অভিভাবক ও ঠিকানা এডিট</span>
                         </button>
                         <div className="hidden sm:flex items-center gap-1 text-[11px] text-slate-500">
                           <Phone className="w-3 h-3 text-emerald-600" />
@@ -5850,6 +5872,198 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
             {/* Modal Form Body */}
             <form onSubmit={handleSaveQuickEdit} className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Joint Parents Couple Photo Section (For Back of Student ID Card) */}
+              <div className="border-2 border-indigo-200 rounded-xl p-3 bg-indigo-50/60 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-indigo-200/80 pb-1.5">
+                  <div className="flex items-center gap-1.5 text-indigo-950 font-bold">
+                    <Users className="w-4 h-4 text-indigo-700" />
+                    <span className="text-xs">বাবা-মায়ের জোড়াছবি (আইডি কার্ডের পেছনের অংশের জন্য)</span>
+                  </div>
+                  {quickEditStudent.parentsCoupleAvatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuickEditStudent({
+                          ...quickEditStudent,
+                          parentsCoupleAvatarUrl: '',
+                        })
+                      }
+                      className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      জোড়াছবি মুছুন
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-3">
+                  <div className="w-44 h-28 rounded-lg border-2 border-[#091e42] bg-white overflow-hidden shrink-0 flex items-center justify-center shadow-xs">
+                    {quickEditStudent.parentsCoupleAvatarUrl ? (
+                      <img
+                        src={quickEditStudent.parentsCoupleAvatarUrl}
+                        alt="বাবা-মায়ের জোড়াছবি"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <div className="text-center text-slate-400 p-2">
+                        <Users className="w-8 h-8 mx-auto text-indigo-200" />
+                        <span className="text-[10px] font-bold block text-slate-500 mt-0.5">
+                          জোড়াছবি নেই
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-2 text-[11px] text-slate-600">
+                    <p>
+                      আইডি কার্ডের পেছনে স্পষ্টভাবে বাবা-মা উভয়কে চেনার জন্য একসাথে তোলা বড় সাইজের জোড়াছবি আপলোড করুন।
+                    </p>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg font-bold text-xs cursor-pointer shadow-xs transition">
+                      <Camera className="w-3.5 h-3.5 text-amber-300" />
+                      <span>
+                        {quickEditStudent.parentsCoupleAvatarUrl
+                          ? 'জোড়াছবি পরিবর্তন করুন'
+                          : 'জোড়াছবি আপলোড করুন'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = async (ev) => {
+                            const base64 = ev.target?.result as string;
+                            if (base64) {
+                              const comp = await compressImageBase64(base64, 440, 320, 0.78);
+                              setQuickEditStudent((prev) =>
+                                prev ? { ...prev, parentsCoupleAvatarUrl: comp } : prev
+                              );
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Structured Family & Address Section (Printed below couple photo on ID card back) */}
+              <div className="border border-emerald-200 rounded-xl p-3 bg-emerald-50/40 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-emerald-950 font-bold border-b border-emerald-200/70 pb-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-700" />
+                  <span className="text-xs">পরিবার ও বিস্তারিত ঠিকানা (আইডি কার্ডের পেছনে প্রদর্শিত হবে)</span>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    পরিবারের নাম (Family Name)
+                  </label>
+                  <input
+                    type="text"
+                    value={quickEditStudent.familyNameBn || ''}
+                    onChange={(e) =>
+                      setQuickEditStudent({
+                        ...quickEditStudent,
+                        familyNameBn: e.target.value,
+                      })
+                    }
+                    placeholder="উদা: মোঃ আব্দুল করিম ও ফাতেমা বেগম পরিবার"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none font-medium"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">বাড়ির নাম</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.houseNameBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, houseNameBn: e.target.value })
+                      }
+                      placeholder="উদা: সরকার বাড়ি / মোল্লা বাড়ি"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">পাড়ার নাম</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.paraNameBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, paraNameBn: e.target.value })
+                      }
+                      placeholder="উদা: পূর্বপাড়া / মধ্যপাড়া"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">গ্রামের নাম</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.villageNameBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, villageNameBn: e.target.value })
+                      }
+                      placeholder="উদা: দক্ষিণগাঁও"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">ওয়ার্ড নং</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.wardNoBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, wardNoBn: e.target.value })
+                      }
+                      placeholder="উদা: ০৩"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">ইউনিয়ন</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.unionNameBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, unionNameBn: e.target.value })
+                      }
+                      placeholder="উদা: সনমানিয়া"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-semibold mb-1">উপজেলা</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.upazilaNameBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, upazilaNameBn: e.target.value })
+                      }
+                      placeholder="উদা: কাপাসিয়া"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-slate-700 font-semibold mb-1">জেলা</label>
+                    <input
+                      type="text"
+                      value={quickEditStudent.districtNameBn || ''}
+                      onChange={(e) =>
+                        setQuickEditStudent({ ...quickEditStudent, districtNameBn: e.target.value })
+                      }
+                      placeholder="উদা: গাজীপুর"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Father Section */}
               <div className="border border-indigo-200 rounded-xl p-3 bg-indigo-50/40 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-indigo-950 font-bold border-b border-indigo-100 pb-1.5">

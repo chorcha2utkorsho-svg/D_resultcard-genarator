@@ -5,12 +5,13 @@ import {
   StudentPhotoRegistryEntry,
 } from '../types';
 
-export type PhotoFieldKey = 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl';
+export type PhotoFieldKey = 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl' | 'parentsCoupleAvatarUrl';
 
 export const PHOTO_FIELD_KEYS: PhotoFieldKey[] = [
   'avatarUrl',
   'fatherAvatarUrl',
   'motherAvatarUrl',
+  'parentsCoupleAvatarUrl',
 ];
 
 export const CLASS_1_TO_8_IDS = new Set([
@@ -146,6 +147,7 @@ export function reconcileStudentPhotoReferences(
   const nextAvatar = resolveField('avatarUrl');
   const nextFather = resolveField('fatherAvatarUrl');
   const nextMother = resolveField('motherAvatarUrl');
+  const nextCouple = resolveField('parentsCoupleAvatarUrl');
 
   const mergedDreamGallery =
     Array.isArray(incoming.dreamGallery) && incoming.dreamGallery.length > 0
@@ -159,7 +161,7 @@ export function reconcileStudentPhotoReferences(
       ? incoming.photoUpdatedAt || existing?.photoUpdatedAt || registryEntry?.photoUpdatedAt
       : existing?.photoUpdatedAt || registryEntry?.photoUpdatedAt || incoming.photoUpdatedAt;
 
-  const hasAnyPhoto = Boolean(nextAvatar || nextFather || nextMother);
+  const hasAnyPhoto = Boolean(nextAvatar || nextFather || nextMother || nextCouple);
   const resolvedClassId = incoming.classId || existing?.classId || registryEntry?.classId || 'class_play';
   const resolvedRoll = incoming.roll ?? existing?.roll ?? registryEntry?.roll ?? 1;
 
@@ -172,6 +174,7 @@ export function reconcileStudentPhotoReferences(
     avatarUrl: nextAvatar,
     fatherAvatarUrl: nextFather,
     motherAvatarUrl: nextMother,
+    parentsCoupleAvatarUrl: nextCouple,
     ...(mergedDreamGallery !== undefined ? { dreamGallery: mergedDreamGallery } : {}),
     ...(nextPhotoUpdatedAt
       ? { photoUpdatedAt: nextPhotoUpdatedAt }
@@ -232,7 +235,7 @@ export function auditAndRepairLocalStudentPhotos(
         { classId: entry.classId, roll: entry.roll },
         false
       );
-      if (relKey && (entry.avatarUrl || entry.fatherAvatarUrl || entry.motherAvatarUrl)) {
+      if (relKey && (entry.avatarUrl || entry.fatherAvatarUrl || entry.motherAvatarUrl || entry.parentsCoupleAvatarUrl)) {
         relationRegistry.set(relKey, { ...entry, studentId: idKey });
       }
     }

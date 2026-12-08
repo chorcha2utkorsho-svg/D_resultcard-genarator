@@ -70,6 +70,17 @@ import {
 } from '../types';
 import { toBengaliNumber, toBengaliRoll, toBengaliOrdinal, formatBengaliDate, getStudentPortalId } from '../utils/bengali';
 import { matchStudentByQrOrQuery, describeMatchRuleBn } from '../utils/gatepassQrMatcher';
+import {
+  buildIdCardQrPayload,
+  buildRenewedStudentIdCardFields,
+  computeIdCardExpiryIso,
+  evaluateStudentIdCardValidity,
+  EXPIRED_ID_CARD_CONTACT_NOTICE_BN,
+  formatIdCardExpiryDateBn,
+  getSchoolCurrentYearNumber,
+  getSchoolTodayIsoDate,
+  parseAcademicYearNumber,
+} from '../utils/idCardValidity';
 import { computeExamDetailsForScan } from '../utils/examRoutine';
 import { SchoolLogo } from './SchoolLogo';
 import { StudentIDCardSlip } from './StudentIDCardSlip';
@@ -260,6 +271,15 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [scannerFeedback, setScannerFeedback] = useState<string | null>(null);
+  const [expiredCardAlert, setExpiredCardAlert] = useState<{
+    student?: Student | null;
+    classNameBn?: string;
+    expiryDateBn: string;
+    cardYearBn: string;
+    messageBn: string;
+    voiceMessageBn: string;
+    rawPayload: string;
+  } | null>(null);
   const [scanSuccessToast, setScanSuccessToast] = useState<{
     id: string;
     studentNameBn: string;
@@ -930,6 +950,27 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
           return;
         }
         if (!parsed.ok || !parsed.data) {
+          if (res.status === 403 && parsed.data?.expired) {
+            const clsName = classes.find((c) => c.id === student.classId)?.nameBn || student.classId;
+            const expiryBn = parsed.data.expiryDateBn || '৩১ ডিসেম্বর';
+            const cardYrBn = parsed.data.cardYearBn || toBengaliNumber(student.academicYear || '2026');
+            const msg =
+              parsed.data.message ||
+              `⛔ ${student.nameBn}-এর আইডি কার্ডের মেয়াদোত্তীর্ণ হয়ে গেছে! ${EXPIRED_ID_CARD_CONTACT_NOTICE_BN}`;
+            setExpiredCardAlert({
+              student,
+              classNameBn: clsName,
+              expiryDateBn: expiryBn,
+              cardYearBn: cardYrBn,
+              messageBn: msg,
+              voiceMessageBn: `দুঃখিত! ${student.nameBn}-এর আইডি কার্ডের মেয়াদোত্তীর্ণ হয়ে গেছে। ${EXPIRED_ID_CARD_CONTACT_NOTICE_BN}`,
+              rawPayload: newLogRecord.rawQrPayload || portalIdCode,
+            });
+            setScannerFeedback(msg);
+            setLastScanDispatchInfo(null);
+            setScanSuccessToast(null);
+            return;
+          }
           if (attempt === 0) {
             await new Promise((r) => setTimeout(r, 650));
             return dispatchScanToServer(1);
@@ -1247,9 +1288,93 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     }
   };
 
+  const triggerExpiredIdCardRejection = (params: {
+    student?: Student | null;
+    source: ScannerAuditSource;
+    rawPayload: string;
+    extractedToken: string;
+    reasonCode: string;
+    expiryDateBn: string;
+    cardYearBn: string;
+    messageBn: string;
+    voiceMessageBn: string;
+  }) => {
+    unlockMobileAudioAndSpeech(true);
+    const std = params.student || null;
+    const clsName = std ? classes.find((c) => c.id === std.classId)?.nameBn || std.classId : undefined;
+
+    if (soundBeepEnabled) {
+      playScannerBeep(360, 180);
+      setTimeout(() => playScannerBeep(280, 240), 210);
+    }
+
+    if (voiceEnabled) {
+      speakBengali(params.voiceMessageBn, false, {
+        delayMs: soundBeepEnabled ? 420 : 0,
+      });
+    }
+
+    recordScannerAuditEvent({
+      source: params.source,
+      gateAction,
+      rawPayload: params.rawPayload,
+      extractedToken: params.extractedToken,
+      outcome: 'expired',
+      matchRuleOrReason: params.reasonCode,
+      diagnosticNote: params.messageBn,
+      ...(std
+        ? {
+            resolvedStudentId: std.id,
+            resolvedStudentNameBn: std.nameBn,
+            resolvedPortalId: getStudentPortalId(std),
+            resolvedClassNameBn: clsName,
+            resolvedRoll: std.roll,
+          }
+        : {}),
+    });
+
+    lastScannedPayloadRef.current = params.rawPayload;
+    lastScannedTimeRef.current = Date.now();
+    lastAmbiguousQueryRef.current = '';
+    setScanSuccessToast(null);
+    setRecentScannedStudent(null);
+    setLiveAnnouncement('');
+    setAmbiguousCandidates([]);
+    setExpiredCardAlert({
+      student: std,
+      classNameBn: clsName,
+      expiryDateBn: params.expiryDateBn,
+      cardYearBn: params.cardYearBn,
+      messageBn: params.messageBn,
+      voiceMessageBn: params.voiceMessageBn,
+      rawPayload: params.rawPayload,
+    });
+    setScannerFeedback(params.messageBn);
+    setBarcodeInput('');
+  };
+
   const handleAmbiguousCandidatePick = (cand: Student) => {
     const clsName = classes.find((c) => c.id === cand.classId)?.nameBn || cand.classId;
     const prevQuery = lastAmbiguousQueryRef.current || getStudentPortalId(cand);
+    const cardValidity = evaluateStudentIdCardValidity(cand, {
+      rawScannedPayload: prevQuery,
+    });
+    if (!cardValidity.isValid) {
+      triggerExpiredIdCardRejection({
+        student: cand,
+        source: 'disambiguation_pick',
+        rawPayload: prevQuery,
+        extractedToken: getStudentPortalId(cand),
+        reasonCode: cardValidity.reasonCode,
+        expiryDateBn: cardValidity.expiryDateBn,
+        cardYearBn: cardValidity.cardYearBn,
+        messageBn: cardValidity.messageBn,
+        voiceMessageBn: cardValidity.voiceMessageBn,
+      });
+      return;
+    }
+
+    setExpiredCardAlert(null);
     recordScannerAuditEvent({
       source: 'disambiguation_pick',
       gateAction,
@@ -1270,7 +1395,26 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
   const handleQuickSimulationVerify = (std: Student) => {
     const clsName = classes.find((c) => c.id === std.classId)?.nameBn || std.classId;
-    const token = std.securityQrCode || getStudentPortalId(std);
+    const token = buildIdCardQrPayload(std);
+    const cardValidity = evaluateStudentIdCardValidity(std, {
+      rawScannedPayload: token,
+    });
+    if (!cardValidity.isValid) {
+      triggerExpiredIdCardRejection({
+        student: std,
+        source: 'quick_button',
+        rawPayload: token,
+        extractedToken: std.securityQrCode || getStudentPortalId(std),
+        reasonCode: cardValidity.reasonCode,
+        expiryDateBn: cardValidity.expiryDateBn,
+        cardYearBn: cardValidity.cardYearBn,
+        messageBn: cardValidity.messageBn,
+        voiceMessageBn: cardValidity.voiceMessageBn,
+      });
+      return;
+    }
+
+    setExpiredCardAlert(null);
     recordScannerAuditEvent({
       source: 'quick_button',
       gateAction,
@@ -1300,6 +1444,27 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     const extracted = result.extractedToken || trimmedQuery;
 
     if (result.student) {
+      const cardValidity = evaluateStudentIdCardValidity(result.student, {
+        rawScannedPayload: trimmedQuery,
+        isRetiredQr: result.isRetiredQr,
+        isExamAttendanceQr: result.isExamAttendanceQr,
+      });
+      if (!cardValidity.isValid) {
+        triggerExpiredIdCardRejection({
+          student: result.student,
+          source,
+          rawPayload: trimmedQuery,
+          extractedToken: extracted,
+          reasonCode: cardValidity.reasonCode,
+          expiryDateBn: cardValidity.expiryDateBn,
+          cardYearBn: cardValidity.cardYearBn,
+          messageBn: cardValidity.messageBn,
+          voiceMessageBn: cardValidity.voiceMessageBn,
+        });
+        return;
+      }
+
+      setExpiredCardAlert(null);
       const clsName =
         classes.find((c) => c.id === result.student!.classId)?.nameBn || result.student.classId;
       const ruleCode = result.matchedBy || 'security_qr';
@@ -1325,7 +1490,25 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         trimmedQuery,
         Boolean(result.isExamAttendanceQr)
       );
+    } else if (result.reason === 'expired_card') {
+      const expiryIso = result.extractedExpiryIso || `${getSchoolCurrentYearNumber() - 1}-12-31`;
+      const expiryDateBn = formatIdCardExpiryDateBn(expiryIso, false);
+      const cardYearBn = toBengaliNumber(expiryIso.slice(0, 4));
+      triggerExpiredIdCardRejection({
+        student: null,
+        source,
+        rawPayload: trimmedQuery,
+        extractedToken: extracted,
+        reasonCode: 'expired_card',
+        expiryDateBn,
+        cardYearBn,
+        messageBn:
+          result.errorMessage ||
+          `⛔ এই আইডি কার্ডটির মেয়াদোত্তীর্ণ হয়ে গেছে (শেষ তারিখ: ${expiryDateBn})! ${EXPIRED_ID_CARD_CONTACT_NOTICE_BN}`,
+        voiceMessageBn: `দুঃখিত! এই আইডি কার্ডের মেয়াদোত্তীর্ণ হয়ে গেছে। ${EXPIRED_ID_CARD_CONTACT_NOTICE_BN}`,
+      });
     } else {
+      setExpiredCardAlert(null);
       const candidates = result.ambiguousMatches ? result.ambiguousMatches.slice(0, 8) : [];
       const isAmbiguous = candidates.length > 0;
       const reasonCode = result.reason || 'not_found';
@@ -2290,6 +2473,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   const [idCardClassFilter, setIdCardClassFilter] = useState<string>(selectedClassId || 'all');
   const [idCardSideView, setIdCardSideView] = useState<'both' | 'front' | 'back'>('both');
   const [idCardOrientation, setIdCardOrientation] = useState<'portrait' | 'landscape'>('portrait');
+  const [idCardIssueYear, setIdCardIssueYear] = useState<string>(
+    () => selectedYear || toBengaliNumber(getSchoolCurrentYearNumber())
+  );
+  const [isRenewingClassCards, setIsRenewingClassCards] = useState<boolean>(false);
+  const [cardRenewalNotice, setCardRenewalNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [selectedStudentForIdCard, setSelectedStudentForIdCard] = useState<Student | null>(null);
   const [photoTargetStudentId, setPhotoTargetStudentId] = useState<string>('');
   const [photoUploadStatus, setPhotoUploadStatus] = useState<{ ok: boolean; message: string } | null>(null);
@@ -2304,6 +2492,63 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     if (idCardClassFilter === 'all') return students;
     return students.filter((s) => s.classId === idCardClassFilter);
   }, [students, idCardClassFilter]);
+
+  const idCardValiditySummary = useMemo(() => {
+    let activeCount = 0;
+    let expiredCount = 0;
+    for (const s of idCardFilteredStudents) {
+      const ev = evaluateStudentIdCardValidity(s);
+      if (ev.isExpired) expiredCount++;
+      else activeCount++;
+    }
+    const targetYearNum = parseAcademicYearNumber(idCardIssueYear) ?? getSchoolCurrentYearNumber();
+    return {
+      activeCount,
+      expiredCount,
+      targetYearNum,
+      targetExpiryBn: formatIdCardExpiryDateBn(`${targetYearNum}-12-31`, false),
+    };
+  }, [idCardFilteredStudents, idCardIssueYear]);
+
+  const handleRenewSingleStudentCard = async (targetStd: Student, targetYearText: string) => {
+    const renewedFields = buildRenewedStudentIdCardFields(targetStd, targetYearText);
+    const updated: Student = {
+      ...targetStd,
+      ...renewedFields,
+    };
+    const ok = await updateStudent(updated);
+    setCardRenewalNotice({
+      ok,
+      message: ok
+        ? `✓ ${targetStd.nameBn}-এর আইডি কার্ড ${renewedFields.academicYear} শিক্ষাবর্ষের জন্য নবায়ন করা হয়েছে (মেয়াদ: ${formatIdCardExpiryDateBn(renewedFields.idCardValidUntil || '', false)} পর্যন্ত; পুরানো কার্ড বাতিল)।`
+        : `⚠ ${targetStd.nameBn}-এর কার্ড নবায়ন ব্যর্থ হয়েছে।`,
+    });
+    setTimeout(() => setCardRenewalNotice(null), 5500);
+  };
+
+  const handleRenewFilteredIdCards = async () => {
+    if (idCardFilteredStudents.length === 0) return;
+    setIsRenewingClassCards(true);
+    try {
+      let successCount = 0;
+      for (const std of idCardFilteredStudents) {
+        const renewedFields = buildRenewedStudentIdCardFields(std, idCardIssueYear);
+        const ok = await updateStudent({
+          ...std,
+          ...renewedFields,
+        });
+        if (ok) successCount++;
+      }
+      const yrNum = parseAcademicYearNumber(idCardIssueYear) ?? getSchoolCurrentYearNumber();
+      setCardRenewalNotice({
+        ok: successCount > 0,
+        message: `✓ ${toBengaliNumber(successCount)} জন শিক্ষার্থীর আইডি কার্ড ${toBengaliNumber(yrNum)} সালের জন্য নবায়ন সম্পন্ন (মেয়াদ: ${formatIdCardExpiryDateBn(`${yrNum}-12-31`, false)} পর্যন্ত) এবং পূর্ববর্তী সকল কার্ডের QR স্বয়ংক্রিয়ভাবে বাতিল করা হয়েছে।`,
+      });
+      setTimeout(() => setCardRenewalNotice(null), 6500);
+    } finally {
+      setIsRenewingClassCards(false);
+    }
+  };
 
   // Compute exact 4-cards-per-A4-page chunks (2x2 grid layout OR 2 fold-units for duplex)
   interface IdCardPrintSlot {
@@ -3627,7 +3872,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                 </div>
 
                 {/* Live Feedback Banner */}
-                {scannerFeedback && (
+                {scannerFeedback && !expiredCardAlert && (
                   <div
                     className={`p-3.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between border ${
                       scannerFeedback.includes('✓')
@@ -3653,6 +3898,94 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                         <span>ভয়েস পুনরায় শুনুন</span>
                       </button>
                     )}
+                  </div>
+                )}
+
+                {/* Dedicated Expired ID Card Rejection Alert Banner */}
+                {expiredCardAlert && (
+                  <div
+                    role="alert"
+                    data-testid="expired-id-card-alert"
+                    className="p-4 rounded-xl border-2 border-rose-600 bg-rose-50 text-rose-950 space-y-3 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        {expiredCardAlert.student?.avatarUrl ? (
+                          <div className="w-14 h-16 rounded-lg border-2 border-rose-600 overflow-hidden bg-white shrink-0">
+                            <img
+                              src={expiredCardAlert.student.avatarUrl}
+                              alt={expiredCardAlert.student.nameBn}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                            <ShieldAlert className="w-6 h-6" />
+                          </div>
+                        )}
+
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-sm sm:text-base font-extrabold text-rose-900 leading-snug">
+                            মেয়াদোত্তীর্ণ আইডি কার্ড — স্ক্যান গ্রহণ করা হয়নি
+                          </div>
+                          {expiredCardAlert.student && (
+                            <div className="text-xs font-bold text-slate-900 tabular-nums">
+                              {expiredCardAlert.student.nameBn} · {expiredCardAlert.classNameBn || ''} · রোল{' '}
+                              {toBengaliRoll(expiredCardAlert.student.roll)} · কার্ডের শেষ মেয়াদ:{' '}
+                              <span className="text-rose-700">{expiredCardAlert.expiryDateBn}</span>
+                            </div>
+                          )}
+                          <p className="text-xs sm:text-sm font-bold text-rose-800 leading-relaxed">
+                            এই কার্ডের মেয়াদোত্তীর্ণ হয়ে গেছে ({expiredCardAlert.cardYearBn} সালের কার্ড ছিল, শেষ তারিখ:{' '}
+                            {expiredCardAlert.expiryDateBn})।{' '}
+                            <span className="underline">{EXPIRED_ID_CARD_CONTACT_NOTICE_BN}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpiredCardAlert(null);
+                          setScannerFeedback(null);
+                        }}
+                        className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+                        aria-label="সতর্কতা বন্ধ করুন"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-rose-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          unlockMobileAudioAndSpeech(true);
+                          speakBengali(expiredCardAlert.voiceMessageBn, true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>সতর্কতা ভয়েস শুনুন</span>
+                      </button>
+
+                      {restrictedMode !== 'student_only' && expiredCardAlert.student && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = expiredCardAlert.student!;
+                            setIdCardClassFilter(target.classId);
+                            setActiveTab('idcard_generator');
+                            setQuickEditStudent(target);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
+                          <span>অফিস থেকে নতুন কার্ড নবায়ন করুন</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -4693,6 +5026,71 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               </div>
             </div>
 
+            {/* Card Validity & Annual Renewal Control Strip */}
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-indigo-700" />
+                    <span>আইডি কার্ডের বাৎসরিক মেয়াদ ও নবায়ন ব্যবস্থা</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5 tabular-nums">
+                    <span>প্রতি বছরের কার্ড ৩১ ডিসেম্বর রাত পর্যন্ত সক্রিয় থাকে (আজ: {formatIdCardExpiryDateBn(getSchoolTodayIsoDate())})</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold text-emerald-800">
+                      সক্রিয়: {toBengaliNumber(idCardValiditySummary.activeCount)} জন
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className={`font-bold ${idCardValiditySummary.expiredCount > 0 ? 'text-rose-700' : 'text-slate-600'}`}>
+                      মেয়াদোত্তীর্ণ: {toBengaliNumber(idCardValiditySummary.expiredCount)} জন
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs font-bold text-slate-700">নতুন কার্ডের বছর:</label>
+                  <select
+                    value={idCardIssueYear}
+                    onChange={(e) => setIdCardIssueYear(e.target.value)}
+                    className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 tabular-nums"
+                  >
+                    {['২০২৫', '২০২৬', '২০২৭', '২০২৮'].map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr} (মেয়াদ ৩১ ডিসে, {yr})
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={isRenewingClassCards || idCardFilteredStudents.length === 0}
+                    onClick={handleRenewFilteredIdCards}
+                    className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                    title="নির্বাচিত শ্রেণির সকলের নতুন বছরের QR ইস্যু করুন এবং পুরানো বছরের কার্ড স্থায়ীভাবে বাতিল করুন"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRenewingClassCards ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isRenewingClassCards
+                        ? 'নবায়ন চলছে...'
+                        : `${idCardIssueYear} সালের জন্য কার্ড নবায়ন (${toBengaliNumber(idCardFilteredStudents.length)} জন)`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {cardRenewalNotice && (
+                <div
+                  className={`p-2.5 rounded-lg text-xs font-bold border ${
+                    cardRenewalNotice.ok
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-rose-50 border-rose-300 text-rose-950'
+                  }`}
+                >
+                  {cardRenewalNotice.message}
+                </div>
+              )}
+            </div>
+
             {/* Direct Photo Upload & Management Bar for Selected Class */}
             <div className="p-3.5 bg-gradient-to-r from-indigo-50 to-blue-50 border-2 border-indigo-200 rounded-xl space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4890,7 +5288,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                     schoolInfo={schoolInfo}
                                     side="front"
                                     orientation={idCardOrientation}
-                                    academicYear={selectedYear || '২০২৬'}
+                                    academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                                   />
                                 </div>
                                 <div className="w-0 self-stretch border-r-2 border-dashed border-slate-400 z-10 mx-0 my-1 pointer-events-none" />
@@ -4901,7 +5299,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                     schoolInfo={schoolInfo}
                                     side="back"
                                     orientation={idCardOrientation}
-                                    academicYear={selectedYear || '২০২৬'}
+                                    academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                                   />
                                 </div>
                               </div>
@@ -4935,7 +5333,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                 schoolInfo={schoolInfo}
                                 side={slot.side}
                                 orientation={idCardOrientation}
-                                academicYear={selectedYear || '২০২৬'}
+                                academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                                 onPhotoUpload={handleIdCardPhotoUpload}
                                 onEditDetails={(target) => setQuickEditStudent(target)}
                               />
@@ -4962,23 +5360,49 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               {idCardFilteredStudents.map((std) => {
                 const cls = classes.find((c) => c.id === std.classId);
                 const classNameBn = cls?.nameBn || 'শ্রেণি';
+                const stdCardValidity = evaluateStudentIdCardValidity(std, {
+                  overrideCardAcademicYear:
+                    std.idCardValidUntil || std.idCardIssuedYear ? undefined : idCardIssueYear,
+                });
 
                 return (
                   <div
                     key={std.id}
-                    className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3 transition hover:shadow-md flex flex-col justify-between"
+                    className={`bg-white rounded-2xl p-4 sm:p-5 border shadow-sm space-y-3 transition hover:shadow-md flex flex-col justify-between ${
+                      stdCardValidity.isExpired ? 'border-rose-300' : 'border-slate-200'
+                    }`}
                   >
                     {/* Student Info Top Banner */}
-                    <div className="no-print flex items-center justify-between pb-2 border-b border-slate-100 text-xs">
-                      <div className="flex items-center space-x-2">
+                    <div className="no-print flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-bold text-slate-900 font-serif text-sm">{std.nameBn}</span>
-                        <span className="bg-indigo-100 text-indigo-900 font-mono font-bold px-2 py-0.2 rounded text-[11px]">
-                          রোল: {toBengaliRoll(std.roll)}
+                        <span className="text-slate-600 font-mono tabular-nums text-[11px]">
+                          রোল {toBengaliRoll(std.roll)} · {classNameBn}
                         </span>
-                        <span className="text-slate-500 font-medium">({classNameBn})</span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span
+                          className={`text-[11px] font-bold tabular-nums ${
+                            stdCardValidity.isExpired ? 'text-rose-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {stdCardValidity.isExpired
+                            ? `মেয়াদোত্তীর্ণ (${stdCardValidity.expiryCompactBn})`
+                            : `মেয়াদ: ${stdCardValidity.expiryCompactBn}`}
+                        </span>
                       </div>
 
                       <div className="flex items-center gap-2">
+                        {stdCardValidity.isExpired && (
+                          <button
+                            type="button"
+                            onClick={() => handleRenewSingleStudentCard(std, idCardIssueYear)}
+                            className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white font-bold text-[10.5px] rounded-lg transition flex items-center gap-1 cursor-pointer"
+                            title={`${idCardIssueYear} সালের জন্য কার্ডটি নবায়ন করুন`}
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>নবায়ন ({idCardIssueYear})</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setQuickEditStudent(std)}
@@ -5021,7 +5445,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                               schoolInfo={schoolInfo}
                               side="front"
                               orientation={idCardOrientation}
-                              academicYear={selectedYear || '২০২৬'}
+                              academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                               onPhotoUpload={handleIdCardPhotoUpload}
                               onEditDetails={(target) => setQuickEditStudent(target)}
                             />
@@ -5041,7 +5465,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                               schoolInfo={schoolInfo}
                               side="back"
                               orientation={idCardOrientation}
-                              academicYear={selectedYear || '২০২৬'}
+                              academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                               onPhotoUpload={handleIdCardPhotoUpload}
                               onEditDetails={(target) => setQuickEditStudent(target)}
                             />
@@ -5060,7 +5484,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side={idCardSideView}
                             orientation={idCardOrientation}
-                            academicYear={selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                             onPhotoUpload={handleIdCardPhotoUpload}
                             onEditDetails={(target) => setQuickEditStudent(target)}
                           />
@@ -5107,7 +5531,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side="front"
                             orientation={idCardOrientation}
-                            academicYear={selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                           />
                         </div>
                         <div className="id-card-fold-center-line"></div>
@@ -5118,7 +5542,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side="back"
                             orientation={idCardOrientation}
-                            academicYear={selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                           />
                         </div>
                       </div>
@@ -5148,7 +5572,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side={slot.side}
                             orientation={idCardOrientation}
-                            academicYear={selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
                           />
                         </div>
                       </div>
@@ -5331,12 +5755,18 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         const totalEvents = scannerAuditLogs.length;
         const matchedCount = scannerAuditLogs.filter((e) => e.outcome === 'matched').length;
         const ambiguousCount = scannerAuditLogs.filter((e) => e.outcome === 'ambiguous').length;
-        const rejectedCount = scannerAuditLogs.filter((e) => e.outcome === 'rejected').length;
+        const rejectedCount = scannerAuditLogs.filter(
+          (e) => e.outcome === 'rejected' || e.outcome === 'expired'
+        ).length;
 
         const searchLower = scannerAuditSearchQuery.trim().toLowerCase();
         const filteredAuditLogs = scannerAuditLogs.filter((entry) => {
-          if (scannerAuditOutcomeFilter !== 'all' && entry.outcome !== scannerAuditOutcomeFilter) {
-            return false;
+          if (scannerAuditOutcomeFilter !== 'all') {
+            if (scannerAuditOutcomeFilter === 'rejected') {
+              if (entry.outcome !== 'rejected' && entry.outcome !== 'expired') return false;
+            } else if (entry.outcome !== scannerAuditOutcomeFilter) {
+              return false;
+            }
           }
           if (scannerAuditSourceFilter !== 'all' && entry.source !== scannerAuditSourceFilter) {
             return false;
@@ -5752,6 +6182,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
                                   <AlertTriangle className="w-3 h-3 text-amber-600" />
                                   দ্বিধা / আটকানো
+                                </span>
+                              ) : entry.outcome === 'expired' ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-900 bg-rose-100 border border-rose-300 px-2 py-0.5 rounded">
+                                  <ShieldAlert className="w-3 h-3 text-rose-700" />
+                                  মেয়াদোত্তীর্ণ
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
@@ -6346,6 +6781,46 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                       placeholder="অভিভাবকের 'আইডি কার্ড ও পাসওয়ার্ড' ট্যাব থেকে কপি করা UID বসান"
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-[11px] text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                     />
+                  </div>
+
+                  <div className="col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200">
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">
+                        আইডি কার্ডের শিক্ষাবর্ষ (মেয়াদ বছর)
+                      </label>
+                      <select
+                        value={quickEditStudent.idCardIssuedYear || quickEditStudent.academicYear || '২০২৬'}
+                        onChange={(e) => {
+                          const yr = e.target.value;
+                          setQuickEditStudent({
+                            ...quickEditStudent,
+                            academicYear: yr,
+                            idCardIssuedYear: yr,
+                            idCardValidUntil: computeIdCardExpiryIso(yr),
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-900"
+                      >
+                        {['২০২৫', '২০২৬', '২০২৭', '২০২৮'].map((yr) => (
+                          <option key={yr} value={yr}>
+                            {yr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-700 font-bold mb-1">
+                        মেয়াদের শেষ তারিখ (৩১ ডিসেম্বর পর্যন্ত)
+                      </label>
+                      <div className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-800 tabular-nums">
+                        {formatIdCardExpiryDateBn(
+                          computeIdCardExpiryIso(
+                            quickEditStudent.idCardIssuedYear || quickEditStudent.academicYear,
+                            quickEditStudent.idCardValidUntil
+                          )
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

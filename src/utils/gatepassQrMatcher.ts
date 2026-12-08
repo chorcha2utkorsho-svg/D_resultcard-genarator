@@ -1,13 +1,23 @@
 import { SchoolClass, Student } from '../types';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliRoll } from './bengali';
+import {
+  EXPIRED_ID_CARD_CONTACT_NOTICE_BN,
+  extractQrExpiryIso,
+  formatIdCardExpiryDateBn,
+  getSchoolTodayIsoDate,
+  stripQrExpirySuffix,
+} from './idCardValidity';
 
 export interface GatepassMatchResult {
   student: Student | null;
   extractedToken?: string;
+  extractedExpiryIso?: string;
   isExamAttendanceQr?: boolean;
+  isRetiredQr?: boolean;
   matchedBy?:
     | 'exam_qr'
     | 'security_qr'
+    | 'retired_qr'
     | 'default_sec_qr'
     | 'legacy_qr'
     | 'portal_id'
@@ -18,6 +28,7 @@ export interface GatepassMatchResult {
     | 'unique_roll'
     | 'name';
   reason?:
+    | 'expired_card'
     | 'ambiguous_roll'
     | 'ambiguous_name'
     | 'ambiguous_phone'
@@ -34,6 +45,10 @@ export function describeMatchRuleBn(ruleOrReason?: string): string {
       return 'এডমিট কার্ড বিশেষ পরীক্ষা উপস্থিতি QR কোড মিল';
     case 'security_qr':
       return 'সিকিউরিটি QR কোড (সরাসরি ইউনিক মিল)';
+    case 'retired_qr':
+      return 'নবায়নকৃত/পুরানো বছরের বাতিল আইডি কার্ড QR টোকেন';
+    case 'expired_card':
+      return 'মেয়াদোত্তীর্ণ আইডি কার্ড ব্লক করা হয়েছে';
     case 'default_sec_qr':
       return 'ক্যানোনিক্যাল SEC QR টোকেন মিল';
     case 'legacy_qr':
@@ -91,36 +106,52 @@ function cleanZeroWidthAndTrim(val: string): string {
   return (val || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
 }
 
-function extractEmbeddedToken(rawTrimmed: string): { token: string; isExamQr: boolean } {
-  const examQrMatch = rawTrimmed.match(/DLIKON-EXAM\|([^|\s]+)/i);
+function extractEmbeddedToken(rawTrimmed: string): {
+  token: string;
+  isExamQr: boolean;
+  extractedExpiryIso?: string;
+} {
+  const extractedExpiryIso = extractQrExpiryIso(rawTrimmed) || undefined;
+  const cleanedRaw = stripQrExpirySuffix(rawTrimmed);
+
+  const examQrMatch = cleanedRaw.match(/DLIKON-EXAM\|([^|\s]+)/i);
   if (examQrMatch && examQrMatch[1]) {
     return {
       token: cleanZeroWidthAndTrim(examQrMatch[1]),
       isExamQr: true,
+      extractedExpiryIso,
     };
   }
   // Handle full URL QR payloads such as https://.../?guardian=std_...
-  const guardianMatch = rawTrimmed.match(/[?&]guardian=([^&#\s]+)/i);
+  const guardianMatch = cleanedRaw.match(/[?&]guardian=([^&#\s]+)/i);
   if (guardianMatch && guardianMatch[1]) {
     try {
-      return { token: cleanZeroWidthAndTrim(decodeURIComponent(guardianMatch[1])), isExamQr: false };
+      return {
+        token: cleanZeroWidthAndTrim(decodeURIComponent(guardianMatch[1])),
+        isExamQr: false,
+        extractedExpiryIso,
+      };
     } catch {
-      return { token: cleanZeroWidthAndTrim(guardianMatch[1]), isExamQr: false };
+      return {
+        token: cleanZeroWidthAndTrim(guardianMatch[1]),
+        isExamQr: false,
+        extractedExpiryIso,
+      };
     }
   }
-  const dlikonMatch = rawTrimmed.match(/(DLIKON-(?:SEC-)?[A-Z0-9_]+-\d+-[A-Z0-9]+)/i);
+  const dlikonMatch = cleanedRaw.match(/(DLIKON-(?:SEC-)?[A-Z0-9_]+-\d+-[A-Z0-9]+)/i);
   if (dlikonMatch && dlikonMatch[1]) {
-    return { token: dlikonMatch[1].trim(), isExamQr: false };
+    return { token: dlikonMatch[1].trim(), isExamQr: false, extractedExpiryIso };
   }
-  const stdMatch = rawTrimmed.match(/(std_[a-z0-9_]+)/i);
+  const stdMatch = cleanedRaw.match(/(std_[a-z0-9_]+)/i);
   if (stdMatch && stdMatch[1]) {
-    return { token: stdMatch[1].trim(), isExamQr: false };
+    return { token: stdMatch[1].trim(), isExamQr: false, extractedExpiryIso };
   }
-  const portalMatch = rawTrimmed.match(/\b(DL-[A-Z0-9]+-\d{1,3})\b/i);
+  const portalMatch = cleanedRaw.match(/\b(DL-[A-Z0-9]+-\d{1,3})\b/i);
   if (portalMatch && portalMatch[1]) {
-    return { token: portalMatch[1].trim(), isExamQr: false };
+    return { token: portalMatch[1].trim(), isExamQr: false, extractedExpiryIso };
   }
-  return { token: rawTrimmed, isExamQr: false };
+  return { token: cleanedRaw, isExamQr: false, extractedExpiryIso };
 }
 
 function formatAmbiguousList(matches: Student[], classes: SchoolClass[]): string {
@@ -152,20 +183,23 @@ export function matchStudentByQrOrQuery(
     return { student: null, extractedToken: rawTrimmed, reason: 'not_found' };
   }
 
-  const { token: candidateRaw, isExamQr } = extractEmbeddedToken(rawTrimmed);
+  const { token: candidateRaw, isExamQr, extractedExpiryIso } = extractEmbeddedToken(rawTrimmed);
   const q = normalizeBengaliDigits(candidateRaw).toLowerCase().trim();
-  const rawQ = normalizeBengaliDigits(rawTrimmed).toLowerCase().trim();
+  const rawQ = normalizeBengaliDigits(stripQrExpirySuffix(rawTrimmed)).toLowerCase().trim();
   const cleanDigitsQ = q.replace(/\D/g, '');
   const withToken = (res: GatepassMatchResult): GatepassMatchResult => ({
     ...res,
     extractedToken: candidateRaw,
+    ...(extractedExpiryIso ? { extractedExpiryIso } : {}),
     ...(isExamQr ? { isExamAttendanceQr: true } : {}),
     ...(isExamQr && res.student ? { matchedBy: 'exam_qr' } : {}),
   });
 
-  // Pass 1: Strict uniqueness-checked exact identifiers (QR -> canonical QR -> ID -> portal ID -> birthReg)
+  // Pass 1: Strict uniqueness-checked exact identifiers (active QR -> retired QR -> canonical QR -> ID -> portal ID -> birthReg)
   const securityQrHits = students.filter(
-    (s) => s.securityQrCode && cleanZeroWidthAndTrim(s.securityQrCode).toLowerCase() === q
+    (s) =>
+      s.securityQrCode &&
+      cleanZeroWidthAndTrim(stripQrExpirySuffix(s.securityQrCode)).toLowerCase() === q
   );
   if (securityQrHits.length === 1) {
     return withToken({ student: securityQrHits[0], matchedBy: 'security_qr' });
@@ -176,6 +210,22 @@ export function matchStudentByQrOrQuery(
       reason: 'ambiguous_id',
       ambiguousMatches: securityQrHits,
       errorMessage: `⚠️ এই QR কোডটি একাধিক শিক্ষার্থীর প্রোফাইলে পাওয়া গেছে (${formatAmbiguousList(securityQrHits, classes)})।`,
+    });
+  }
+
+  // Retired QR tokens from previously renewed cards must still resolve the student so the scanner gives an explicit expired notice
+  const retiredQrHits = students.filter(
+    (s) =>
+      Array.isArray(s.retiredSecurityQrCodes) &&
+      s.retiredSecurityQrCodes.some(
+        (oldTok) => cleanZeroWidthAndTrim(stripQrExpirySuffix(oldTok)).toLowerCase() === q
+      )
+  );
+  if (retiredQrHits.length === 1) {
+    return withToken({
+      student: retiredQrHits[0],
+      matchedBy: 'retired_qr',
+      isRetiredQr: true,
     });
   }
 
@@ -255,23 +305,33 @@ export function matchStudentByQrOrQuery(
     }
   }
 
-  // Pass 2: Structured DLIKON QR token parsing (handles cards printed before a roll update in the same class)
+  // Pass 2: Structured DLIKON QR token parsing (handles cards printed before a roll/class update)
   const structuredDlikonMatch = q.match(/^dlikon-(?:sec-)?([a-z0-9_]+)-(\d+)-([a-z0-9]{4,})$/i);
   if (structuredDlikonMatch) {
     const [, tokenClass, tokenRoll, tokenSuffix] = structuredDlikonMatch;
     const suffixMatches = students.filter((s) => {
       const idTail = (s.id.split('_').pop() || '').toLowerCase();
-      const storedQrTail = s.securityQrCode ? (s.securityQrCode.split('-').pop() || '').toLowerCase() : '';
+      const storedQrTail = s.securityQrCode
+        ? (stripQrExpirySuffix(s.securityQrCode).split('-').pop() || '').toLowerCase()
+        : '';
       return idTail === tokenSuffix || storedQrTail === tokenSuffix;
     });
     if (suffixMatches.length === 1) {
       const candidate = suffixMatches[0];
       const sameClass = (candidate.classId || '').toLowerCase() === tokenClass;
       const sameRoll = String(candidate.roll) === String(Number(tokenRoll));
-      // Require sameClass (or exact both) so cross-class same roll never falsely triggers
-      if (sameClass || (sameRoll && sameClass)) {
+      // Require sameClass (or expired QR payload carrying explicit expiry so promoted student's old card still blocks with student info)
+      if (sameClass || (sameRoll && sameClass) || Boolean(extractedExpiryIso)) {
         return withToken({ student: candidate, matchedBy: 'id_suffix_class_roll' });
       }
+    }
+
+    if (extractedExpiryIso && getSchoolTodayIsoDate() > extractedExpiryIso) {
+      return withToken({
+        student: null,
+        reason: 'expired_card',
+        errorMessage: `⛔ এই আইডি কার্ডটির মেয়াদোত্তীর্ণ হয়ে গেছে (শেষ তারিখ: ${formatIdCardExpiryDateBn(extractedExpiryIso)})! ${EXPIRED_ID_CARD_CONTACT_NOTICE_BN}`,
+      });
     }
 
     return withToken({
@@ -300,6 +360,14 @@ export function matchStudentByQrOrQuery(
           errorMessage: `⚠️ ইউনিক আইডি (${targetPortal}) একাধিক শিক্ষার্থীর সাথে মিলেছে: ${formatAmbiguousList(hits, classes)}। সঠিক শিক্ষার্থী নির্বাচন করুন।`,
         });
       }
+    }
+
+    if (extractedExpiryIso && getSchoolTodayIsoDate() > extractedExpiryIso) {
+      return withToken({
+        student: null,
+        reason: 'expired_card',
+        errorMessage: `⛔ এই আইডি কার্ডটির মেয়াদোত্তীর্ণ হয়ে গেছে (শেষ তারিখ: ${formatIdCardExpiryDateBn(extractedExpiryIso)})! ${EXPIRED_ID_CARD_CONTACT_NOTICE_BN}`,
+      });
     }
 
     return withToken({

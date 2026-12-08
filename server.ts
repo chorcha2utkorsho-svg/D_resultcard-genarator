@@ -21,6 +21,10 @@ import {
   isWeakOrDefaultPin,
 } from './src/utils/credentialGenerator.ts';
 import { computeExamDetailsForScan, isExamQrPayload } from './src/utils/examRoutine.ts';
+import {
+  evaluateStudentIdCardValidity,
+  stripQrExpirySuffix,
+} from './src/utils/idCardValidity.ts';
 import { resolveLinkedChildrenForAccount } from './src/utils/linkedChildren.ts';
 import {
   decodePortableInviteToken,
@@ -2095,7 +2099,8 @@ async function startServer() {
               (s) =>
                 s &&
                 s.securityQrCode &&
-                String(s.securityQrCode).trim().toUpperCase() === String(log.securityQrCode).trim().toUpperCase()
+                stripQrExpirySuffix(String(s.securityQrCode)).toUpperCase() ===
+                  stripQrExpirySuffix(String(log.securityQrCode)).toUpperCase()
             )
           : undefined) ||
         (log.classId && log.studentRoll !== undefined
@@ -2129,6 +2134,34 @@ async function startServer() {
       const classObj = classesList.find((c) => c && c.id === resolvedClassId);
       const resolvedClassNameBn = log.classNameBn || classObj?.nameBn || 'শ্রেণি';
       const resolvedStudentNameBn = matchedStudent?.nameBn || log.studentNameBn || 'শিক্ষার্থী';
+
+      const rawScannedCardPayload = String(log.rawQrPayload || log.securityQrCode || '');
+      const cardValidity = evaluateStudentIdCardValidity(
+        matchedStudent || {
+          id: resolvedStudentId,
+          nameBn: resolvedStudentNameBn,
+          classId: resolvedClassId,
+          roll: Number.isFinite(resolvedRollNum) ? Number(resolvedRollNum) : 0,
+          academicYear: resolvedAcademicYear,
+          securityQrCode: log.securityQrCode,
+        },
+        {
+          rawScannedPayload: rawScannedCardPayload,
+          isExamAttendanceQr: isExamAttendanceScan,
+        }
+      );
+
+      if (!cardValidity.isValid) {
+        return res.status(403).json({
+          success: false,
+          expired: true,
+          reasonCode: cardValidity.reasonCode,
+          expiryIso: cardValidity.expiryIso,
+          expiryDateBn: cardValidity.expiryDateBn,
+          cardYearBn: cardValidity.cardYearBn,
+          message: cardValidity.messageBn,
+        });
+      }
 
       let resolvedExamDetails = log.examDetails || undefined;
       if (isExamAttendanceScan && !resolvedExamDetails) {

@@ -104,6 +104,9 @@ export interface Student {
 
   // ডিজিটাল সিকিউরিটি ও স্মার্ট আইডি কিউআর কোড
   securityQrCode?: string; // সিকিউর কিউআর কোড টোকেন
+  idCardIssuedYear?: string; // ইস্যুকৃত শিক্ষাবর্ষ (যেমন: '২০২৬')
+  idCardValidUntil?: string; // আইডি কার্ডের মেয়াদের শেষ তারিখ (ISO: 'YYYY-MM-DD', যেমন: '2026-12-31')
+  retiredSecurityQrCodes?: string[]; // নবায়নের পর বাতিল হওয়া পূর্ববর্তী বছরের QR টোকেনসমূহ
 }
 
 export interface DreamGalleryPhoto {
@@ -326,7 +329,7 @@ export type ScannerAuditSource =
   | 'quick_button'
   | 'disambiguation_pick';
 
-export type ScannerAuditOutcome = 'matched' | 'ambiguous' | 'rejected';
+export type ScannerAuditOutcome = 'matched' | 'ambiguous' | 'rejected' | 'expired';
 
 export interface ScannerAuditCandidateSummary {
   id: string;

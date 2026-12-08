@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import QRCode from 'qrcode';
 import { SchoolInfo, Student } from '../types';
 import { getStudentPortalId, toBengaliRoll, toBengaliNumber } from '../utils/bengali';
+import { buildIdCardQrPayload, evaluateStudentIdCardValidity } from '../utils/idCardValidity';
 import { SchoolLogo } from './SchoolLogo';
 import { User, ShieldCheck, Phone, Camera, Edit3, Users, MapPin } from 'lucide-react';
 
@@ -91,9 +92,11 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
 
   const activeLogo = customLogoUrl || schoolInfo.logoUrl;
   const activePrincipalSig = principalSignatureUrl || schoolInfo.principalSignatureUrl;
-  const qrPayload =
-    student.securityQrCode ||
-    `DLIKON-SEC-${(student.classId || 'CLS').toUpperCase()}-${student.roll}-${student.id.slice(-4).toUpperCase()}`;
+  const qrPayload = buildIdCardQrPayload(student, academicYear);
+  const cardValidity = evaluateStudentIdCardValidity(student, {
+    overrideCardAcademicYear:
+      student.idCardValidUntil || student.idCardIssuedYear ? undefined : academicYear,
+  });
 
   useEffect(() => {
     let isMounted = true;
@@ -451,6 +454,12 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
                 </div>
               )}
 
+              {cardValidity.isExpired && (
+                <div className="absolute top-0.5 inset-x-0.5 bg-rose-700/95 text-white text-[6.5px] font-black text-center py-0.2 rounded shadow-xs pointer-events-none">
+                  মেয়াদোত্তীর্ণ
+                </div>
+              )}
+
               {onPhotoUpload && (
                 <div className="no-print absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white transition duration-150">
                   <Camera className="w-4 h-4 text-amber-300" />
@@ -569,7 +578,15 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           }}
         >
           <span>শিক্ষা • মূল্যবোধ • সাফল্য</span>
-          <span className="text-indigo-900 font-sans">মেয়াদ: {academicYear}</span>
+          <span
+            className={`font-sans tabular-nums ${
+              cardValidity.isExpired ? 'text-rose-700 font-black' : 'text-indigo-900'
+            }`}
+          >
+            {cardValidity.isExpired
+              ? `মেয়াদ শেষ: ${cardValidity.expiryCompactBn}`
+              : `মেয়াদ: ${cardValidity.expiryCompactBn}`}
+          </span>
         </div>
 
         {/* Hidden input for uploading student photo */}
@@ -835,6 +852,11 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
                 <span className="text-[7px] font-bold block text-slate-500">ছবি নেই</span>
               </div>
             )}
+            {cardValidity.isExpired && (
+              <div className="absolute top-0.5 inset-x-0.5 bg-rose-700/95 text-white text-[6.5px] font-black text-center py-0.2 rounded pointer-events-none">
+                মেয়াদোত্তীর্ণ
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -878,7 +900,11 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
 
       <div className="border-t border-slate-200 px-2 py-0.5 bg-slate-50 text-[7px] flex items-center justify-between text-slate-600 font-bold">
         <span>শিক্ষা • মূল্যবোধ • সাফল্য</span>
-        <span>মেয়াদ: {academicYear}</span>
+        <span className={`tabular-nums ${cardValidity.isExpired ? 'text-rose-700 font-black' : 'text-indigo-900'}`}>
+          {cardValidity.isExpired
+            ? `মেয়াদোত্তীর্ণ (${cardValidity.expiryCompactBn})`
+            : `মেয়াদ: ${cardValidity.expiryCompactBn} পর্যন্ত`}
+        </span>
       </div>
 
       {onPhotoUpload && (

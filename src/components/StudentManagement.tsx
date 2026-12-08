@@ -44,6 +44,12 @@ import { useSchool } from '../context/SchoolContext';
 import { DreamGalleryPhoto, ExplicitPhotoClearFlags, PhotoIntegrityReport, Student } from '../types';
 import { DREAM_CAREER_PRESETS } from '../data/dreamCareerGallery';
 import { toBengaliNumber, toBengaliRoll, formatBengaliDate, getStudentPortalId } from '../utils/bengali';
+import {
+  computeIdCardExpiryIso,
+  formatIdCardExpiryDateBn,
+  parseAcademicYearNumber,
+  stripQrExpirySuffix,
+} from '../utils/idCardValidity';
 import { generateUniquePin6, isWeakOrDefaultPin } from '../utils/credentialGenerator';
 import { SchoolLogo } from './SchoolLogo';
 import { BulkStudentRegistration } from './BulkStudentRegistration';
@@ -187,6 +193,9 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
 
     // ডিজিটাল সিকিউরিটি
     securityQrCode: '',
+    idCardIssuedYear: '২০২৬',
+    idCardValidUntil: '2026-12-31',
+    retiredSecurityQrCodes: [] as string[],
     dreamGallery: [] as DreamGalleryPhoto[],
   };
 
@@ -376,8 +385,16 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
       fatherName: student.fatherName || student.fatherNameBn || '',
       motherName: student.motherName || student.motherNameBn || '',
 
-      // সিকিউরিটি কোড
+      // সিকিউরিটি কোড ও কার্ড মেয়াদ
       securityQrCode: student.securityQrCode || `DLIKON-SEC-${student.classId.toUpperCase()}-${student.roll}-${student.id.slice(-4).toUpperCase()}`,
+      idCardIssuedYear: student.idCardIssuedYear || student.academicYear || '২০২৬',
+      idCardValidUntil: computeIdCardExpiryIso(
+        student.idCardIssuedYear || student.academicYear || '২০২৬',
+        student.idCardValidUntil
+      ),
+      retiredSecurityQrCodes: Array.isArray(student.retiredSecurityQrCodes)
+        ? student.retiredSecurityQrCodes
+        : [],
       dreamGallery: student.dreamGallery || [],
     });
     setDreamDraftCareer(student.futurePlan?.dreamCareer || DREAM_CAREER_PRESETS[0].careerTag);
@@ -2554,26 +2571,74 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const yrNum = parseAcademicYearNumber(formData.idCardIssuedYear || formData.academicYear) || 2026;
+                          const yrBn = toBengaliNumber(yrNum);
+                          const prevToken = stripQrExpirySuffix(formData.securityQrCode).toUpperCase();
+                          const nextRetired = Array.from(
+                            new Set([
+                              ...(formData.retiredSecurityQrCodes || []),
+                              ...(prevToken ? [prevToken] : []),
+                            ])
+                          ).slice(-12);
                           setFormData({
                             ...formData,
-                            securityQrCode: `DLIKON-SEC-${formData.classId.toUpperCase()}-${formData.roll}-${Date.now().toString(36).slice(-4).toUpperCase()}`,
-                          })
-                        }
-                        className="text-xs text-indigo-400 hover:text-indigo-300 font-bold flex items-center gap-1"
+                            securityQrCode: `DLIKON-SEC-${formData.classId.toUpperCase()}-${formData.roll}-Y${String(yrNum).slice(-2)}${Date.now().toString(36).slice(-4).toUpperCase()}`,
+                            idCardIssuedYear: yrBn,
+                            idCardValidUntil: `${yrNum}-12-31`,
+                            retiredSecurityQrCodes: nextRetired,
+                          });
+                        }}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 font-bold flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3 h-3" />
-                        <span>নতুন টোকেন পুনরায় জেনারেট করুন</span>
+                        <span>নতুন টোকেন পুনরায় জেনারেট করুন (পুরানো কার্ড বাতিল হবে)</span>
                       </button>
+
+                      <div className="pt-2 border-t border-slate-700/80 grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            কার্ড ইস্যু শিক্ষাবর্ষ:
+                          </label>
+                          <select
+                            value={formData.idCardIssuedYear || formData.academicYear || '২০২৬'}
+                            onChange={(e) => {
+                              const yrStr = e.target.value;
+                              setFormData({
+                                ...formData,
+                                idCardIssuedYear: yrStr,
+                                idCardValidUntil: computeIdCardExpiryIso(yrStr),
+                              });
+                            }}
+                            className="w-full bg-slate-800 border border-slate-700 text-white font-bold text-xs p-2 rounded-lg"
+                          >
+                            {['২০২৫', '২০২৬', '২০২৭', '২০২৮'].map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            মেয়াদের শেষ তারিখ:
+                          </label>
+                          <div className="bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[11px] p-2 rounded-lg">
+                            {formatIdCardExpiryDateBn(
+                              computeIdCardExpiryIso(formData.idCardIssuedYear || formData.academicYear, formData.idCardValidUntil)
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 text-xs text-slate-300 space-y-1.5">
                       <div className="font-bold text-emerald-400 flex items-center gap-1">
                         <CheckCircle className="w-3.5 h-3.5" />
-                        <span>ভয়েস ও গেটপাস রেডি</span>
+                        <span>স্বয়ংক্রিয় মেয়াদোত্তীর্ণ সুরক্ষা চালু</span>
                       </div>
                       <p className="text-[11px] leading-relaxed text-slate-400">
-                        এই শিক্ষার্থীর আইডি কার্ড ডিজিটাল সিকিউরিটি মডিউলে স্ক্যান করলেই তাৎক্ষণিক স্বয়ংক্রিয় বাংলা ভয়েস মেসেজ প্রচার হবে এবং অভিভাবকের ফোনে লাইভ নোটিশ যাবে।
+                        প্রতি শিক্ষাবর্ষের কার্ড সেই বছরের ৩১ ডিসেম্বর পর্যন্ত সক্রিয় থাকে। পরের বছর ১ জানুয়ারি থেকে বা নতুন টোকেন ইস্যু করলে পুরানো কার্ড স্ক্যান হওয়া বন্ধ হয়ে যাবে এবং অফিস কক্ষে যোগাযোগের বার্তা দেখাবে।
                       </p>
                     </div>
                   </div>

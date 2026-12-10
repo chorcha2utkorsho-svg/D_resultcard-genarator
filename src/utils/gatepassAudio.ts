@@ -15,12 +15,43 @@ export const DEFAULT_DAILY_SCHEDULE: DailyScheduleConfig = {
   dismissalTimeBn: 'বিকাল চারটায়',
 };
 
+const LEGACY_LONG_SCANNER_TEMPLATES = new Set([
+  'আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহ {name}, স্বাগতম! শৃঙ্খলা, শান্ত মন, শেখার আগ্রহই তোমার সব। তোমার চূড়ান্ত সাফল্য কামনা করছি {name}।',
+  'আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহ {name}, বিদায়! শৃঙ্খলা ও শান্ত মন নিয়ে নিরাপদে বাড়ি ফিরে যাও। তোমার চূড়ান্ত সাফল্য কামনা করছি {name}।',
+]);
+
 export const DEFAULT_SCANNER_VOICE_SETTINGS: ScannerVoiceSettings = {
-  entryMessageTemplate:
-    'আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহ {name}, স্বাগতম! শৃঙ্খলা, শান্ত মন, শেখার আগ্রহই তোমার সব। তোমার চূড়ান্ত সাফল্য কামনা করছি {name}।',
-  exitMessageTemplate:
-    'আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহ {name}, বিদায়! শৃঙ্খলা ও শান্ত মন নিয়ে নিরাপদে বাড়ি ফিরে যাও। তোমার চূড়ান্ত সাফল্য কামনা করছি {name}।',
+  entryMessageTemplate: '{name}, ধন্যবাদ।',
+  exitMessageTemplate: '{name}, ধন্যবাদ।',
 };
+
+function isLegacyLongScannerTemplate(template?: string | null): boolean {
+  if (!template) return false;
+  const trimmed = template.trim();
+  return (
+    LEGACY_LONG_SCANNER_TEMPLATES.has(trimmed) ||
+    trimmed.includes('শৃঙ্খলা, শান্ত মন, শেখার আগ্রহই তোমার সব') ||
+    trimmed.includes('তোমার চূড়ান্ত সাফল্য কামনা করছি')
+  );
+}
+
+export function normalizeScannerVoiceSettings(
+  settings?: Partial<ScannerVoiceSettings> | null
+): ScannerVoiceSettings {
+  const rawEntry = settings?.entryMessageTemplate?.trim();
+  const rawExit = settings?.exitMessageTemplate?.trim();
+  return {
+    entryMessageTemplate:
+      rawEntry && !isLegacyLongScannerTemplate(rawEntry)
+        ? rawEntry
+        : DEFAULT_SCANNER_VOICE_SETTINGS.entryMessageTemplate,
+    exitMessageTemplate:
+      rawExit && !isLegacyLongScannerTemplate(rawExit)
+        ? rawExit
+        : DEFAULT_SCANNER_VOICE_SETTINGS.exitMessageTemplate,
+    ...(settings?.updatedAt ? { updatedAt: settings.updatedAt } : {}),
+  };
+}
 
 export function buildScannerVoiceMessage(
   student: Pick<Student, 'nameBn' | 'roll'>,
@@ -28,20 +59,11 @@ export function buildScannerVoiceMessage(
   action: 'entry' | 'exit',
   settings?: Partial<ScannerVoiceSettings> | null
 ): string {
-  const defaultTemplate =
-    action === 'entry'
-      ? DEFAULT_SCANNER_VOICE_SETTINGS.entryMessageTemplate
-      : DEFAULT_SCANNER_VOICE_SETTINGS.exitMessageTemplate;
-
-  const rawTemplate =
-    action === 'entry'
-      ? settings?.entryMessageTemplate
-      : settings?.exitMessageTemplate;
-
+  const normalized = normalizeScannerVoiceSettings(settings);
   const template =
-    typeof rawTemplate === 'string' && rawTemplate.trim()
-      ? rawTemplate.trim()
-      : defaultTemplate;
+    action === 'entry'
+      ? normalized.entryMessageTemplate
+      : normalized.exitMessageTemplate;
 
   const studentName = student.nameBn || 'শিক্ষার্থী';
   const studentRoll = toBengaliRoll(student.roll || 1);

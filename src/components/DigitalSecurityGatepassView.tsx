@@ -97,6 +97,7 @@ import {
   getGuardianAudioStatus,
   getPendingBlockedSpeech,
   getSharedAudioContext,
+  normalizeScannerVoiceSettings,
   playAlarmChime,
   playScannerBeep,
   playSilentAudioTrack,
@@ -620,7 +621,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   );
 
   const activeScannerVoiceSettings = useMemo(
-    () => schoolInfo.scannerVoiceSettings || DEFAULT_SCANNER_VOICE_SETTINGS,
+    () => normalizeScannerVoiceSettings(schoolInfo.scannerVoiceSettings),
     [schoolInfo.scannerVoiceSettings]
   );
 
@@ -702,9 +703,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       : undefined;
 
     const voiceMsg = isExamMode
-      ? computedExamDetails
-        ? `${student.nameBn}, ${computedExamDetails.subjectNameBn} (${computedExamDetails.todayOrder}ম পরীক্ষা)-এ তোমার উপস্থিতি নিশ্চিত হয়েছে। পরীক্ষার জন্য শুভকামনা!`
-        : `${student.nameBn}, তোমার পরীক্ষায় উপস্থিতি নিশ্চিত হয়েছে। মনোযোগ দিয়ে পরীক্ষা দাও, শুভকামনা!`
+      ? `${student.nameBn || 'শিক্ষার্থী'}, ধন্যবাদ।`
       : buildScannerVoiceMessage(
           student,
           classNameBn,
@@ -1095,13 +1094,14 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     });
     setEtiquetteSpeechError(null);
     setScannerFeedback(
-      `✓ ${student.nameBn} (${classNameBn}, রোল ${toBengaliRoll(student.roll)}) — সালাম জানানো হয়েছে ও আজকের হাজিরা এটেনডেন্স এপে সংরক্ষিত!`
+      `✓ ${student.nameBn} (${classNameBn}, রোল ${toBengaliRoll(student.roll)}) — ধন্যবাদ জানানো হয়েছে ও আজকের হাজিরা এটেনডেন্স এপে সংরক্ষিত!`
     );
 
-    // 3. Play Bengali Warm Salam & Good Wishes Announcement on School Scanner Device
+    // 3. Immediately speak concise name + thank-you on School Scanner Device
     if (options.forceVoice || voiceEnabled) {
       speakBengali(voiceMsg, Boolean(options.forceVoice), {
-        delayMs: soundBeepEnabled && !options.skipBeep ? 120 : 0,
+        delayMs: soundBeepEnabled && !options.skipBeep ? 60 : 0,
+        studentNameBn: student.nameBn,
       });
     }
 
@@ -6860,7 +6860,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             })
           : null;
         const previewAudioText = isPendingExam
-          ? buildGuardianVoiceMessage(pendingStd, 'entry', pendingExamDetails)
+          ? `${pendingStd.nameBn || 'শিক্ষার্থী'}, ধন্যবাদ।`
           : buildScannerVoiceMessage(
               pendingStd,
               pendingScanConfirmation.classNameBn,

@@ -1,6 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Edit3, FileText, Printer, ShieldAlert, User, X } from 'lucide-react';
-import { SchoolInfo, StaffAccount } from '../types';
+import {
+  Award,
+  CheckCircle2,
+  Edit3,
+  FileText,
+  Lock,
+  Printer,
+  ShieldAlert,
+  ShieldCheck,
+  User,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  SchoolInfo,
+  StaffAccount,
+  StaffCertificateDetails,
+  StaffCertificateType,
+  StaffRequisition,
+} from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { toBengaliNumber } from '../utils/bengali';
 import {
@@ -9,102 +27,43 @@ import {
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
 import {
+  buildDefaultCertificateBodyText,
+  buildDefaultCertificateRefNo,
+  CERTIFICATE_TITLES,
+} from '../utils/staffCertificate';
+import {
   getStaffProfileCompleteness,
   isValidStaffImageRef,
 } from '../utils/staffProfile';
 
-export type StaffCertificateType =
-  | 'experience'
-  | 'service'
-  | 'character'
-  | 'partner_recognition';
+export type { StaffCertificateType };
+
+export type StaffCertificateModalMode =
+  | 'official_issuer'
+  | 'approved_staff_copy'
+  | 'draft_locked_preview'
+  | 'principal_review';
 
 interface StaffCertificateModalProps {
   staff: StaffAccount;
   schoolInfo: SchoolInfo;
   principalSignatureUrl?: string;
   principalNameBn?: string;
+  mode?: StaffCertificateModalMode;
+  approvedRequisition?: StaffRequisition | null;
+  reviewPendingRequisition?: StaffRequisition | null;
+  onPrincipalApproveCertificate?: (
+    req: StaffRequisition,
+    updatedDetails: StaffCertificateDetails,
+    reviewNote?: string
+  ) => Promise<void>;
+  onPrincipalRejectCertificate?: (
+    req: StaffRequisition,
+    reviewNote?: string
+  ) => Promise<void>;
+  isReviewBusy?: boolean;
   onClose: () => void;
   onOpenProfileEditor?: (staff: StaffAccount) => void;
-}
-
-const CERTIFICATE_TITLES: Record<
-  StaffCertificateType,
-  { label: string; headingBn: string; subHeadingEn: string }
-> = {
-  experience: {
-    label: 'অভিজ্ঞতা প্রত্যয়নপত্র',
-    headingBn: 'অভিজ্ঞতা ও কর্মদক্ষতা প্রত্যয়নপত্র',
-    subHeadingEn: 'EXPERIENCE & SERVICE CERTIFICATE',
-  },
-  service: {
-    label: 'কর্মরত প্রত্যয়ন / পরিচয় সনদ',
-    headingBn: 'কর্মরত পরিচয় ও দায়িত্ব প্রত্যয়নপত্র',
-    subHeadingEn: 'CERTIFICATE OF CURRENT EMPLOYMENT',
-  },
-  character: {
-    label: 'চারিত্রিক ও দক্ষতা প্রশংসাপত্র',
-    headingBn: 'চারিত্রিক ও কর্মনিষ্ঠা প্রশংসাপত্র',
-    subHeadingEn: 'CHARACTER & MERIT TESTIMONIAL',
-  },
-  partner_recognition: {
-    label: 'উদ্যোক্তা / প্রবাসী অংশীদার সনদ',
-    headingBn: 'প্রতিষ্ঠাতা শিক্ষা উদ্যোক্তা ও অংশীদারিত্ব সনদ',
-    subHeadingEn: 'FOUNDING EDUCATION ENTREPRENEUR RECOGNITION',
-  },
-};
-
-function buildDefaultBodyText(
-  staff: StaffAccount,
-  type: StaffCertificateType,
-  schoolName: string
-): string {
-  const designation = staff.isExpatInvestor
-    ? 'প্রবাসী শিক্ষা উদ্যোক্তা ও অংশীদার'
-    : normalizeStaffDesignation(staff.designationBn);
-  const fatherLine = staff.fatherOrHusbandName?.trim()
-    ? `পিতা/স্বামী: ${staff.fatherOrHusbandName.trim()}`
-    : '';
-  const motherLine = staff.motherName?.trim()
-    ? `মাতা: ${staff.motherName.trim()}`
-    : '';
-  const parentClause = [fatherLine, motherLine].filter(Boolean).join(', ');
-  const identityStr = parentClause ? ` (${parentClause})` : '';
-  const joiningStr = staff.joiningDate?.trim()
-    ? toBengaliNumber(staff.joiningDate.trim())
-    : 'প্রতিষ্ঠালগ্ন';
-  const qualStr = staff.qualification?.trim()
-    ? ` তাঁর শিক্ষাগত যোগ্যতা: ${staff.qualification.trim()}।`
-    : '';
-  const subjectStr = staff.subjectSpecialty?.trim()
-    ? ` তিনি বিশেষভাবে ${staff.subjectSpecialty.trim()} বিষয়ে/ক্ষেত্রে দায়িত্ব পালন করছেন।`
-    : '';
-  const expYears =
-    typeof staff.experienceYears === 'number' && staff.experienceYears > 0
-      ? ` অত্র প্রতিষ্ঠানে তাঁর মোট ${toBengaliNumber(staff.experienceYears)} বছরের সক্রিয় অভিজ্ঞতা রয়েছে।`
-      : '';
-
-  if (type === 'partner_recognition') {
-    const countryClause = staff.expatCountry?.trim()
-      ? ` (${staff.expatCountry.trim()} প্রবাসী)`
-      : '';
-    return `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${staff.nameBn}${identityStr}${countryClause} ${schoolName}-এর একজন সম্মানিত ${designation} (আইডি: ${staff.staffCode})। তিনি ${joiningStr} তারিখ থেকে অত্র প্রতিষ্ঠানের অবকাঠামোগত উন্নয়ন, শিক্ষার মানোন্নয়ন এবং সুশাসন প্রতিষ্ঠায় সক্রিয় ও নিষ্ঠাবান ভূমিকা পালন করে আসছেন। প্রতিষ্ঠানের প্রতি তাঁর আন্তরিক অবদান, নৈতিক দৃঢ়তা এবং উন্নয়নমূলক সহযোগিতা অত্যন্ত প্রশংসনীয়। আমরা তাঁর উত্তরোত্তর সমৃদ্ধি ও সুস্বাস্থ্য কামনা করি।`;
-  }
-
-  if (type === 'service') {
-    return `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${staff.nameBn}${identityStr} বর্তমানে ${schoolName}-এ '${designation}' পদে (আইডি নং: ${staff.staffCode}${
-      staff.indexNo ? `, ইনডেক্স নং: ${staff.indexNo}` : ''
-    }) নিয়মিত ও সক্রিয়ভাবে কর্মরত আছেন। তিনি ${joiningStr} তারিখ থেকে অত্র প্রতিষ্ঠানে নিষ্ঠা, সময়ানুবর্তিতা ও দায়িত্বশীলতার সাথে তাঁর অর্পিত দায়িত্ব পালন করে আসছেন।${qualStr}${subjectStr} প্রতিষ্ঠান সংক্রান্ত সকল দাপ্তরিক প্রয়োজনে এই প্রত্যয়নপত্রটি ব্যবহার করা যাবে।`;
-  }
-
-  if (type === 'character') {
-    return `এই মর্মে সাদরে প্রশংসা ও প্রত্যয়ন করা যাচ্ছে যে, ${staff.nameBn}${identityStr} ${schoolName}-এর '${designation}' (আইডি: ${staff.staffCode}) হিসেবে ${joiningStr} তারিখ থেকে দায়িত্ব পালন করছেন। আমার জানা মতে, তিনি অত্যন্ত সৎ, নম্র, বিনয়ী ও উন্নত নৈতিক চরিত্রের অধিকারী। তাঁর কর্মদক্ষতা, নিয়মানুবর্তিতা এবং শিক্ষার্থী ও সহকর্মীদের সাথে সৌহার্দ্যপূর্ণ আচরণ প্রশংসার দাবিদার।${qualStr} অত্র প্রতিষ্ঠানের নিয়ম-শৃঙ্খলা পরিপন্থী কোনো কর্মকাণ্ডে তিনি কখনো জড়িত ছিলেন না।`;
-  }
-
-  // experience
-  return `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${staff.nameBn}${identityStr} ${schoolName}-এ '${designation}' পদে (স্টাফ আইডি: ${staff.staffCode}${
-    staff.indexNo ? `, ইনডেক্স: ${staff.indexNo}` : ''
-  }) ${joiningStr} তারিখ থেকে অত্যন্ত দক্ষতা ও সুনামের সাথে দায়িত্ব পালন করে আসছেন।${expYears}${qualStr}${subjectStr} দায়িত্ব পালনকালে তিনি সময়ানুবর্তিতা, সততা এবং প্রাতিষ্ঠানিক শৃঙ্খলার অনন্য দৃষ্টান্ত স্থাপন করেছেন। তাঁর পেশাগত দক্ষতা ও চরিত্র অত্যন্ত সন্তোষজনক। আমরা তাঁর কর্মজীবনের সর্বাঙ্গীণ সাফল্য কামনা করি।`;
 }
 
 export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
@@ -112,40 +71,108 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
   schoolInfo,
   principalSignatureUrl,
   principalNameBn = 'মিতু আক্তার',
+  mode = 'official_issuer',
+  approvedRequisition,
+  reviewPendingRequisition,
+  onPrincipalApproveCertificate,
+  onPrincipalRejectCertificate,
+  isReviewBusy = false,
   onClose,
   onOpenProfileEditor,
 }) => {
   const categoryKey = resolveStaffCategoryKey(staff, staff.designationBn);
+  const activeRequisition = reviewPendingRequisition || approvedRequisition || null;
+  const reqDetails = activeRequisition?.certificateDetails;
+
   const defaultType: StaffCertificateType =
-    categoryKey === 'education_entrepreneur' || staff.isExpatInvestor
+    reqDetails?.certificateType ||
+    (categoryKey === 'education_entrepreneur' || staff.isExpatInvestor
       ? 'partner_recognition'
-      : 'experience';
+      : 'experience');
 
   const todayIso = getDhakaTodayIso();
   const [certType, setCertType] = useState<StaffCertificateType>(defaultType);
   const [refNo, setRefNo] = useState(
-    `DLMA/CERT/${todayIso.slice(0, 4)}/${staff.staffCode.replace(/[^A-Z0-9]/gi, '')}`
+    reqDetails?.refNo || buildDefaultCertificateRefNo(staff, todayIso)
   );
-  const [issueDate, setIssueDate] = useState(todayIso);
-  const [includePhoto, setIncludePhoto] = useState(true);
+  const [issueDate, setIssueDate] = useState(reqDetails?.issueDate || todayIso);
+  const [includePhoto, setIncludePhoto] = useState(
+    reqDetails?.includePhoto !== undefined ? reqDetails.includePhoto : true
+  );
   const [bodyText, setBodyText] = useState(() =>
-    buildDefaultBodyText(staff, defaultType, schoolInfo.name || 'ডি-লিকন মডেল একাডেমী')
+    reqDetails?.bodyText?.trim()
+      ? reqDetails.bodyText
+      : buildDefaultCertificateBodyText(
+          staff,
+          defaultType,
+          schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'
+        )
   );
+  const [principalReviewNote, setPrincipalReviewNote] = useState('');
 
+  const isApprovedCopy = mode === 'approved_staff_copy';
+  const isDraftLocked = mode === 'draft_locked_preview';
+  const isPrincipalReview = mode === 'principal_review';
+  const isFieldsLocked = isApprovedCopy || isDraftLocked;
+
+  // Keep modal synced if opening/updating a specific requisition
   useEffect(() => {
-    setBodyText(
-      buildDefaultBodyText(staff, certType, schoolInfo.name || 'ডি-লিকন মডেল একাডেমী')
-    );
-  }, [staff, certType, schoolInfo.name]);
+    if (reqDetails) {
+      const t = reqDetails.certificateType || defaultType;
+      setCertType(t);
+      setRefNo(reqDetails.refNo || buildDefaultCertificateRefNo(staff, todayIso));
+      setIssueDate(reqDetails.issueDate || todayIso);
+      setIncludePhoto(reqDetails.includePhoto !== undefined ? reqDetails.includePhoto : true);
+      setBodyText(
+        reqDetails.bodyText?.trim()
+          ? reqDetails.bodyText
+          : buildDefaultCertificateBodyText(
+              staff,
+              t,
+              schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'
+            )
+      );
+    }
+  }, [activeRequisition?.id]);
+
+  // Only auto-regenerate default narrative in editable issuer / review mode when changing certificate type manually
+  const handleCertTypeChange = (nextType: StaffCertificateType) => {
+    setCertType(nextType);
+    if (!isFieldsLocked) {
+      setBodyText(
+        buildDefaultCertificateBodyText(
+          staff,
+          nextType,
+          schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'
+        )
+      );
+    }
+  };
 
   const completeness = useMemo(() => getStaffProfileCompleteness(staff), [staff]);
   const hasPhoto = isValidStaffImageRef(staff.avatarUrl);
   const activeSig = principalSignatureUrl || schoolInfo.principalSignatureUrl;
-  const certMeta = CERTIFICATE_TITLES[certType];
+  const certMeta = CERTIFICATE_TITLES[certType] || CERTIFICATE_TITLES.experience;
+
+  const isStrictlyApproved =
+    mode === 'official_issuer' ||
+    (isApprovedCopy && approvedRequisition?.status === 'approved');
+
+  const isPrintLocked = !isStrictlyApproved;
 
   const handlePrint = () => {
+    if (isPrintLocked) return;
     window.print();
   };
+
+  const approvedPrincipalDisplay =
+    reqDetails?.approvedByPrincipalName ||
+    approvedRequisition?.reviewedByNameBn ||
+    principalNameBn;
+
+  const approvedDateDisplay = reqDetails?.approvedAt
+    ? toBengaliNumber(reqDetails.approvedAt.slice(0, 10))
+    : toBengaliNumber(issueDate);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs overflow-y-auto p-3 sm:p-6 print:p-0 print:bg-white print:static print:overflow-visible">
@@ -154,20 +181,45 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
         <div className="no-print bg-white rounded-2xl border border-slate-200 p-4 shadow-lg space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-                <Award className="w-5 h-5" />
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  isApprovedCopy
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : isDraftLocked
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {isApprovedCopy ? (
+                  <ShieldCheck className="w-5 h-5" />
+                ) : isDraftLocked ? (
+                  <Lock className="w-5 h-5" />
+                ) : (
+                  <Award className="w-5 h-5" />
+                )}
               </div>
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  অভিজ্ঞতা প্রত্যয়ন ও সনদপত্র — {staff.nameBn}
+                  {isPrincipalReview
+                    ? `প্রত্যয়নপত্র যাচাই ও অনুমোদন — ${staff.nameBn}`
+                    : isDraftLocked
+                    ? `প্রত্যয়নপত্রের খসড়া প্রিভিউ (প্রিন্ট লক) — ${staff.nameBn}`
+                    : `অভিজ্ঞতা প্রত্যয়ন ও সনদপত্র — ${staff.nameBn}`}
                 </h2>
                 <p className="text-xs text-slate-600">
-                  মাস্টার প্রোফাইল থেকে ছবি, পিতা-মাতার নাম, এনআইডি, যোগদানের তারিখ ও স্বাক্ষর স্বয়ংক্রিয়ভাবে যুক্ত হয়েছে
+                  {isApprovedCopy
+                    ? `প্রিন্সিপাল কর্তৃক অনুমোদিত ও স্বাক্ষরিত (${approvedPrincipalDisplay}) · প্রিন্ট ও PDF ডাউনলোড সক্রিয়`
+                    : isDraftLocked
+                    ? 'প্রিন্সিপালের চূড়ান্ত অনুমোদনের আগে এই সনদটি প্রিন্ট বা ডাউনলোড করা যাবে না'
+                    : isPrincipalReview
+                    ? 'আবেদনকারীর তথ্য, স্মারক নং ও বক্তব্য যাচাই করে অনুমোদন দিলে শিক্ষক প্রিন্ট করতে পারবেন'
+                    : 'মাস্টার প্রোফাইল থেকে ছবি, পিতা-মাতার নাম, এনআইডি, যোগদানের তারিখ ও স্বাক্ষর স্বয়ংক্রিয়ভাবে যুক্ত হয়েছে'}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              {onOpenProfileEditor && (
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenProfileEditor && !isApprovedCopy && (
                 <button
                   type="button"
                   onClick={() => onOpenProfileEditor(staff)}
@@ -177,14 +229,37 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
                   <span>প্রোফাইল এডিট</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="px-4 py-2 rounded-xl bg-[#0F1E3D] hover:bg-slate-800 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <Printer className="w-4 h-4" />
-                <span>A4 প্রিন্ট / PDF সেভ</span>
-              </button>
+
+              {!isPrincipalReview && (
+                <button
+                  type="button"
+                  disabled={isPrintLocked}
+                  onClick={handlePrint}
+                  title={
+                    isPrintLocked
+                      ? 'প্রিন্সিপাল অনুমোদন করার পর প্রিন্ট বাটন সক্রিয় হবে'
+                      : 'A4 প্রিন্ট বা PDF সেভ করুন'
+                  }
+                  className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-xs ${
+                    isPrintLocked
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed border border-slate-300'
+                      : 'bg-[#0F1E3D] hover:bg-slate-800 text-amber-300 cursor-pointer'
+                  }`}
+                >
+                  {isPrintLocked ? (
+                    <>
+                      <Lock className="w-4 h-4" />
+                      <span>প্রিন্ট লক (অনুমোদন প্রয়োজন)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="w-4 h-4" />
+                      <span>A4 প্রিন্ট / PDF সেভ</span>
+                    </>
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onClose}
@@ -196,16 +271,113 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
             </div>
           </div>
 
+          {isApprovedCopy && approvedRequisition && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>
+                  <strong>প্রিন্সিপাল অনুমোদিত অফিসিয়াল কপি:</strong> স্মারক নং{' '}
+                  <span className="font-mono font-bold">{refNo}</span> · তারিখ:{' '}
+                  <span className="tabular-nums font-semibold">{approvedDateDisplay}</span> · অনুমোদনকারী:{' '}
+                  <strong>{approvedPrincipalDisplay}</strong>
+                </span>
+              </div>
+              {reqDetails?.purposeBn && (
+                <span className="text-[11px] font-semibold text-emerald-800">
+                  কারণ: {reqDetails.purposeBn}
+                </span>
+              )}
+            </div>
+          )}
+
+          {isDraftLocked && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex items-center gap-2 text-xs text-amber-950">
+              <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                এটি শুধুমাত্র প্রিভিউ খসড়া। অধ্যক্ষ (প্রিন্সিপাল) রিকুইজিশনটি অনুমোদন করার পরই স্বাক্ষর ও স্মারক নং যুক্ত হয়ে প্রিন্টযোগ্য অফিসিয়াল কপি আনলক হবে।
+              </span>
+            </div>
+          )}
+
+          {isPrincipalReview && reviewPendingRequisition && (
+            <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-indigo-950">
+                  <span className="font-bold">আবেদনকারীর উদ্দেশ্য / কারণ: </span>
+                  <span>
+                    {reqDetails?.purposeBn || reviewPendingRequisition.description}
+                  </span>
+                </div>
+                <span className="font-semibold text-indigo-800">
+                  আবেদন আইডি: {reviewPendingRequisition.requestedByStaffCode || staff.staffCode}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={principalReviewNote}
+                  onChange={(e) => setPrincipalReviewNote(e.target.value)}
+                  maxLength={250}
+                  placeholder="প্রিন্সিপালের মন্তব্য বা নির্দেশনা (ঐচ্ছিক; প্রত্যাখ্যান করলে কারণ লিখুন)..."
+                  className="flex-1 px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
+                />
+                <div className="flex items-center gap-2 shrink-0">
+                  {onPrincipalApproveCertificate && (
+                    <button
+                      type="button"
+                      disabled={isReviewBusy}
+                      onClick={() =>
+                        onPrincipalApproveCertificate(
+                          reviewPendingRequisition,
+                          {
+                            certificateType: certType,
+                            purposeBn: reqDetails?.purposeBn || reviewPendingRequisition.description,
+                            refNo: refNo.trim() || buildDefaultCertificateRefNo(staff, issueDate),
+                            issueDate,
+                            bodyText: bodyText.trim(),
+                            includePhoto,
+                          },
+                          principalReviewNote.trim() || undefined
+                        )
+                      }
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{isReviewBusy ? 'সংরক্ষণ হচ্ছে...' : 'প্রিন্সিপাল অনুমোদন ও স্বাক্ষর দিন'}</span>
+                    </button>
+                  )}
+                  {onPrincipalRejectCertificate && (
+                    <button
+                      type="button"
+                      disabled={isReviewBusy}
+                      onClick={() =>
+                        onPrincipalRejectCertificate(
+                          reviewPendingRequisition,
+                          principalReviewNote.trim() || undefined
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>প্রত্যাখ্যান</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {!completeness.isCertificateReady || !hasPhoto ? (
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
                   {hasPhoto ? '' : 'ছবি ও '}
-                  প্রোফাইলের কিছু তথ্য এখনো অসম্পূর্ণ ({toBengaliNumber(completeness.percentage)}% সম্পূর্ণ)। প্রিন্ট করার আগে প্রোফাইল সম্পূর্ণ করলে সনদে সব তথ্য দেখাবে।
+                  প্রোফাইলের কিছু তথ্য এখনো অসম্পূর্ণ ({toBengaliNumber(completeness.percentage)}% সম্পূর্ণ)। প্রোফাইল সম্পূর্ণ করলে সনদে সব তথ্য দেখাবে।
                 </span>
               </div>
-              {onOpenProfileEditor && (
+              {onOpenProfileEditor && !isApprovedCopy && (
                 <button
                   type="button"
                   onClick={() => onOpenProfileEditor(staff)}
@@ -217,76 +389,82 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
             </div>
           ) : null}
 
-          {/* Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                সনদের ধরন
-              </label>
-              <select
-                value={certType}
-                onChange={(e) => setCertType(e.target.value as StaffCertificateType)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900 bg-white"
-              >
-                {Object.entries(CERTIFICATE_TITLES).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                স্মারক নং
-              </label>
-              <input
-                type="text"
-                value={refNo}
-                onChange={(e) => setRefNo(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                প্রদানের তারিখ
-              </label>
-              <input
-                type="date"
-                value={issueDate}
-                onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900"
-              />
-            </div>
-            <div className="flex items-end">
-              <label className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includePhoto}
-                  onChange={(e) => setIncludePhoto(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                <span>সদস্যের পাসপোর্ট ছবি যুক্ত করুন</span>
-              </label>
-            </div>
-          </div>
+          {/* Controls (Locked/Read-only for teachers when viewing approved copy or locked draft) */}
+          {!isFieldsLocked && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    সনদের ধরন
+                  </label>
+                  <select
+                    value={certType}
+                    onChange={(e) => handleCertTypeChange(e.target.value as StaffCertificateType)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900 bg-white"
+                  >
+                    {Object.entries(CERTIFICATE_TITLES).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    স্মারক নং
+                  </label>
+                  <input
+                    type="text"
+                    value={refNo}
+                    onChange={(e) => setRefNo(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    প্রদানের তারিখ
+                  </label>
+                  <input
+                    type="date"
+                    value={issueDate}
+                    onChange={(e) => setIssueDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <label className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includePhoto}
+                      onChange={(e) => setIncludePhoto(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>সদস্যের পাসপোর্ট ছবি যুক্ত করুন</span>
+                  </label>
+                </div>
+              </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-              <FileText className="w-3.5 h-3.5" />
-              <span>প্রত্যয়নপত্রের মূল বক্তব্য (প্রয়োজনে সম্পাদনা করুন)</span>
-            </label>
-            <textarea
-              rows={3}
-              value={bodyText}
-              onChange={(e) => setBodyText(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
-            />
-          </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>প্রত্যয়নপত্রের মূল বক্তব্য (প্রয়োজনে সম্পাদনা করুন)</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={bodyText}
+                  onChange={(e) => setBodyText(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
+                />
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Printable A4 Certificate Sheet */}
+        {/* Printable A4 Certificate Sheet (Hidden in print mode if unapproved!) */}
         <div
-          className="bg-white mx-auto shadow-2xl print:shadow-none print:w-full relative"
+          className={`bg-white mx-auto shadow-2xl print:shadow-none print:w-full relative ${
+            isPrintLocked ? 'print:hidden select-none' : ''
+          }`}
           style={{
             width: '210mm',
             minHeight: '280mm',
@@ -295,8 +473,25 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
             fontFamily: "'Kalpurush', 'Hind Siliguri', serif",
           }}
         >
+          {/* Draft Watermark Overlay when not yet approved */}
+          {isDraftLocked && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center overflow-hidden"
+            >
+              <div className="-rotate-24 border-4 border-rose-600/35 bg-white/75 px-8 py-4 rounded-2xl text-center shadow-sm">
+                <div className="text-2xl sm:text-3xl font-bold text-rose-700/65">
+                  খসড়া প্রিভিউ — প্রিন্টযোগ্য নয়
+                </div>
+                <div className="text-xs font-sans font-bold text-rose-700/60 mt-1">
+                  অধ্যক্ষ (প্রিন্সিপাল) অনুমোদন না করা পর্যন্ত এটি আন-অফিসিয়াল
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Ornamental Double Border Frame */}
-          <div className="border-4 border-[#091e42] p-1.5 h-full min-h-[256mm] flex flex-col justify-between">
+          <div className="border-4 border-[#091e42] p-1.5 h-full min-h-[256mm] flex flex-col justify-between relative z-10">
             <div className="border-2 border-amber-600/80 p-6 sm:p-8 flex-1 flex flex-col justify-between">
               <div>
                 {/* Institutional Letterhead */}
@@ -323,7 +518,10 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
                 {/* Ref & Date */}
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-800 mt-3 mb-5">
                   <div>
-                    স্মারক নং: <span className="font-mono font-bold">{refNo}</span>
+                    স্মারক নং:{' '}
+                    <span className="font-mono font-bold">
+                      {isDraftLocked ? 'অপেক্ষমান (অনুমোদনের পর নির্ধারিত হবে)' : refNo}
+                    </span>
                   </div>
                   <div>
                     তারিখ: <span className="tabular-nums font-bold">{toBengaliNumber(issueDate)}</span>
@@ -448,18 +646,28 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
 
               {/* Signatures & Official Seal Footer */}
               <div className="pt-14 flex items-end justify-between gap-6">
-                <div className="text-center w-48">
-                  <div className="h-12 flex items-end justify-center">
-                    <span className="text-[11px] text-slate-400 italic">কার্যালয় সীলমোহর</span>
+                <div className="text-center w-56">
+                  <div className="h-12 flex flex-col items-center justify-end pb-1">
+                    {isStrictlyApproved && approvedRequisition ? (
+                      <span className="text-[10px] font-sans font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                        ডিজিটাল অনুমোদন ✓ ({approvedDateDisplay})
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic">কার্যালয় সীলমোহর</span>
+                    )}
                   </div>
                   <div className="border-t border-slate-500 pt-1.5 text-xs font-bold text-slate-800">
                     প্রতিষ্ঠানের সীল ও যাচাইকরণ
                   </div>
                 </div>
 
-                <div className="text-center w-60">
+                <div className="text-center w-64">
                   <div className="h-14 flex items-end justify-center pb-1">
-                    {activeSig && isValidStaffImageRef(activeSig) ? (
+                    {isDraftLocked ? (
+                      <span className="text-[11px] font-sans font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded">
+                        অধ্যক্ষের স্বাক্ষর অপেক্ষমান
+                      </span>
+                    ) : activeSig && isValidStaffImageRef(activeSig) ? (
                       <img
                         src={activeSig}
                         alt="অধ্যক্ষের স্বাক্ষর"
@@ -470,7 +678,9 @@ export const StaffCertificateModal: React.FC<StaffCertificateModalProps> = ({
                     )}
                   </div>
                   <div className="border-t border-slate-700 pt-1.5">
-                    <div className="text-sm font-bold text-[#091e42]">{principalNameBn}</div>
+                    <div className="text-sm font-bold text-[#091e42]">
+                      {isApprovedCopy ? approvedPrincipalDisplay : principalNameBn}
+                    </div>
                     <div className="text-xs font-semibold text-slate-700">
                       প্রিন্সিপাল, {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
                     </div>

@@ -1004,11 +1004,30 @@ export interface StudentHandwritingAssessment {
   updatedAt: string;
 }
 
+export type StaffCertificateType =
+  | 'experience'
+  | 'service'
+  | 'character'
+  | 'partner_recognition';
+
+export interface StaffCertificateDetails {
+  certificateType: StaffCertificateType;
+  purposeBn?: string;
+  refNo?: string;
+  issueDate?: string;
+  bodyText?: string;
+  includePhoto?: boolean;
+  approvedAt?: string;
+  approvedByPrincipalName?: string;
+  approvedByStaffCode?: string;
+}
+
 export type RequisitionCategory =
   | 'recruitment'
   | 'purchase'
   | 'maintenance'
-  | 'budget_other';
+  | 'budget_other'
+  | 'certificate';
 
 export type StaffRequisitionStatus = 'pending' | 'approved' | 'rejected';
 
@@ -1026,6 +1045,7 @@ export interface StaffRequisition {
   status: StaffRequisitionStatus;
   reviewedByNameBn?: string;
   reviewNote?: string;
+  certificateDetails?: StaffCertificateDetails;
   createdAt: string;
   updatedAt: string;
 }

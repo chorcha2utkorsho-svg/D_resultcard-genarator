@@ -103,7 +103,7 @@ export const DashboardWidget: React.FC<DashboardWidgetProps> = ({ onNavigate }) 
         : 0;
 
       const avgTotalMarks = evaluatedCount > 0
-        ? Math.round(evaluatedResults.reduce((sum, r) => sum + r.grandTotalObtained, 0) / evaluatedCount)
+        ? Number((evaluatedResults.reduce((sum, r) => sum + r.grandTotalObtained, 0) / evaluatedCount).toFixed(1))
         : 0;
 
       const avgPercentage = evaluatedCount > 0

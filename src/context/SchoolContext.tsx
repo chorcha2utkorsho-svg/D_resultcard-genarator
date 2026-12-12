@@ -182,8 +182,10 @@ import {
   isWeakOrDefaultPin,
 } from '../utils/credentialGenerator';
 import {
+  computeSubjectMarksSplit,
   mergeExamRecordsMaps,
   normalizeAndComputeSubjectMark,
+  roundMarkClean,
 } from '../utils/examRecordsMerge';
 
 export interface PendingMarkDelta {
@@ -615,12 +617,14 @@ interface SchoolContextType {
     requestedByNameBn: string;
     requestedByDesignationBn: string;
     requestedByStaffCode?: string;
+    certificateDetails?: import('../types').StaffCertificateDetails;
   }) => Promise<StaffRequisition | null>;
   reviewStaffRequisition: (
     requisitionId: string,
     status: 'approved' | 'rejected',
     reviewedByNameBn?: string,
-    reviewNote?: string
+    reviewNote?: string,
+    certificateDetails?: import('../types').StaffCertificateDetails
   ) => Promise<StaffRequisition | null>;
   cancelStaffRequisition: (requisitionId: string, staffId?: string) => Promise<boolean>;
   addStaffActivity: (params: {
@@ -784,7 +788,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [classes, setClasses] = useState<SchoolClass[]>(() => {
     try {
       const saved = localStorage.getItem(`${STORAGE_KEY}_classes`);
-      return saved ? JSON.parse(saved) : DEFAULT_CLASSES;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+      return DEFAULT_CLASSES;
     } catch {
       return DEFAULT_CLASSES;
     }
@@ -2171,6 +2179,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       requestedByNameBn: string;
       requestedByDesignationBn: string;
       requestedByStaffCode?: string;
+      certificateDetails?: import('../types').StaffCertificateDetails;
     }): Promise<StaffRequisition | null> => {
       if (!params.requestedByStaffId || !params.title.trim() || !params.description.trim()) {
         return null;
@@ -2189,6 +2198,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         requestedByNameBn: params.requestedByNameBn,
         requestedByDesignationBn: normalizeStaffDesignation(params.requestedByDesignationBn),
         requestedByStaffCode: params.requestedByStaffCode,
+        ...(params.category === 'certificate' && params.certificateDetails
+          ? { certificateDetails: params.certificateDetails }
+          : {}),
         status: 'pending',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -2196,9 +2208,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const res = await safeFetchJson('/api/staff/requisitions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify({ type: 'submit_requisition', payload: draft }),
       });
+
+      if (res.reachable && !res.ok) {
+        return null;
+      }
 
       const savedReq: StaffRequisition =
         res.reachable && res.ok && res.data?.requisition ? res.data.requisition : draft;
@@ -2207,7 +2223,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStaffRequisitions(res.data.staffRequisitions);
         saveLocalStaffRequisitions(res.data.staffRequisitions);
         broadcastStaffRequisitionsLocal(res.data.staffRequisitions, 'submitted');
-      } else {
+      } else if (!res.reachable) {
         setStaffRequisitions((prev) => {
           const next = [savedReq, ...prev].slice(0, 500);
           saveLocalStaffRequisitions(next);
@@ -2225,7 +2241,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       requisitionId: string,
       status: 'approved' | 'rejected',
       reviewedByNameBn = 'প্রিন্সিপাল',
-      reviewNote?: string
+      reviewNote?: string,
+      certificateDetails?: import('../types').StaffCertificateDetails
     ): Promise<StaffRequisition | null> => {
       if (!requisitionId) return null;
       const cleanNote =
@@ -2234,7 +2251,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : undefined;
       const res = await safeFetchJson('/api/staff/requisitions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify({
           type: 'review_requisition',
           payload: {
@@ -2242,9 +2259,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             status,
             reviewedByNameBn,
             ...(cleanNote ? { reviewNote: cleanNote } : {}),
+            ...(certificateDetails ? { certificateDetails } : {}),
           },
         }),
       });
+
+      if (res.reachable && !res.ok) {
+        return null;
+      }
 
       let updatedReq: StaffRequisition | null = null;
       if (res.reachable && res.ok && Array.isArray(res.data?.staffRequisitions)) {
@@ -2252,11 +2274,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStaffRequisitions(res.data.staffRequisitions);
         saveLocalStaffRequisitions(res.data.staffRequisitions);
         broadcastStaffRequisitionsLocal(res.data.staffRequisitions, status);
-      } else {
+      } else if (!res.reachable) {
         const nowIso = new Date().toISOString();
         setStaffRequisitions((prev) => {
           const next = prev.map((r) => {
             if (r.id === requisitionId) {
+              // Do not fake official certificate approvals offline
+              if (r.category === 'certificate') {
+                return r;
+              }
               updatedReq = {
                 ...r,
                 status,
@@ -2283,7 +2309,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!requisitionId) return false;
       const res = await safeFetchJson('/api/staff/requisitions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify({
           type: 'cancel_requisition',
           payload: { requisitionId, ...(staffId ? { staffId } : {}) },
@@ -6554,7 +6580,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         teacherRemarks: '',
       };
 
-      const currentSubjectMark = subjectId ? existing.marks[subjectId] : undefined;
+      const safeExistingMarks =
+        existing.marks && typeof existing.marks === 'object' ? existing.marks : {};
+      const currentSubjectMark = subjectId ? safeExistingMarks[subjectId] : undefined;
       const nextExam =
         markData.examMarks !== undefined
           ? markData.examMarks
@@ -7469,12 +7497,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       classStudents.forEach((std) => {
         const recordId = `${std.id}_${examId}_${academicYear}`;
         const rec = examRecords[recordId];
-        const m = rec?.marks[sub.id]?.totalMarks;
+        const sm = rec?.marks?.[sub.id];
+        const m =
+          sm?.examMarks !== null && sm?.examMarks !== undefined
+            ? computeSubjectMarksSplit(
+                sm.examMarks,
+                sm.monthlyMarks20 ?? null,
+                sub.hasMonthlyExam !== false
+              ).totalMarks
+            : sm?.totalMarks ?? null;
         if (m !== null && m !== undefined && m > maxMark) {
           maxMark = m;
         }
       });
-      subjectHighestMarks[sub.id] = maxMark > 0 ? maxMark : sub.fullMarks;
+      subjectHighestMarks[sub.id] = maxMark > 0 ? roundMarkClean(maxMark) : sub.fullMarks;
     });
 
     // Second pass: Calculate each student's result
@@ -7490,19 +7526,30 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const subjectRows = subjects.map((sub) => {
           totalFullMarks += sub.fullMarks;
-          const subjectMark = record?.marks[sub.id];
+          const subjectMark = record?.marks?.[sub.id];
 
           const obtainedMarks = subjectMark?.examMarks ?? null;
-          const marks80 = subjectMark?.calcMarks80 ?? null;
           const monthly20 = subjectMark?.monthlyMarks20 ?? null;
-          const totalObtained = subjectMark?.totalMarks ?? null;
+          const computedSplit =
+            obtainedMarks !== null && obtainedMarks !== undefined
+              ? computeSubjectMarksSplit(
+                  obtainedMarks,
+                  monthly20,
+                  sub.hasMonthlyExam !== false
+                )
+              : {
+                  calcMarks80: subjectMark?.calcMarks80 ?? null,
+                  totalMarks: subjectMark?.totalMarks ?? null,
+                };
+          const marks80 = computedSplit.calcMarks80;
+          const totalObtained = computedSplit.totalMarks;
           const classHighest = subjectHighestMarks[sub.id] || sub.fullMarks;
 
           let letterGrade = '-';
           let gradePoint = 0;
 
           if (totalObtained !== null && totalObtained !== undefined) {
-            grandTotalObtained += totalObtained;
+            grandTotalObtained = roundMarkClean(grandTotalObtained + totalObtained);
             const res = calculateGrade(totalObtained, sub.fullMarks);
             letterGrade = res.letterGrade;
             gradePoint = res.gradePoint;

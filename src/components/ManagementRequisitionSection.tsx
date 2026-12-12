@@ -6,9 +6,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { RequisitionCategory } from '../types';
+import { RequisitionCategory, StaffCertificateType } from '../types';
 import { toBengaliNumber } from '../utils/bengali';
-import { REQUISITION_CATEGORY_LABELS } from '../utils/staffDesignations';
+import { getDhakaTodayIso, REQUISITION_CATEGORY_LABELS } from '../utils/staffDesignations';
+import { CERTIFICATE_TITLES } from '../utils/staffCertificate';
 
 interface ManagementRequisitionSectionProps {
   staffId: string;
@@ -34,6 +35,7 @@ export const ManagementRequisitionSection: React.FC<ManagementRequisitionSection
   } = useSchool();
 
   const [category, setCategory] = useState<RequisitionCategory>('purchase');
+  const [certType, setCertType] = useState<StaffCertificateType>('experience');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [estimatedCost, setEstimatedCost] = useState('');
@@ -84,18 +86,32 @@ export const ManagementRequisitionSection: React.FC<ManagementRequisitionSection
       return;
     }
     const parsedCost = Number(estimatedCost);
+    const todayIso = getDhakaTodayIso();
     setIsSubmitting(true);
     try {
       const created = await submitStaffRequisition({
         category,
         title: title.trim(),
         description: description.trim(),
-        estimatedCost: Number.isFinite(parsedCost) && parsedCost > 0 ? parsedCost : undefined,
+        estimatedCost:
+          category !== 'certificate' && Number.isFinite(parsedCost) && parsedCost > 0
+            ? parsedCost
+            : undefined,
         urgency,
         requestedByStaffId: staffId,
         requestedByNameBn: staffNameBn,
         requestedByDesignationBn: designationBn,
         requestedByStaffCode: staffCode,
+        ...(category === 'certificate'
+          ? {
+              certificateDetails: {
+                certificateType: certType,
+                purposeBn: description.trim(),
+                issueDate: todayIso,
+                includePhoto: true,
+              },
+            }
+          : {}),
       });
       if (created) {
         setTitle('');
@@ -193,7 +209,7 @@ export const ManagementRequisitionSection: React.FC<ManagementRequisitionSection
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-            <div className="sm:col-span-8">
+            <div className={category === 'certificate' ? 'sm:col-span-7' : 'sm:col-span-8'}>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 শিরোনাম *
               </label>
@@ -206,24 +222,47 @@ export const ManagementRequisitionSection: React.FC<ManagementRequisitionSection
                 }}
                 maxLength={180}
                 required
-                placeholder="যেমন: নতুন গণিত শিক্ষক নিয়োগ / শ্রেণিকক্ষের ফ্যান ক্রয়"
+                placeholder={
+                  category === 'certificate'
+                    ? 'যেমন: অভিজ্ঞতা প্রত্যয়নপত্রের আবেদন'
+                    : 'যেমন: নতুন গণিত শিক্ষক নিয়োগ / শ্রেণিকক্ষের ফ্যান ক্রয়'
+                }
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
               />
             </div>
 
-            <div className="sm:col-span-4">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                আনুমানিক ব্যয় (৳)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={estimatedCost}
-                onChange={(e) => setEstimatedCost(e.target.value)}
-                placeholder="ঐচ্ছিক"
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
-              />
-            </div>
+            {category === 'certificate' ? (
+              <div className="sm:col-span-5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  সনদের ধরন *
+                </label>
+                <select
+                  value={certType}
+                  onChange={(e) => setCertType(e.target.value as StaffCertificateType)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-slate-800"
+                >
+                  {Object.entries(CERTIFICATE_TITLES).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="sm:col-span-4">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  আনুমানিক ব্যয় (৳)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={estimatedCost}
+                  onChange={(e) => setEstimatedCost(e.target.value)}
+                  placeholder="ঐচ্ছিক"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
+                />
+              </div>
+            )}
           </div>
 
           <div>
@@ -363,6 +402,12 @@ export const ManagementRequisitionSection: React.FC<ManagementRequisitionSection
                           <span className="text-slate-800 font-medium">মন্তব্য: {item.reviewNote}</span>
                         </>
                       )}
+                    </div>
+                  )}
+
+                  {item.category === 'certificate' && item.status === 'approved' && (
+                    <div className="text-[11px] font-semibold text-emerald-700">
+                      ✓ অধ্যক্ষ অনুমোদিত — উপরের &quot;প্রত্যয়নপত্র&quot; বাটন থেকে প্রিন্ট ও PDF সেভ করতে পারবেন।
                     </div>
                   )}
 

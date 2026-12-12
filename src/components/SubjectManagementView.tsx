@@ -278,7 +278,7 @@ export const SubjectManagementView: React.FC<SubjectManagementViewProps> = ({ on
     classStudents.forEach((std) => {
       const recordId = `${std.id}_${selectedExamId}_${selectedYear}`;
       const rec = examRecords[recordId];
-      if (rec?.marks[subjectId]?.examMarks !== null && rec?.marks[subjectId]?.examMarks !== undefined) {
+      if (rec?.marks?.[subjectId]?.examMarks !== null && rec?.marks?.[subjectId]?.examMarks !== undefined) {
         count++;
       }
     });

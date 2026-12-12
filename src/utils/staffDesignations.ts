@@ -11,6 +11,7 @@ import {
 import { normalizeBengaliDigits, toBengaliNumber } from './bengali';
 
 export const REQUISITION_CATEGORY_LABELS: Record<RequisitionCategory, string> = {
+  certificate: 'প্রত্যয়নপত্র / সনদ আবেদন',
   recruitment: 'চাকরি / নিয়োগ প্রস্তাব',
   purchase: 'কেনাকাটা ও সরঞ্জাম ক্রয়',
   maintenance: 'মেরামত ও অবকাঠামো',

@@ -85,13 +85,94 @@ import { BellRing, Eye, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-r
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
 
+interface AppErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  AppErrorBoundaryState
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: unknown): AppErrorBoundaryState {
+    const msg = error instanceof Error ? error.message : String(error || 'Unknown error');
+    return { hasError: true, errorMessage: msg };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('[AppErrorBoundary]', error);
+  }
+
+  private handleReload = () => {
+    window.location.reload();
+  };
+
+  private handleClearCacheAndReload = async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // Ignore cache clear failure
+    }
+    window.location.reload();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-lg p-6 text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xl">
+              !
+            </div>
+            <h2 className="text-lg font-bold text-slate-900 font-serif">
+              পৃষ্ঠাটি লোড হতে সাময়িক সমস্যা হয়েছে
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              সার্ভার আপডেট বা ব্রাউজার ক্যাশের কারণে এমন হতে পারে। নিচের বাটনে চাপ দিয়ে পৃষ্ঠাটি পুনরায় চালু করুন। আপনার সংরক্ষিত তথ্য নিরাপদ আছে।
+            </p>
+            {this.state.errorMessage && (
+              <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 break-words">
+                {this.state.errorMessage}
+              </div>
+            )}
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+              >
+                পুনরায় লোড করুন
+              </button>
+              <button
+                type="button"
+                onClick={this.handleClearCacheAndReload}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold cursor-pointer transition"
+              >
+                ক্যাশ পরিষ্কার করে রিলোড করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function MainContent() {
   const urlParams = new URLSearchParams(window.location.search);
-  const isStandalonePrint = urlParams.get('mode') === 'print_vouchers';
-
-  if (isStandalonePrint) {
-    return <StandaloneVoucherPrintView />;
-  }
 
   const {
     schoolInfo,
@@ -1776,6 +1857,7 @@ function MainContent() {
             {currentTab === 'staff_profiles' && (
               <StaffProfileDirectoryView
                 canEditAllProfiles={!effectiveIsExpatInvestor}
+                canIssueCertificates={isEffectivePrincipal || isDeveloperOfficial}
                 onNavigate={(tab) => setCurrentTab(tab)}
               />
             )}
@@ -1868,9 +1950,15 @@ function MainContent() {
 }
 
 export default function App() {
+  const isStandalonePrint =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('mode') === 'print_vouchers';
+
   return (
-    <SchoolProvider>
-      <MainContent />
-    </SchoolProvider>
+    <AppErrorBoundary>
+      <SchoolProvider>
+        {isStandalonePrint ? <StandaloneVoucherPrintView /> : <MainContent />}
+      </SchoolProvider>
+    </AppErrorBoundary>
   );
 }

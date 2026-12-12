@@ -20,6 +20,7 @@ import {
 import { useSchool, PendingMarkDelta } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
 import { calculateGrade, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { computeSubjectMarksSplit } from '../utils/examRecordsMerge';
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
@@ -129,7 +130,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       filteredStudents.forEach((student) => {
         const recordId = `${student.id}_${selectedExamId}_${selectedYear}`;
         const record = examRecords[recordId];
-        const subjectMark = record?.marks[selectedSubjectId];
+        const subjectMark = record?.marks?.[selectedSubjectId];
         const prevRow = prev[student.id];
 
         const serverExam =
@@ -497,7 +498,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       const targetSubId = cmd.subjectId || selectedSubjectId || subjects[0]?.id || '';
       const targetSub = subjects.find((s) => s.id === targetSubId);
       const subFull = targetSub?.fullMarks || fullMarks;
-      const existingSubMark = existingRec?.marks[targetSubId];
+      const existingSubMark = existingRec?.marks?.[targetSubId];
 
       if (cmd.type === 'monthly_mark') {
         if (targetSub?.hasMonthlyExam === false) {
@@ -1159,7 +1160,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
           <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center space-x-2">
               <span className="font-bold text-slate-800 text-sm sm:text-base">
-                {currentClass.nameBn} &gt; {activeSubject?.nameBn}
+                {currentClass?.nameBn || ''} &gt; {activeSubject?.nameBn || ''}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">
                 পূর্ণমান: {toBengaliNumber(fullMarks)}
@@ -1244,21 +1245,14 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     const monthlyVal = localMarks[std.id]?.monthly20 || '';
                     const remarksVal = localMarks[std.id]?.remarks || '';
 
-                    const numExam = examVal !== '' ? parseFloat(examVal) : null;
-                    const numMonthly = monthlyVal !== '' ? parseFloat(monthlyVal) : null;
+                    const numExam = examVal !== '' && Number.isFinite(parseFloat(examVal)) ? parseFloat(examVal) : null;
+                    const numMonthly = monthlyVal !== '' && Number.isFinite(parseFloat(monthlyVal)) ? parseFloat(monthlyVal) : null;
 
-                    let calc80: number | null = null;
-                    let totalObtained: number | null = null;
-
-                    if (numExam !== null) {
-                      if (activeSubject?.hasMonthlyExam === false) {
-                        calc80 = numExam;
-                        totalObtained = Math.round(numExam);
-                      } else {
-                        calc80 = parseFloat(((numExam * 80) / 100).toFixed(1));
-                        totalObtained = Math.round(calc80 + (numMonthly || 0));
-                      }
-                    }
+                    const { calcMarks80: calc80, totalMarks: totalObtained } = computeSubjectMarksSplit(
+                      numExam,
+                      numMonthly,
+                      activeSubject?.hasMonthlyExam !== false
+                    );
 
                     const grade = calculateGrade(totalObtained, fullMarks);
                     const todayStatus = todayAttendanceMap[std.id]?.status;
@@ -1538,12 +1532,23 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                 {subjects.map((sub) => {
                   const recordId = `${activeStudentId}_${selectedExamId}_${selectedYear}`;
                   const rec = examRecords[recordId];
-                  const subMark = rec?.marks[sub.id];
+                  const subMark = rec?.marks?.[sub.id];
 
                   const examMarks = subMark?.examMarks !== null && subMark?.examMarks !== undefined ? subMark.examMarks : '';
                   const monthly20 = subMark?.monthlyMarks20 !== null && subMark?.monthlyMarks20 !== undefined ? subMark.monthlyMarks20 : '';
-                  const calc80 = subMark?.calcMarks80 !== null && subMark?.calcMarks80 !== undefined ? subMark.calcMarks80 : null;
-                  const totalMarks = subMark?.totalMarks !== null && subMark?.totalMarks !== undefined ? subMark.totalMarks : null;
+                  const split =
+                    subMark?.examMarks !== null && subMark?.examMarks !== undefined
+                      ? computeSubjectMarksSplit(
+                          subMark.examMarks,
+                          subMark.monthlyMarks20 ?? null,
+                          sub.hasMonthlyExam !== false
+                        )
+                      : {
+                          calcMarks80: subMark?.calcMarks80 ?? null,
+                          totalMarks: subMark?.totalMarks ?? null,
+                        };
+                  const calc80 = split.calcMarks80;
+                  const totalMarks = split.totalMarks;
                   const grade = calculateGrade(totalMarks, sub.fullMarks);
 
                   return (
@@ -1557,6 +1562,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                           type="number"
                           min="0"
                           max={sub.fullMarks}
+                          step="any"
                           placeholder="০"
                           value={examMarks}
                           onChange={(e) => {
@@ -1587,6 +1593,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             type="number"
                             min="0"
                             max="20"
+                            step="any"
                             placeholder="০"
                             value={monthly20}
                             onChange={(e) => {

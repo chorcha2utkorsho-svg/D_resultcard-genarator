@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Award,
   BookOpen,
   Building2,
   Calculator,
@@ -33,6 +34,7 @@ import {
   HandwritingGradeStatus,
   PortalAuthSession,
   StaffAttendanceRecord,
+  StaffCertificateDetails,
   StaffRequisition,
   Student,
   StudentHandwritingAssessment,
@@ -61,6 +63,12 @@ import {
 } from '../utils/staffDesignations';
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
+import { StaffCertificateModal } from './StaffCertificateModal';
+import { CERTIFICATE_TITLES } from '../utils/staffCertificate';
+import {
+  resolvePrincipalDisplayName,
+  resolvePrincipalSignatureUrl,
+} from '../utils/staffProfile';
 
 interface OfficialExecutiveDashboardProps {
   session: PortalAuthSession;
@@ -82,6 +90,7 @@ type FocusSection =
 
 type ApprovalFilterTab =
   | 'all_pending'
+  | 'certificate'
   | 'recruitment'
   | 'purchase'
   | 'maintenance_budget'
@@ -224,6 +233,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [reqReviewNotes, setReqReviewNotes] = useState<Record<string, string>>({});
   const [approvalFeedback, setApprovalFeedback] = useState<string | null>(null);
+  const [reviewingCertReq, setReviewingCertReq] = useState<StaffRequisition | null>(null);
 
   // Principal Gate Scanner Delegation state (grant/revoke/transfer staff ID card scanning)
   const [delegationCandidateId, setDelegationCandidateId] = useState<string>('');
@@ -760,16 +770,28 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
 
   const handleRequisitionDecision = async (
     req: StaffRequisition,
-    decision: 'approved' | 'rejected'
+    decision: 'approved' | 'rejected',
+    certificateDetailsOverride?: StaffCertificateDetails,
+    explicitNote?: string
   ) => {
     if (!canApproveRequests) return;
     setBusyReqId(req.id);
     setApprovalFeedback(null);
     try {
       const reviewerLabel = `${session.displayName}${session.designationBn ? ` (${session.designationBn})` : ''}`;
-      const note = (reqReviewNotes[req.id] || '').trim() || undefined;
-      const updated = await reviewStaffRequisition(req.id, decision, reviewerLabel, note);
+      const note =
+        (typeof explicitNote === 'string' ? explicitNote.trim() : '') ||
+        (reqReviewNotes[req.id] || '').trim() ||
+        undefined;
+      const updated = await reviewStaffRequisition(
+        req.id,
+        decision,
+        reviewerLabel,
+        note,
+        certificateDetailsOverride || req.certificateDetails
+      );
       if (updated) {
+        setReviewingCertReq(null);
         setReqReviewNotes((prev) => {
           const next = { ...prev };
           delete next[req.id];
@@ -777,13 +799,15 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         });
         setApprovalFeedback(
           decision === 'approved'
-            ? `"${req.title}" (${REQUISITION_CATEGORY_LABELS[req.category]}) প্রিন্সিপাল কর্তৃক অনুমোদিত হয়েছে।`
+            ? req.category === 'certificate'
+              ? `"${req.title}" প্রত্যয়নপত্র প্রিন্সিপাল কর্তৃক অনুমোদিত হয়েছে — আবেদনকারী এখন প্রিন্ট/PDF করতে পারবেন।`
+              : `"${req.title}" (${REQUISITION_CATEGORY_LABELS[req.category]}) প্রিন্সিপাল কর্তৃক অনুমোদিত হয়েছে।`
             : `"${req.title}" আবেদনটি প্রত্যাখ্যান করা হয়েছে।`
         );
       } else {
-        setApprovalFeedback('সিদ্ধান্ত সংরক্ষণ করা যায়নি।');
+        setApprovalFeedback('সিদ্ধান্ত সংরক্ষণ করা যায়নি। অনুগ্রহ করে প্রিন্সিপাল সেশন যাচাই করুন।');
       }
-      setTimeout(() => setApprovalFeedback(null), 4500);
+      setTimeout(() => setApprovalFeedback(null), 5000);
     } finally {
       setBusyReqId(null);
     }
@@ -1063,6 +1087,10 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
               [
                 { id: 'all_pending', label: `সকল অপেক্ষমান (${toBengaliNumber(totalPendingApprovals)})` },
                 {
+                  id: 'certificate',
+                  label: `প্রত্যয়নপত্র (${toBengaliNumber(pendingRequisitions.filter((r) => r.category === 'certificate').length)})`,
+                },
+                {
                   id: 'recruitment',
                   label: `চাকরি / নিয়োগ (${toBengaliNumber(pendingRequisitions.filter((r) => r.category === 'recruitment').length)})`,
                 },
@@ -1173,6 +1201,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             (() => {
               const filteredReqs = pendingRequisitions.filter((r) => {
                 if (approvalTab === 'all_pending') return true;
+                if (approvalTab === 'certificate') return r.category === 'certificate';
                 if (approvalTab === 'recruitment') return r.category === 'recruitment';
                 if (approvalTab === 'purchase') return r.category === 'purchase';
                 if (approvalTab === 'maintenance_budget')
@@ -1194,18 +1223,38 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                 <div className="space-y-3">
                   {filteredReqs.map((req) => {
                     const isBusy = busyReqId === req.id;
+                    const isCertReq = req.category === 'certificate';
+                    const certLabel =
+                      isCertReq && req.certificateDetails?.certificateType
+                        ? CERTIFICATE_TITLES[req.certificateDetails.certificateType]?.label
+                        : null;
                     return (
                       <div
                         key={req.id}
-                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col lg:flex-row lg:items-center justify-between gap-4 tabular-nums"
+                        className={`p-4 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 tabular-nums ${
+                          isCertReq
+                            ? 'border-indigo-200 bg-indigo-50/45'
+                            : 'border-slate-200 bg-slate-50/50'
+                        }`}
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                            {isCertReq && (
+                              <Award className="w-4 h-4 text-indigo-700 shrink-0" />
+                            )}
                             <span className="font-bold text-[#0F1E3D] text-sm">{req.title}</span>
                             <span className="text-slate-300">·</span>
                             <span className="font-semibold text-indigo-800">
                               {REQUISITION_CATEGORY_LABELS[req.category]}
                             </span>
+                            {certLabel && (
+                              <>
+                                <span className="text-slate-300">·</span>
+                                <span className="font-semibold text-amber-900">
+                                  {certLabel}
+                                </span>
+                              </>
+                            )}
                             {req.urgency === 'urgent' && (
                               <>
                                 <span className="text-slate-300">·</span>
@@ -1231,40 +1280,65 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                           <p className="text-xs text-slate-700 leading-relaxed">{req.description}</p>
                         </div>
 
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 lg:w-[410px]">
-                          <input
-                            type="text"
-                            value={reqReviewNotes[req.id] || ''}
-                            onChange={(e) =>
-                              setReqReviewNotes((prev) => ({
-                                ...prev,
-                                [req.id]: e.target.value,
-                              }))
-                            }
-                            maxLength={250}
-                            placeholder="প্রিন্সিপালের নির্দেশনা / মন্তব্য (ঐচ্ছিক)..."
-                            className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
-                          />
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleRequisitionDecision(req, 'approved')}
-                              className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{isBusy ? '...' : 'অনুমোদন করুন'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleRequisitionDecision(req, 'rejected')}
-                              className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                              <span>প্রত্যাখ্যান</span>
-                            </button>
-                          </div>
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0 lg:w-[440px]">
+                          {isCertReq ? (
+                            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setReviewingCertReq(req)}
+                                className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 shadow-xs"
+                              >
+                                <Award className="w-3.5 h-3.5" />
+                                <span>সনদ যাচাই ও অনুমোদন করুন</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleRequisitionDecision(req, 'rejected')}
+                                className="px-3 py-2 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>প্রত্যাখ্যান</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <input
+                                type="text"
+                                value={reqReviewNotes[req.id] || ''}
+                                onChange={(e) =>
+                                  setReqReviewNotes((prev) => ({
+                                    ...prev,
+                                    [req.id]: e.target.value,
+                                  }))
+                                }
+                                maxLength={250}
+                                placeholder="প্রিন্সিপালের নির্দেশনা / মন্তব্য (ঐচ্ছিক)..."
+                                className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#0F1E3D]"
+                              />
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRequisitionDecision(req, 'approved')}
+                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{isBusy ? '...' : 'অনুমোদন করুন'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRequisitionDecision(req, 'rejected')}
+                                  className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  <span>প্রত্যাখ্যান</span>
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
                     );
@@ -2569,6 +2643,44 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
           </div>
         </div>
       )}
+
+      {reviewingCertReq && (() => {
+        const applicant =
+          staffAccounts.find((a) => a.id === reviewingCertReq.requestedByStaffId) ||
+          ({
+            id: reviewingCertReq.requestedByStaffId,
+            staffCode: reviewingCertReq.requestedByStaffCode || 'DL-STF',
+            role: 'employee',
+            nameBn: reviewingCertReq.requestedByNameBn,
+            designationBn: normalizeStaffDesignation(reviewingCertReq.requestedByDesignationBn),
+            phone: '',
+            password: '',
+            baseMonthlySalary: 14000,
+            dailyShiftHours: 7,
+            overtimeHourlyRate: 150,
+            status: 'active',
+            createdAt: reviewingCertReq.createdAt,
+            updatedAt: reviewingCertReq.updatedAt,
+          } as import('../types').StaffAccount);
+        return (
+          <StaffCertificateModal
+            staff={applicant}
+            schoolInfo={schoolInfo}
+            principalSignatureUrl={resolvePrincipalSignatureUrl(staffAccounts, schoolInfo)}
+            principalNameBn={resolvePrincipalDisplayName(staffAccounts)}
+            mode="principal_review"
+            reviewPendingRequisition={reviewingCertReq}
+            isReviewBusy={busyReqId === reviewingCertReq.id}
+            onPrincipalApproveCertificate={async (reqObj, updatedDetails, reviewNote) => {
+              await handleRequisitionDecision(reqObj, 'approved', updatedDetails, reviewNote);
+            }}
+            onPrincipalRejectCertificate={async (reqObj, reviewNote) => {
+              await handleRequisitionDecision(reqObj, 'rejected', undefined, reviewNote);
+            }}
+            onClose={() => setReviewingCertReq(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

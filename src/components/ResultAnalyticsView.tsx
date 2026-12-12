@@ -95,7 +95,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
     : 0;
 
   const avgTotalMarks = totalStudents > 0
-    ? Math.round(currentClassResults.reduce((sum, r) => sum + r.grandTotalObtained, 0) / totalStudents)
+    ? Number((currentClassResults.reduce((sum, r) => sum + r.grandTotalObtained, 0) / totalStudents).toFixed(1))
     : 0;
 
   const topStudent = currentClassResults.length > 0
@@ -154,7 +154,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
         }
       });
 
-      const avg = marksList.length > 0 ? Math.round(marksList.reduce((a, b) => a + b, 0) / marksList.length) : 0;
+      const avg = marksList.length > 0 ? Number((marksList.reduce((a, b) => a + b, 0) / marksList.length).toFixed(1)) : 0;
       const highest = marksList.length > 0 ? Math.max(...marksList) : 0;
       const lowest = marksList.length > 0 ? Math.min(...marksList) : 0;
       const subjectPassRate = evaluatedCount > 0 ? Number(((passedCount / evaluatedCount) * 100).toFixed(1)) : 0;
@@ -277,7 +277,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
               ফলাফল ও পারফরম্যান্স অ্যানালিটিক্স
             </h1>
             <p className="text-xs sm:text-sm text-indigo-200 mt-1 max-w-2xl">
-              {schoolInfo.name} • {currentClass.nameBn} • {currentExam.nameBn} ({selectedYear})
+              {schoolInfo.name} • {currentClass?.nameBn || ''} • {currentExam?.nameBn || ''} ({selectedYear})
             </p>
           </div>
 
@@ -312,7 +312,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
             }`}
           >
             <BarChart3 className="w-4 h-4 mr-1.5 text-indigo-500" />
-            শ্রেণিভিত্তিক ফলাফল ও বিষয় গড় ({currentClass.nameBn})
+            শ্রেণিভিত্তিক ফলাফল ও বিষয় গড় ({currentClass?.nameBn || ''})
           </button>
 
           <button
@@ -795,7 +795,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
                           শীর্ষ ৫ মেধাক্রম শিক্ষার্থী (Top 5 Rankers)
                         </h3>
                         <p className="text-[11px] text-slate-400">
-                          {currentClass.nameBn} - সর্বোচ্চ নম্বর ও জিপিএ প্রাপ্ত শিক্ষার্থী
+                          {currentClass?.nameBn || ''} - সর্বোচ্চ নম্বর ও জিপিএ প্রাপ্ত শিক্ষার্থী
                         </p>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
@@ -865,7 +865,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
                   শ্রেণিভিত্তিক পাসের হার ও পারফরম্যান্স তুলনা
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {currentExam.nameBn} ({selectedYear}) - বিদ্যালয়ের সকল শ্রেণির তুলনামূলক গ্রাফ
+                  {currentExam?.nameBn || ''} ({selectedYear}) - বিদ্যালয়ের সকল শ্রেণির তুলনামূলক গ্রাফ
                 </p>
               </div>
               <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-3 py-1 rounded-lg">
@@ -983,7 +983,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
             <div className="pb-4 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900 font-serif flex items-center">
                 <TrendingUp className="w-5 h-5 mr-2 text-indigo-600" />
-                সাময়িক পরীক্ষাভিত্তিক পারফরম্যান্স অগ্রগতি ও ট্রেন্ড ({currentClass.nameBn})
+                সাময়িক পরীক্ষাভিত্তিক পারফরম্যান্স অগ্রগতি ও ট্রেন্ড ({currentClass?.nameBn || ''})
               </h3>
               <p className="text-xs text-slate-500">
                 ১ম সাময়িক, ২য় সাময়িক ও বার্ষিক পরীক্ষার তুলনামূলক উন্নয়নের গ্রাফ

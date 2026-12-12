@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { PortalAuthSession } from '../types';
+import { PortalAuthSession, StaffRequisition } from '../types';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   computeMonthlyStaffPayroll,
@@ -33,6 +33,7 @@ import {
 import { StaffProfileEditorModal } from './StaffProfileEditorModal';
 import { StaffIDCardSlip } from './StaffIDCardSlip';
 import { StaffCertificateModal } from './StaffCertificateModal';
+import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { LiveStaffConfirmationBanner } from './LiveStaffConfirmationBanner';
 
 interface ExpatEntrepreneurViewProps {
@@ -71,7 +72,11 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
 
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showIdCardModal, setShowIdCardModal] = useState(false);
-  const [showCertModal, setShowCertModal] = useState(false);
+  const [showCertPortal, setShowCertPortal] = useState(false);
+  const [activeCertPreview, setActiveCertPreview] = useState<{
+    mode: 'approved_staff_copy' | 'draft_locked_preview';
+    req: StaffRequisition;
+  } | null>(null);
 
   const staffProfile = useMemo(
     () => staffAccounts.find((a) => a.id === session.accountId),
@@ -316,7 +321,7 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowCertModal(true)}
+                  onClick={() => setShowCertPortal(true)}
                   className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
                 >
                   <Award className="w-4 h-4 text-amber-300" />
@@ -587,15 +592,40 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
         />
       )}
 
-      {staffProfile && showCertModal && (
+      {staffProfile && showCertPortal && (
+        <StaffCertificateRequestModal
+          staff={staffProfile}
+          onClose={() => setShowCertPortal(false)}
+          onOpenApprovedCertificate={(req) => {
+            setShowCertPortal(false);
+            setActiveCertPreview({ mode: 'approved_staff_copy', req });
+          }}
+          onOpenDraftPreview={(draftReq) => {
+            setShowCertPortal(false);
+            setActiveCertPreview({ mode: 'draft_locked_preview', req: draftReq });
+          }}
+        />
+      )}
+
+      {staffProfile && activeCertPreview && (
         <StaffCertificateModal
           staff={staffProfile}
           schoolInfo={schoolInfo}
           principalSignatureUrl={resolvePrincipalSignatureUrl(staffAccounts, schoolInfo)}
           principalNameBn={resolvePrincipalDisplayName(staffAccounts)}
-          onClose={() => setShowCertModal(false)}
+          mode={activeCertPreview.mode}
+          approvedRequisition={
+            activeCertPreview.mode === 'approved_staff_copy' ? activeCertPreview.req : null
+          }
+          reviewPendingRequisition={
+            activeCertPreview.mode === 'draft_locked_preview' ? activeCertPreview.req : null
+          }
+          onClose={() => {
+            setActiveCertPreview(null);
+            setShowCertPortal(true);
+          }}
           onOpenProfileEditor={() => {
-            setShowCertModal(false);
+            setActiveCertPreview(null);
             setShowProfileModal(true);
           }}
         />

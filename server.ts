@@ -1466,6 +1466,12 @@ async function startServer() {
       for (const r of incomingStaffReqs) {
         if (r && r.id) {
           const prev = reqMap.get(r.id);
+          // Protect official certificate requisitions from unverified/client-side approval spoofing via /api/database sync
+          if (r.category === 'certificate' || prev?.category === 'certificate') {
+            if (prev) continue;
+            reqMap.set(r.id, { ...r, status: 'pending' });
+            continue;
+          }
           const prevTs = prev?.updatedAt ? Date.parse(prev.updatedAt) : 0;
           const nextTs = r?.updatedAt ? Date.parse(r.updatedAt) : 0;
           if (!prev || nextTs >= prevTs) reqMap.set(r.id, r);
@@ -5006,32 +5012,128 @@ async function startServer() {
     }
   });
 
-  // POST Management Requisitions (submit from any staff/official, Principal approve/reject, or cancel pending)
+  // POST Management & Certificate Requisitions (authenticated staff/official submit & cancel; Principal-only review/approval)
   app.post('/api/staff/requisitions', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'STAFF_AUTH_REQUIRED',
+          message: authCheck.message,
+        });
+      }
+      const callerAccount = accounts.find((a: any) => a.id === authCheck.accountId);
+      if (!callerAccount) {
+        return res.status(401).json({
+          success: false,
+          code: 'STAFF_AUTH_REQUIRED',
+          message: 'অ্যাকাউন্ট পাওয়া যায়নি।',
+        });
+      }
+      const callerIsPrincipal =
+        authCheck.role === 'official' &&
+        (isPrincipalAccount(callerAccount) || isDeveloperOfficialAccount(callerAccount));
+
       const { type, payload } = req.body || {};
       const list: any[] = Array.isArray(memoryDb?.staffRequisitions) ? memoryDb.staffRequisitions : [];
 
+      const validCertTypes = ['experience', 'service', 'character', 'partner_recognition'];
+      const sanitizeCertDetails = (raw: any, existing?: any) => {
+        if (!raw || typeof raw !== 'object') return existing;
+        const certType = validCertTypes.includes(raw.certificateType)
+          ? raw.certificateType
+          : validCertTypes.includes(existing?.certificateType)
+          ? existing.certificateType
+          : 'experience';
+        const cleanDate =
+          typeof raw.issueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.issueDate.trim())
+            ? raw.issueDate.trim()
+            : existing?.issueDate;
+        return {
+          ...(existing || {}),
+          certificateType: certType,
+          ...(typeof raw.purposeBn === 'string' && raw.purposeBn.trim()
+            ? { purposeBn: raw.purposeBn.trim().slice(0, 300) }
+            : existing?.purposeBn
+            ? { purposeBn: existing.purposeBn }
+            : {}),
+          ...(typeof raw.refNo === 'string' && raw.refNo.trim()
+            ? { refNo: raw.refNo.trim().slice(0, 80) }
+            : existing?.refNo
+            ? { refNo: existing.refNo }
+            : {}),
+          ...(cleanDate ? { issueDate: cleanDate } : {}),
+          ...(typeof raw.bodyText === 'string' && raw.bodyText.trim()
+            ? { bodyText: raw.bodyText.trim().slice(0, 2200) }
+            : existing?.bodyText
+            ? { bodyText: existing.bodyText }
+            : {}),
+          includePhoto:
+            typeof raw.includePhoto === 'boolean'
+              ? raw.includePhoto
+              : existing?.includePhoto !== false,
+        };
+      };
+
       if (type === 'submit_requisition') {
-        if (!payload?.requestedByStaffId || !payload?.title || !payload?.description) {
+        if (!payload?.title || !payload?.description) {
           return res.status(400).json({ success: false, message: 'রিকুইজিশনের শিরোনাম ও বিবরণ আবশ্যক।' });
         }
+        const requestedTargetId =
+          callerIsPrincipal && typeof payload.requestedByStaffId === 'string' && payload.requestedByStaffId.trim()
+            ? payload.requestedByStaffId.trim()
+            : callerAccount.id;
+        const targetStaff =
+          accounts.find((a: any) => a.id === requestedTargetId && a.status !== 'pending') || callerAccount;
+
+        if (!callerIsPrincipal && payload.requestedByStaffId && payload.requestedByStaffId !== callerAccount.id) {
+          return res.status(403).json({
+            success: false,
+            code: 'OWNERSHIP_MISMATCH',
+            message: 'অন্য স্টাফের নামে রিকুইজিশন জমা দেওয়া যাবে না।',
+          });
+        }
+
         const nowIso = new Date().toISOString();
-        const validCategories = ['recruitment', 'purchase', 'maintenance', 'budget_other'];
+        const validCategories = ['recruitment', 'purchase', 'maintenance', 'budget_other', 'certificate'];
+        const category = validCategories.includes(payload.category) ? payload.category : 'purchase';
         const parsedCost = Number(payload.estimatedCost);
+
+        const certDetails =
+          category === 'certificate'
+            ? sanitizeCertDetails(payload.certificateDetails, {
+                certificateType: 'experience',
+                includePhoto: true,
+              })
+            : undefined;
+        // Strip any client-supplied approval metadata on submission
+        if (certDetails) {
+          delete certDetails.approvedAt;
+          delete certDetails.approvedByPrincipalName;
+          delete certDetails.approvedByStaffCode;
+        }
+
         const reqObj = {
-          id: payload.id || `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          category: validCategories.includes(payload.category) ? payload.category : 'purchase',
+          id:
+            typeof payload.id === 'string' && /^req_[a-zA-Z0-9_]{4,50}$/.test(payload.id)
+              ? payload.id
+              : `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          category,
           title: String(payload.title).trim().slice(0, 200),
           description: String(payload.description).trim().slice(0, 1000),
-          ...(Number.isFinite(parsedCost) && parsedCost > 0 ? { estimatedCost: Math.round(parsedCost) } : {}),
+          ...(category !== 'certificate' && Number.isFinite(parsedCost) && parsedCost > 0
+            ? { estimatedCost: Math.round(parsedCost) }
+            : {}),
           urgency: payload.urgency === 'urgent' ? 'urgent' : 'normal',
-          requestedByStaffId: String(payload.requestedByStaffId),
-          requestedByNameBn: String(payload.requestedByNameBn || 'স্টাফ'),
-          requestedByDesignationBn: normalizeStaffDesignation(payload.requestedByDesignationBn),
-          requestedByStaffCode: payload.requestedByStaffCode ? String(payload.requestedByStaffCode) : '',
+          requestedByStaffId: targetStaff.id,
+          requestedByNameBn: targetStaff.nameBn || String(payload.requestedByNameBn || 'স্টাফ'),
+          requestedByDesignationBn: normalizeStaffDesignation(targetStaff.designationBn),
+          requestedByStaffCode: targetStaff.staffCode || '',
           status: 'pending',
+          ...(certDetails ? { certificateDetails: certDetails } : {}),
           createdAt: nowIso,
           updatedAt: nowIso,
         };
@@ -5046,7 +5148,15 @@ async function startServer() {
       }
 
       if (type === 'review_requisition') {
-        const { requisitionId, status, reviewedByNameBn, reviewNote } = payload || {};
+        if (!callerIsPrincipal) {
+          return res.status(403).json({
+            success: false,
+            code: 'PRINCIPAL_ONLY',
+            message:
+              '⛔ নিরাপত্তা নীতি: কেবল অধ্যক্ষ (প্রিন্সিপাল) প্রত্যয়নপত্র ও প্রাতিষ্ঠানিক রিকুইজিশন অনুমোদন বা প্রত্যাখ্যান করতে পারেন।',
+          });
+        }
+        const { requisitionId, status, reviewedByNameBn, reviewNote, certificateDetails } = payload || {};
         if (!requisitionId || !['approved', 'rejected'].includes(status)) {
           return res.status(400).json({ success: false, message: 'বৈধ requisitionId ও status দিন।' });
         }
@@ -5055,14 +5165,55 @@ async function startServer() {
             ? reviewNote.trim().slice(0, 500)
             : undefined;
         const nowIso = new Date().toISOString();
+        const activePrincipal =
+          accounts.find((a: any) => isPrincipalAccount(a) && a.status !== 'pending') || callerAccount;
+        const principalCleanName =
+          isPrincipalAccount(callerAccount)
+            ? callerAccount.nameBn
+            : (typeof reviewedByNameBn === 'string' && reviewedByNameBn.trim()
+                ? reviewedByNameBn.replace(/\s*\([^)]*\)\s*$/, '').trim()
+                : '') || activePrincipal.nameBn;
+
         let updatedReq: any = null;
         const nextList = list.map((item) => {
           if (item.id === requisitionId) {
+            let nextCertDetails = item.certificateDetails;
+            if (item.category === 'certificate') {
+              nextCertDetails = sanitizeCertDetails(certificateDetails, item.certificateDetails || {});
+              if (status === 'approved') {
+                const staffRec = accounts.find((a: any) => a.id === item.requestedByStaffId);
+                const todayDhaka = new Intl.DateTimeFormat('en-CA', {
+                  timeZone: 'Asia/Dhaka',
+                  year: 'numeric',
+                  month: '2-digit',
+                  day: '2-digit',
+                }).format(new Date());
+                const fallbackRef = `DLMA/CERT/${todayDhaka.slice(0, 4)}/${String(
+                  staffRec?.staffCode || item.requestedByStaffCode || 'STAFF'
+                ).replace(/[^A-Z0-9]/gi, '')}`;
+                nextCertDetails = {
+                  ...nextCertDetails,
+                  refNo: nextCertDetails.refNo || fallbackRef,
+                  issueDate: nextCertDetails.issueDate || todayDhaka,
+                  approvedAt: nowIso,
+                  approvedByPrincipalName: principalCleanName,
+                  approvedByStaffCode: activePrincipal.staffCode || callerAccount.staffCode || '',
+                };
+              } else {
+                delete nextCertDetails.approvedAt;
+                delete nextCertDetails.approvedByPrincipalName;
+                delete nextCertDetails.approvedByStaffCode;
+              }
+            }
             updatedReq = {
               ...item,
               status,
-              reviewedByNameBn: reviewedByNameBn || 'প্রিন্সিপাল',
+              reviewedByNameBn:
+                typeof reviewedByNameBn === 'string' && reviewedByNameBn.trim()
+                  ? reviewedByNameBn.trim().slice(0, 120)
+                  : `${principalCleanName} (প্রিন্সিপাল)`,
               ...(cleanNote ? { reviewNote: cleanNote } : { reviewNote: undefined }),
+              ...(nextCertDetails ? { certificateDetails: nextCertDetails } : {}),
               updatedAt: nowIso,
             };
             return updatedReq;
@@ -5082,7 +5233,7 @@ async function startServer() {
       }
 
       if (type === 'cancel_requisition') {
-        const { requisitionId, staffId } = payload || {};
+        const { requisitionId } = payload || {};
         if (!requisitionId) {
           return res.status(400).json({ success: false, message: 'requisitionId আবশ্যক।' });
         }
@@ -5090,8 +5241,11 @@ async function startServer() {
         if (!target) {
           return res.status(404).json({ success: false, message: 'রিকুইজিশন পাওয়া যায়নি।' });
         }
-        if (staffId && target.requestedByStaffId !== String(staffId)) {
-          return res.status(403).json({ success: false, message: 'অন্যের রিকুইজিশন বাতিল করা যাবে না।' });
+        if (target.requestedByStaffId !== callerAccount.id && !callerIsPrincipal) {
+          return res.status(403).json({
+            success: false,
+            message: 'অন্যের রিকুইজিশন বাতিল করা যাবে না।',
+          });
         }
         if (target.status !== 'pending') {
           return res.status(400).json({ success: false, message: 'পর্যালোচিত রিকুইজিশন প্রত্যাহার করা যাবে না।' });

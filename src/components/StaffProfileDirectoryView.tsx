@@ -46,11 +46,13 @@ type CardPrintMode = 'duplex_pair' | 'front_only' | 'back_only';
 
 interface StaffProfileDirectoryViewProps {
   canEditAllProfiles?: boolean;
+  canIssueCertificates?: boolean;
   onNavigate?: (tab: string) => void;
 }
 
 export const StaffProfileDirectoryView: React.FC<StaffProfileDirectoryViewProps> = ({
   canEditAllProfiles = true,
+  canIssueCertificates = false,
 }) => {
   const { schoolInfo, staffAccounts, updateStaffProfile } = useSchool();
 
@@ -651,11 +653,16 @@ export const StaffProfileDirectoryView: React.FC<StaffProfileDirectoryViewProps>
           schoolInfo={schoolInfo}
           principalSignatureUrl={principalSigUrl}
           principalNameBn={principalNameBn}
+          mode={canIssueCertificates ? 'official_issuer' : 'draft_locked_preview'}
           onClose={() => setCertificateStaff(null)}
-          onOpenProfileEditor={(target) => {
-            setCertificateStaff(null);
-            setEditingStaff(target);
-          }}
+          onOpenProfileEditor={
+            canEditAllProfiles
+              ? (target) => {
+                  setCertificateStaff(null);
+                  setEditingStaff(target);
+                }
+              : undefined
+          }
         />
       )}
 

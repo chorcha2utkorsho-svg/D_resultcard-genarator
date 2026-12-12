@@ -23,6 +23,40 @@ export function calculateSubjectGrade(
   return { letterGrade: 'F', gradePoint: 0.0 };
 }
 
+export function roundMarkClean(val: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 100) / 100;
+}
+
+export function computeSubjectMarksSplit(
+  examMarks: number | null | undefined,
+  monthlyMarks20: number | null | undefined,
+  hasMonthly = true
+): { calcMarks80: number | null; totalMarks: number | null } {
+  if (examMarks === null || examMarks === undefined || examMarks === ('' as unknown as number)) {
+    return { calcMarks80: null, totalMarks: null };
+  }
+  const numExam = Number(examMarks);
+  if (!Number.isFinite(numExam)) {
+    return { calcMarks80: null, totalMarks: null };
+  }
+  if (!hasMonthly) {
+    const clean = roundMarkClean(numExam);
+    return { calcMarks80: clean, totalMarks: clean };
+  }
+  const calcMarks80 = parseFloat(((numExam * 80) / 100).toFixed(1));
+  const numMonthly =
+    monthlyMarks20 !== null &&
+    monthlyMarks20 !== undefined &&
+    monthlyMarks20 !== ('' as unknown as number) &&
+    Number.isFinite(Number(monthlyMarks20))
+      ? Number(monthlyMarks20)
+      : 0;
+  const totalMarks = roundMarkClean(calcMarks80 + numMonthly);
+  return { calcMarks80, totalMarks };
+}
+
 export function normalizeAndComputeSubjectMark(params: {
   subjectId: string;
   examMarks: number | null | undefined;
@@ -42,7 +76,7 @@ export function normalizeAndComputeSubjectMark(params: {
   if (params.examMarks !== null && params.examMarks !== undefined && params.examMarks !== ('' as any)) {
     const n = Number(params.examMarks);
     if (Number.isFinite(n)) {
-      examMarks = Math.min(fullMarks, Math.max(0, n));
+      examMarks = Math.min(fullMarks, Math.max(0, roundMarkClean(n)));
     }
   }
 
@@ -55,22 +89,11 @@ export function normalizeAndComputeSubjectMark(params: {
   ) {
     const n = Number(params.monthlyMarks20);
     if (Number.isFinite(n)) {
-      monthlyMarks20 = Math.min(20, Math.max(0, n));
+      monthlyMarks20 = Math.min(20, Math.max(0, roundMarkClean(n)));
     }
   }
 
-  let calcMarks80: number | null = null;
-  let totalMarks: number | null = null;
-
-  if (examMarks !== null) {
-    if (!hasMonthly) {
-      calcMarks80 = examMarks;
-      totalMarks = Math.round(examMarks);
-    } else {
-      calcMarks80 = parseFloat(((examMarks * 80) / 100).toFixed(1));
-      totalMarks = Math.round(calcMarks80 + (monthlyMarks20 || 0));
-    }
-  }
+  const { calcMarks80, totalMarks } = computeSubjectMarksSplit(examMarks, monthlyMarks20, hasMonthly);
 
   const { letterGrade, gradePoint } = calculateSubjectGrade(totalMarks, fullMarks);
 

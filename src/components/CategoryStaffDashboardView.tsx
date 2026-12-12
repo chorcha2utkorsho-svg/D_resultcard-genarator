@@ -75,6 +75,7 @@ import {
 import { StaffProfileEditorModal } from './StaffProfileEditorModal';
 import { StaffIDCardSlip } from './StaffIDCardSlip';
 import { StaffCertificateModal } from './StaffCertificateModal';
+import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
 
 interface CategoryStaffDashboardViewProps {
@@ -459,6 +460,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     staffAccounts,
     staffAttendance,
     staffLeaves,
+    staffRequisitions,
     staffActivities,
     refreshStaffOverview,
     recordStaffAttendanceAction,
@@ -470,7 +472,11 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
   const [showMyProfileModal, setShowMyProfileModal] = useState(false);
   const [showMyIdCardModal, setShowMyIdCardModal] = useState(false);
-  const [showMyCertModal, setShowMyCertModal] = useState(false);
+  const [showMyCertPortal, setShowMyCertPortal] = useState(false);
+  const [activeCertPreview, setActiveCertPreview] = useState<{
+    mode: 'approved_staff_copy' | 'draft_locked_preview';
+    req: import('../types').StaffRequisition;
+  } | null>(null);
 
   const todayIso = getDhakaTodayIso();
   const [selectedMonth, setSelectedMonth] = useState<string>(() => todayIso.slice(0, 7));
@@ -623,6 +629,16 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     () => myLeaves.filter((l) => l.status === 'pending').length,
     [myLeaves]
   );
+
+  const myCertStats = useMemo(() => {
+    const mine = staffRequisitions.filter(
+      (r) => r.requestedByStaffId === staffProfile.id && r.category === 'certificate'
+    );
+    return {
+      approvedCount: mine.filter((r) => r.status === 'approved').length,
+      pendingCount: mine.filter((r) => r.status === 'pending').length,
+    };
+  }, [staffRequisitions, staffProfile.id]);
   const myApprovedLeavesCount = useMemo(
     () => myLeaves.filter((l) => l.status === 'approved').length,
     [myLeaves]
@@ -908,11 +924,20 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                 )}
                 <button
                   type="button"
-                  onClick={() => setShowMyCertModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer"
+                  onClick={() => setShowMyCertPortal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
                 >
                   <Award className="w-3.5 h-3.5 text-amber-300" />
                   <span>প্রত্যয়নপত্র</span>
+                  {myCertStats.approvedCount > 0 ? (
+                    <span className="text-emerald-300 font-bold">
+                      (অনুমোদিত · প্রিন্ট করুন)
+                    </span>
+                  ) : myCertStats.pendingCount > 0 ? (
+                    <span className="text-amber-300 font-bold">
+                      ({toBengaliNumber(myCertStats.pendingCount)}টি অপেক্ষমান)
+                    </span>
+                  ) : null}
                 </button>
                 {linkedChildren.length > 0 && (
                   <button
@@ -1733,15 +1758,40 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         />
       )}
 
-      {showMyCertModal && (
+      {showMyCertPortal && (
+        <StaffCertificateRequestModal
+          staff={staffProfile}
+          onClose={() => setShowMyCertPortal(false)}
+          onOpenApprovedCertificate={(req) => {
+            setShowMyCertPortal(false);
+            setActiveCertPreview({ mode: 'approved_staff_copy', req });
+          }}
+          onOpenDraftPreview={(draftReq) => {
+            setShowMyCertPortal(false);
+            setActiveCertPreview({ mode: 'draft_locked_preview', req: draftReq });
+          }}
+        />
+      )}
+
+      {activeCertPreview && (
         <StaffCertificateModal
           staff={staffProfile}
           schoolInfo={schoolInfo}
           principalSignatureUrl={resolvePrincipalSignatureUrl(staffAccounts, schoolInfo)}
           principalNameBn={resolvePrincipalDisplayName(staffAccounts)}
-          onClose={() => setShowMyCertModal(false)}
+          mode={activeCertPreview.mode}
+          approvedRequisition={
+            activeCertPreview.mode === 'approved_staff_copy' ? activeCertPreview.req : null
+          }
+          reviewPendingRequisition={
+            activeCertPreview.mode === 'draft_locked_preview' ? activeCertPreview.req : null
+          }
+          onClose={() => {
+            setActiveCertPreview(null);
+            setShowMyCertPortal(true);
+          }}
           onOpenProfileEditor={() => {
-            setShowMyCertModal(false);
+            setActiveCertPreview(null);
             setShowMyProfileModal(true);
           }}
         />

@@ -12,7 +12,11 @@
       "dismissalTimeBn": "বিকাল চারটায়"
     },
     "alwaysLockDevices": false,
-    "lockUpdatedAt": "2026-11-29T00:14:12.585Z"
+    "lockUpdatedAt": "2026-11-29T00:14:12.585Z",
+    "authorizedGateScannerIds": [],
+    "gateScannerDelegationUpdatedAt": "2026-12-12T01:45:46.327Z",
+    "gateScannerDelegationUpdatedBy": "মিতু আক্তার",
+    "gateScannerDelegationNote": ""
   },
   "classes": [
     {
@@ -11202,8 +11206,8 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1796379808695,
-      "updatedAtIso": "2026-12-04T10:23:28.695Z"
+      "lastSeenAt": 1797040677259,
+      "updatedAtIso": "2026-12-12T01:57:57.259Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",
@@ -11297,5 +11301,8 @@
     }
   ],
   "_sessionSecret": "81f8fb6019359da9eaeab212e065f2025b517ceb343c59fb12b46a3e808482a3",
-  "_lastUpdated": "2026-12-04T10:23:34.257Z"
+  "_lastUpdated": "2026-12-12T01:45:46.327Z",
+  "studentDailyTrackers": {},
+  "studentTrackingEvents": [],
+  "studentDevelopmentProfiles": {}
 }

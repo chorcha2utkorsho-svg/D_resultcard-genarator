@@ -224,12 +224,14 @@ export function useGatepassRealtime({
     securityLogs,
     addSecurityLog,
     upsertAttendanceRecordFromServer,
+    upsertExamRecordsFromServer,
     pullCloudSecurityLogsNow,
     setStaffAccountsList,
     setStaffLeavesList,
     setStaffRequisitionsList,
     recordRealtimeStaffAttendance,
     applyStudentTrackingUpdateFromServer,
+    applyScannerDelegationFromServer,
   } = useSchool();
   const [liveRingingAlert, setLiveRingingAlert] = useState<{
     log: SecurityGatepassLog;
@@ -557,6 +559,8 @@ export function useGatepassRealtime({
   addSecurityLogRef.current = addSecurityLog;
   const upsertAttendanceRecordFromServerRef = useRef(upsertAttendanceRecordFromServer);
   upsertAttendanceRecordFromServerRef.current = upsertAttendanceRecordFromServer;
+  const upsertExamRecordsFromServerRef = useRef(upsertExamRecordsFromServer);
+  upsertExamRecordsFromServerRef.current = upsertExamRecordsFromServer;
   const pullCloudSecurityLogsNowRef = useRef(pullCloudSecurityLogsNow);
   pullCloudSecurityLogsNowRef.current = pullCloudSecurityLogsNow;
   const setStaffAccountsListRef = useRef(setStaffAccountsList);
@@ -565,6 +569,8 @@ export function useGatepassRealtime({
   setStaffLeavesListRef.current = setStaffLeavesList;
   const setStaffRequisitionsListRef = useRef(setStaffRequisitionsList);
   setStaffRequisitionsListRef.current = setStaffRequisitionsList;
+  const applyScannerDelegationRef = useRef(applyScannerDelegationFromServer);
+  applyScannerDelegationRef.current = applyScannerDelegationFromServer;
   const recordRealtimeStaffAttendanceRef = useRef(recordRealtimeStaffAttendance);
   recordRealtimeStaffAttendanceRef.current = recordRealtimeStaffAttendance;
   const applyStudentTrackingUpdateFromServerRef = useRef(applyStudentTrackingUpdateFromServer);
@@ -830,6 +836,23 @@ export function useGatepassRealtime({
         return;
       }
 
+      if (
+        rawPayload.type === 'marks:updated' &&
+        rawPayload.records &&
+        typeof rawPayload.records === 'object'
+      ) {
+        setLastSignalType('marks:updated');
+        setLastSignalAt(clientNow);
+        setLastSignalTransport(viaTransport);
+        upsertExamRecordsFromServerRef.current(rawPayload.records, {
+          suppressAutoPush: true,
+          isRemoteBroadcast: true,
+          updatedBy: rawPayload.updatedBy,
+          senderClientId: rawPayload.senderClientId,
+        });
+        return;
+      }
+
       if (rawPayload.type === 'student_tracking:updated') {
         setLastSignalType('student_tracking:updated');
         setLastSignalAt(clientNow);
@@ -843,10 +866,37 @@ export function useGatepassRealtime({
         return;
       }
 
+      if (rawPayload.type === 'staff:scanner_delegation') {
+        if (role === 'official' || role === 'employee') {
+          setLastSignalType('staff:scanner_delegation');
+          setLastSignalAt(clientNow);
+          setLastSignalTransport(viaTransport);
+          applyScannerDelegationRef.current({
+            authorizedGateScannerIds: Array.isArray(rawPayload.authorizedGateScannerIds)
+              ? rawPayload.authorizedGateScannerIds
+              : [],
+            gateScannerDelegationUpdatedAt: rawPayload.gateScannerDelegationUpdatedAt,
+            gateScannerDelegationUpdatedBy: rawPayload.gateScannerDelegationUpdatedBy,
+            gateScannerDelegationNote: rawPayload.gateScannerDelegationNote,
+          });
+        }
+        return;
+      }
+
       if (rawPayload.type === 'gatepass:init') {
         const logs: SecurityGatepassLog[] = Array.isArray(rawPayload.logs) ? rawPayload.logs : [];
         const isFirstInit = !hasBaselineRef.current;
         hasBaselineRef.current = true;
+        if (
+          (role === 'official' || role === 'employee') &&
+          Array.isArray(rawPayload.authorizedGateScannerIds)
+        ) {
+          applyScannerDelegationRef.current({
+            authorizedGateScannerIds: rawPayload.authorizedGateScannerIds,
+            gateScannerDelegationUpdatedAt: rawPayload.gateScannerDelegationUpdatedAt,
+            gateScannerDelegationUpdatedBy: rawPayload.gateScannerDelegationUpdatedBy,
+          });
+        }
         if (Array.isArray(rawPayload.todayStudentAttendance)) {
           for (const attRec of rawPayload.todayStudentAttendance) {
             if (attRec?.id && attRec?.records) {

@@ -15,7 +15,9 @@ import {
   GraduationCap,
   PenTool,
   Phone,
+  QrCode,
   Receipt,
+  RefreshCw,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -26,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { LiveStaffConfirmationBanner } from './LiveStaffConfirmationBanner';
 import {
   HandwritingGradeStatus,
   PortalAuthSession,
@@ -51,6 +54,7 @@ import {
   getDesignationMeta,
   getDesignationOrder,
   getDhakaTodayIso,
+  isDeveloperOfficialAccount,
   isPrincipalAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
@@ -62,6 +66,8 @@ interface OfficialExecutiveDashboardProps {
   session: PortalAuthSession;
   onNavigate: (tab: string) => void;
   linkedChildrenCount?: number;
+  staffVoiceAutoplayBlocked?: boolean;
+  onClearStaffVoiceBlocked?: () => void;
 }
 
 type FocusSection =
@@ -171,6 +177,8 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
   session,
   onNavigate,
   linkedChildrenCount = 0,
+  staffVoiceAutoplayBlocked = false,
+  onClearStaffVoiceBlocked,
 }) => {
   const {
     schoolInfo,
@@ -190,6 +198,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     selectedExamId,
     reviewStaffLeave,
     reviewStaffRequisition,
+    updateGateScannerDelegation,
     calculateStudentAttendanceMetrics,
     handwritingAssessments,
     updateHandwritingAssessment,
@@ -215,6 +224,14 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [reqReviewNotes, setReqReviewNotes] = useState<Record<string, string>>({});
   const [approvalFeedback, setApprovalFeedback] = useState<string | null>(null);
+
+  // Principal Gate Scanner Delegation state (grant/revoke/transfer staff ID card scanning)
+  const [delegationCandidateId, setDelegationCandidateId] = useState<string>('');
+  const [delegationBusy, setDelegationBusy] = useState<boolean>(false);
+  const [delegationFeedback, setDelegationFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   // Handwriting evaluation modal state
   const [isHwModalOpen, setIsHwModalOpen] = useState(false);
@@ -988,6 +1005,12 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         </div>
       </section>
 
+      {/* 1A. LIVE REAL-TIME TEACHER & STAFF ATTENDANCE CONFIRMATION BANNER */}
+      <LiveStaffConfirmationBanner
+        voiceAutoplayBlocked={staffVoiceAutoplayBlocked}
+        onClearBlocked={onClearStaffVoiceBlocked}
+      />
+
       {/* 1B. PRINCIPAL EXCLUSIVE APPROVAL CENTER (Visible & Actionable ONLY for Principal) */}
       {isPrincipal && showSection('approvals') && (
         <section
@@ -1315,6 +1338,204 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
               );
             })()
           )}
+
+          {/* Principal Gate Scanner Delegation Control (Grant, Revoke, or Transfer Staff-Card Scan Authority) */}
+          {(() => {
+            const authorizedIds = Array.isArray(schoolInfo.authorizedGateScannerIds)
+              ? schoolInfo.authorizedGateScannerIds
+              : [];
+            const activeEligibleStaff = staffAccounts
+              .filter(
+                (a) =>
+                  a &&
+                  a.status !== 'pending' &&
+                  !isDeveloperOfficialAccount(a) &&
+                  !(a.role === 'official' && isPrincipalAccount(a))
+              )
+              .sort((a, b) => getDesignationOrder(a.designationBn) - getDesignationOrder(b.designationBn));
+            const activeAuthorizedStaff = authorizedIds
+              .map((id) => staffAccounts.find((a) => a.id === id))
+              .filter((a): a is NonNullable<typeof a> => Boolean(a));
+            const effectiveSelectedCandidate =
+              delegationCandidateId && activeEligibleStaff.some((s) => s.id === delegationCandidateId)
+                ? delegationCandidateId
+                : activeEligibleStaff[0]?.id || '';
+
+            const runDelegationAction = async (
+              action: 'grant' | 'revoke' | 'replace' | 'clear_all',
+              targetId?: string
+            ) => {
+              setDelegationBusy(true);
+              setDelegationFeedback(null);
+              try {
+                const res = await updateGateScannerDelegation({
+                  action,
+                  targetStaffId: targetId,
+                });
+                if (res.ok) {
+                  const targetName =
+                    staffAccounts.find((s) => s.id === targetId)?.nameBn || 'নির্বাচিত শিক্ষক/স্টাফ';
+                  const msg =
+                    action === 'grant'
+                      ? `${targetName}-কে গেট স্ক্যানার অনুমোদন দেওয়া হয়েছে। এখন তাঁর ড্যাশবোর্ডে স্ক্যানার সক্রিয়।`
+                      : action === 'replace'
+                      ? `পূর্বের অনুমোদন বাতিল করে ${targetName}-কে গেট স্ক্যানার দায়িত্ব হস্তান্তর করা হয়েছে।`
+                      : action === 'revoke'
+                      ? `${targetName}-এর গেট স্ক্যানার অনুমোদন তাৎক্ষণিকভাবে বাতিল করা হয়েছে।`
+                      : 'সব অতিরিক্ত গেট স্ক্যানার অনুমোদন বন্ধ করা হয়েছে। এখন কেবল প্রিন্সিপাল স্ক্যান করতে পারবেন।';
+                  setDelegationFeedback({ ok: true, message: msg });
+                } else {
+                  setDelegationFeedback({
+                    ok: false,
+                    message: res.message || 'অনুমোদন পরিবর্তন করা যায়নি।',
+                  });
+                }
+              } finally {
+                setDelegationBusy(false);
+              }
+            };
+
+            return (
+              <div
+                data-testid="principal-scanner-delegation-panel"
+                className="mt-4 pt-5 border-t border-slate-200 space-y-4"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-bold text-[#0F1E3D] flex items-center gap-2 font-serif">
+                      <QrCode className="w-4 h-4 text-teal-700 shrink-0" />
+                      <span>শিক্ষক ও স্টাফ গেট স্ক্যানার অনুমোদন (হস্তান্তর ও বাতিল)</span>
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      প্রিন্সিপাল প্রয়োজনে নির্দিষ্ট কোনো শিক্ষক বা স্টাফকে গেট স্ক্যানারের অনুমোদন দিতে পারবেন, এবং যেকোনো সময় তা বাতিল করে অন্য কাউকে দায়িত্ব দিতে পারবেন।
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('digital_security')}
+                    className="px-3 py-1.5 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer self-start lg:self-auto"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>আমার গেট স্ক্যানার খুলুন</span>
+                  </button>
+                </div>
+
+                {delegationFeedback && (
+                  <div
+                    className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+                      delegationFeedback.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
+                    }`}
+                  >
+                    {delegationFeedback.ok ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                    )}
+                    <span>{delegationFeedback.message}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Active Delegated Scanners */}
+                  <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        বর্তমানে অনুমোদিত স্ক্যানার ({toBengaliNumber(activeAuthorizedStaff.length)} জন)
+                      </span>
+                      {activeAuthorizedStaff.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={delegationBusy}
+                          onClick={() => runDelegationAction('clear_all')}
+                          className="text-[11px] font-bold text-rose-700 hover:text-rose-800 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          সব অনুমোদন বাতিল করুন
+                        </button>
+                      )}
+                    </div>
+
+                    {activeAuthorizedStaff.length === 0 ? (
+                      <p className="text-xs text-slate-500 leading-relaxed py-2">
+                        এখন কেবল প্রিন্সিপাল ও মূল অফিসিয়াল স্ক্যানার থেকেই শিক্ষকদের কার্ড স্ক্যান করা যাবে। কোনো শিক্ষককে সাময়িক অনুমোদন দেওয়া নেই।
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {activeAuthorizedStaff.map((st) => (
+                          <div
+                            key={st.id}
+                            className="bg-white rounded-lg border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 truncate">{st.nameBn}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {normalizeStaffDesignation(st.designationBn)} · {st.staffCode}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={delegationBusy}
+                              onClick={() => runDelegationAction('revoke', st.id)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                            >
+                              বাতিল করুন
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Grant / Transfer Form */}
+                  <div className="lg:col-span-6 rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+                    <label
+                      htmlFor="principal-scanner-delegate-select"
+                      className="block text-xs font-bold text-slate-800"
+                    >
+                      অনুমোদন দেওয়ার বা বদলি করার জন্য শিক্ষক/স্টাফ নির্বাচন করুন:
+                    </label>
+                    <select
+                      id="principal-scanner-delegate-select"
+                      value={effectiveSelectedCandidate}
+                      onChange={(e) => setDelegationCandidateId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700"
+                    >
+                      {activeEligibleStaff.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.nameBn} — {normalizeStaffDesignation(st.designationBn)} ({st.staffCode})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={delegationBusy || !effectiveSelectedCandidate}
+                        onClick={() => runDelegationAction('grant', effectiveSelectedCandidate)}
+                        className="px-3.5 py-2 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>এঁকে অনুমোদন দিন</span>
+                      </button>
+
+                      {activeAuthorizedStaff.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={delegationBusy || !effectiveSelectedCandidate}
+                          onClick={() => runDelegationAction('replace', effectiveSelectedCandidate)}
+                          className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-slate-800 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>অন্যদের তুলে এঁকে দিন (বদলি)</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 

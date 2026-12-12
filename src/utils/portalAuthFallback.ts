@@ -176,6 +176,52 @@ export function getOfficialAuthHeaders(): Record<string, string> {
         parsed.sessionToken
       ) {
         headers.Authorization = `Bearer ${parsed.sessionToken}`;
+        return headers;
+      }
+    }
+    const lockedRaw = localStorage.getItem('dlikon_locked_device_v1');
+    if (lockedRaw) {
+      const lockedParsed = JSON.parse(lockedRaw);
+      const lockedSession = lockedParsed?.session;
+      if (
+        lockedSession?.role === 'official' &&
+        typeof lockedSession?.sessionToken === 'string' &&
+        lockedSession.sessionToken
+      ) {
+        headers.Authorization = `Bearer ${lockedSession.sessionToken}`;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return headers;
+}
+
+export function getStaffOrOfficialAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (
+        (parsed?.role === 'official' || parsed?.role === 'employee') &&
+        typeof parsed?.sessionToken === 'string' &&
+        parsed.sessionToken
+      ) {
+        headers.Authorization = `Bearer ${parsed.sessionToken}`;
+        return headers;
+      }
+    }
+    const lockedRaw = localStorage.getItem('dlikon_locked_device_v1');
+    if (lockedRaw) {
+      const lockedParsed = JSON.parse(lockedRaw);
+      const lockedSession = lockedParsed?.session;
+      if (
+        (lockedSession?.role === 'official' || lockedSession?.role === 'employee') &&
+        typeof lockedSession?.sessionToken === 'string' &&
+        lockedSession.sessionToken
+      ) {
+        headers.Authorization = `Bearer ${lockedSession.sessionToken}`;
       }
     }
   } catch {

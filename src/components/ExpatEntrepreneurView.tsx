@@ -33,17 +33,22 @@ import {
 import { StaffProfileEditorModal } from './StaffProfileEditorModal';
 import { StaffIDCardSlip } from './StaffIDCardSlip';
 import { StaffCertificateModal } from './StaffCertificateModal';
+import { LiveStaffConfirmationBanner } from './LiveStaffConfirmationBanner';
 
 interface ExpatEntrepreneurViewProps {
   session: PortalAuthSession;
   onNavigate: (tab: string) => void;
   linkedChildrenCount?: number;
+  staffVoiceAutoplayBlocked?: boolean;
+  onClearStaffVoiceBlocked?: () => void;
 }
 
 export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
   session,
   onNavigate,
   linkedChildrenCount = 0,
+  staffVoiceAutoplayBlocked = false,
+  onClearStaffVoiceBlocked,
 }) => {
   const {
     schoolInfo,
@@ -358,6 +363,12 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Live Real-Time Teacher & Staff Attendance Notification */}
+      <LiveStaffConfirmationBanner
+        voiceAutoplayBlocked={staffVoiceAutoplayBlocked}
+        onClearBlocked={onClearStaffVoiceBlocked}
+      />
 
       {/* 2. Live Progress & Profit Snapshot KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">

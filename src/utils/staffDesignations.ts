@@ -1,6 +1,7 @@
 import {
   AcademicCalendarEvent,
   RequisitionCategory,
+  SchoolInfo,
   StaffAccount,
   StaffAttendanceRecord,
   StaffCategoryKey,
@@ -295,6 +296,42 @@ export function isDeveloperOfficialAccount(
     code === 'DL-DIR-04' ||
     indexNo === 'DEV-AKASHMELA'
   );
+}
+
+export function isDelegatedGateScannerAccount(
+  accountId?: string | null,
+  schoolInfo?: Pick<SchoolInfo, 'authorizedGateScannerIds'> | null
+): boolean {
+  if (!accountId || !Array.isArray(schoolInfo?.authorizedGateScannerIds)) return false;
+  return schoolInfo.authorizedGateScannerIds.includes(String(accountId).trim());
+}
+
+export function hasStaffCardScanAuthority(
+  account?: {
+    id?: string | null;
+    accountId?: string | null;
+    staffCode?: string | null;
+    indexNo?: string | null;
+    categoryKey?: StaffCategoryKey;
+    designationBn?: string | null;
+    role?: string | null;
+  } | null,
+  schoolInfo?: Pick<SchoolInfo, 'authorizedGateScannerIds'> | null
+): boolean {
+  if (!account) return false;
+  if (isDeveloperOfficialAccount(account)) return true;
+  if (
+    account.role === 'official' &&
+    isPrincipalAccount({
+      categoryKey: account.categoryKey,
+      designationBn: account.designationBn || '',
+      role: 'official',
+    })
+  ) {
+    return true;
+  }
+  const targetId = account.id || account.accountId;
+  return isDelegatedGateScannerAccount(targetId, schoolInfo);
 }
 
 export function getDesignationOrder(designationBn?: string | null): number {

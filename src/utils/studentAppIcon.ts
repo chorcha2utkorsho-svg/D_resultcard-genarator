@@ -160,12 +160,20 @@ function upsertHeadLink(rel: string, href: string, type?: string) {
   if (!link) {
     link = document.createElement('link');
     link.rel = rel;
+    if (type) {
+      link.type = type;
+    }
+    link.href = href;
     document.head.appendChild(link);
+    return;
   }
-  if (type) {
+  const currentHref = link.getAttribute('href') || '';
+  if (type && link.type !== type) {
     link.type = type;
   }
-  link.href = href;
+  if (currentHref !== href) {
+    link.href = href;
+  }
 }
 
 const STUDENT_ICON_CACHE_NAME = 'dlikon-student-pwa-cache-v1';

@@ -57,6 +57,9 @@ import {
   formatWorkedDurationBn,
   getDesignationMeta,
   getDhakaTodayIso,
+  isDelegatedGateScannerAccount,
+  isDeveloperOfficialAccount,
+  isPrincipalAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
@@ -305,13 +308,6 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         iconClass: 'bg-emerald-800 text-white',
       },
       {
-        id: 'employee_scanner',
-        title: 'স্মার্ট গেটপাস স্ক্যানার',
-        desc: 'শিক্ষার্থীর আইডি কার্ড স্ক্যান করে প্রবেশ ও প্রস্থান নিশ্চিতকরণ',
-        icon: QrCode,
-        iconClass: 'bg-slate-800 text-white',
-      },
-      {
         id: 'digital_library',
         title: 'ডিজিটাল লাইব্রেরি ও ই-বুক',
         desc: 'পিডিএফ, লেকচার শিট ও নোট আপলোড',
@@ -539,15 +535,27 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     (staffProfile.isAlsoTeacher || session.isAlsoTeacher) && categoryKey !== 'teacher'
   );
 
+  const isDelegatedGateScanner = isDelegatedGateScannerAccount(staffProfile.id, schoolInfo);
+
   const effectiveModules = useMemo(() => {
-    if (!isDualTeacher) return visualMeta.modules;
     const map = new Map<string, CategoryModuleItem>();
     for (const m of visualMeta.modules) map.set(m.id, m);
-    for (const tm of CATEGORY_VISUALS.teacher.modules) {
-      if (!map.has(tm.id)) map.set(tm.id, tm);
+    if (isDualTeacher) {
+      for (const tm of CATEGORY_VISUALS.teacher.modules) {
+        if (!map.has(tm.id)) map.set(tm.id, tm);
+      }
+    }
+    if (isDelegatedGateScanner && staffProfile.role !== 'official') {
+      map.set('employee_scanner', {
+        id: 'employee_scanner',
+        title: 'অনুমোদিত গেটপাস স্ক্যানার (শিক্ষক ও শিক্ষার্থী)',
+        desc: 'প্রিন্সিপাল কর্তৃক অনুমোদিত — শিক্ষার্থী ও শিক্ষক-কর্মচারীদের আইডি কার্ড QR স্ক্যান করে হাজিরা সম্পন্ন করুন',
+        icon: QrCode,
+        iconClass: 'bg-teal-800 text-amber-300',
+      });
     }
     return Array.from(map.values());
-  }, [isDualTeacher, visualMeta.modules]);
+  }, [isDualTeacher, isDelegatedGateScanner, staffProfile.role, visualMeta.modules]);
 
   const linkedChildren = useMemo(() => {
     const resolved = resolveLinkedChildrenForAccount({
@@ -655,7 +663,15 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     [myActivities, todayIso]
   );
 
+  const canSelfMarkAttendance =
+    session.role === 'official' &&
+    (isPrincipalAccount(staffProfile) || isDeveloperOfficialAccount(staffProfile));
+
   const handleSelfAttendance = async (action: 'checkin' | 'checkout') => {
+    if (!canSelfMarkAttendance) {
+      setAttFeedback('নিরাপত্তা নীতি: ব্যক্তিগত ড্যাশবোর্ড থেকে হাজিরা বন্ধ — স্কুল গেটে আইডি কার্ড স্ক্যান করুন।');
+      return;
+    }
     setIsUpdatingAtt(true);
     setAttFeedback(null);
     try {
@@ -666,8 +682,13 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           nameBn: staffProfile.nameBn,
           designationBn: designationMeta.labelBn,
         },
-        action
+        action,
+        'official_dashboard'
       );
+      if (!saved) {
+        setAttFeedback('হাজিরা সংরক্ষণ অনুমোদিত হয়নি। অফিসিয়াল সেশন যাচাই করুন।');
+        return;
+      }
       setAttFeedback(
         action === 'checkin'
           ? 'আজকের প্রবেশ (চেক-ইন) সংরক্ষিত হয়েছে ও পরিচালনা ড্যাশবোর্ডে পাঠানো হয়েছে।'
@@ -995,7 +1016,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                       {myActiveAttendance.checkOutTime}
                     </span>
                   </div>
-                ) : (
+                ) : canSelfMarkAttendance ? (
                   <button
                     type="button"
                     disabled={isUpdatingAtt}
@@ -1005,9 +1026,14 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                     <LogOut className="w-4 h-4" />
                     <span>{isUpdatingAtt ? 'সংরক্ষণ হচ্ছে...' : 'ছুটি / চেক-আউট রেকর্ড করুন'}</span>
                   </button>
+                ) : (
+                  <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/35 px-3 py-2 text-[11px] text-emerald-200 flex items-start gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                    <span>স্কুল গেটে প্রস্থান (Check-Out) স্ক্যান করলে স্বয়ংক্রিয়ভাবে সম্পন্ন হবে।</span>
+                  </div>
                 )}
               </div>
-            ) : (
+            ) : canSelfMarkAttendance ? (
               <button
                 type="button"
                 disabled={isUpdatingAtt}
@@ -1017,6 +1043,16 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                 <LogIn className="w-4 h-4" />
                 <span>{isUpdatingAtt ? 'সংরক্ষণ হচ্ছে...' : 'আজকের হাজিরা (Check-In) দিন'}</span>
               </button>
+            ) : (
+              <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3.5 py-2.5 text-[11px] text-amber-100 space-y-1">
+                <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 shrink-0" />
+                  <span>ক্যাম্পাস গেট স্ক্যানারে আইডি কার্ড স্ক্যান করুন</span>
+                </div>
+                <p className="leading-relaxed text-slate-200">
+                  ঘরে বসে নিজের হাজিরা দেওয়া নিরাপত্তা নীতির কারণে বন্ধ। বিদ্যালয়ের গেটে অনুমোদিত অফিসিয়াল স্ক্যানারে আপনার আইডি কার্ড স্ক্যান করলেই হাজিরা যুক্ত হবে।
+                </p>
+              </div>
             )}
 
             {attFeedback && (

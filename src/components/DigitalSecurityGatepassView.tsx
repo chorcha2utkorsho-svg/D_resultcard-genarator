@@ -62,6 +62,8 @@ import QRCode from 'qrcode';
 import { useSchool } from '../context/SchoolContext';
 import {
   Student,
+  StaffAccount,
+  StaffAttendanceRecord,
   SecurityGatepassLog,
   ScannerAuditEvent,
   ScannerAuditSource,
@@ -70,6 +72,9 @@ import {
 } from '../types';
 import { toBengaliNumber, toBengaliRoll, toBengaliOrdinal, formatBengaliDate, getStudentPortalId } from '../utils/bengali';
 import { matchStudentByQrOrQuery, describeMatchRuleBn } from '../utils/gatepassQrMatcher';
+import { matchStaffByQrOrCode, buildStaffIdCardQrPayload } from '../utils/staffQrMatcher';
+import { normalizeStaffDesignation } from '../utils/staffDesignations';
+import { isValidStaffImageRef } from '../utils/staffProfile';
 import {
   buildIdCardQrPayload,
   buildRenewedStudentIdCardFields,
@@ -160,6 +165,7 @@ interface DigitalSecurityGatepassViewProps {
   onAdminUnlockDevice?: (adminPin: string) => Promise<boolean>;
   onRequestOfficeUnlock?: () => void;
   skipLocalPairing?: boolean;
+  canScanStaffCards?: boolean;
 }
 
 export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewProps> = ({
@@ -180,6 +186,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   onInstallLockedDashboard,
   onRequestOfficeUnlock,
   skipLocalPairing = false,
+  canScanStaffCards = false,
 }) => {
   const {
     schoolInfo,
@@ -214,6 +221,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     smsGatewayConfig,
     sendSingleSMS,
     addSMSLog,
+    staffAccounts,
+    recordStaffAttendanceAction,
   } = useSchool();
   const [scannerCloudConnecting, setScannerCloudConnecting] = useState(false);
   const [copiedScannerUid, setCopiedScannerUid] = useState(false);
@@ -269,6 +278,13 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   const [smsSimulationEnabled, setSmsSimulationEnabled] = useState<boolean>(true);
   const [barcodeInput, setBarcodeInput] = useState<string>('');
   const [recentScannedStudent, setRecentScannedStudent] = useState<Student | null>(null);
+  const [recentScannedStaff, setRecentScannedStaff] = useState<{
+    staff: StaffAccount;
+    record: StaffAttendanceRecord | null;
+    action: 'checkin' | 'checkout';
+    scannedAtBn: string;
+    matchedBy: string;
+  } | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [scannerFeedback, setScannerFeedback] = useState<string | null>(null);
@@ -283,11 +299,14 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   } | null>(null);
   const [scanSuccessToast, setScanSuccessToast] = useState<{
     id: string;
+    entityType?: 'student' | 'staff';
     studentNameBn: string;
     classNameBn: string;
     roll: number;
     portalId: string;
     avatarUrl?: string;
+    designationBn?: string;
+    workedDurationBn?: string;
     action: 'entry' | 'exit';
     isExamAttendance?: boolean;
     examSubjectBn?: string;
@@ -368,10 +387,28 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     rawPayload: string;
     isExamAttendance?: boolean;
   } | null>(null);
+  const [pendingStaffScanConfirmation, setPendingStaffScanConfirmation] = useState<{
+    staff: StaffAccount;
+    designationBn: string;
+    matchedBy: string;
+    source: ScannerAuditSource;
+    rawPayload: string;
+  } | null>(null);
+  const pendingStaffScanConfirmationRef = useRef<{
+    staff: StaffAccount;
+    designationBn: string;
+    matchedBy: string;
+    source: ScannerAuditSource;
+    rawPayload: string;
+  } | null>(null);
 
   useEffect(() => {
     pendingScanConfirmationRef.current = pendingScanConfirmation;
   }, [pendingScanConfirmation]);
+
+  useEffect(() => {
+    pendingStaffScanConfirmationRef.current = pendingStaffScanConfirmation;
+  }, [pendingStaffScanConfirmation]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1082,6 +1119,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     void dispatchScanToServer(0);
 
     setAmbiguousCandidates([]);
+    setRecentScannedStaff(null);
     setRecentScannedStudent(student);
     setLiveAnnouncement(voiceMsg);
     setLastScanEtiquette({
@@ -1190,6 +1228,204 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     }
   };
 
+  // Handle verified Teacher / Staff ID card scan via authorized Gate Scanner
+  const handleVerifyStaffScan = async (
+    staff: StaffAccount,
+    options: { skipBeep?: boolean; forceVoice?: boolean; rawQrPayload?: string; matchedBy?: string } = {}
+  ) => {
+    if (!canScanStaffCards) {
+      setExpiredCardAlert(null);
+      setRecentScannedStudent(null);
+      setRecentScannedStaff(null);
+      setLiveAnnouncement('');
+      const blockedMsg =
+        '⛔ নিরাপত্তা নিষেধাজ্ঞা: আপনার অ্যাকাউন্টে শিক্ষক/স্টাফ আইডি কার্ড স্ক্যানের অনুমোদন নেই। শুধুমাত্র প্রিন্সিপাল বা প্রিন্সিপাল কর্তৃক অনুমোদিত গেট স্ক্যানার থেকেই শিক্ষকের হাজিরা গ্রহণযোগ্য।';
+      setScannerFeedback(blockedMsg);
+      setTimeout(() => {
+        setScannerFeedback((prev) => (prev === blockedMsg ? null : prev));
+      }, 6500);
+      return;
+    }
+
+    unlockMobileAudioAndSpeech(true);
+    const staffAction: 'checkin' | 'checkout' = gateAction === 'exit' ? 'checkout' : 'checkin';
+    const designationBn = normalizeStaffDesignation(staff.designationBn || 'শিক্ষক');
+    const thankVoiceMsg = `${staff.nameBn || 'শিক্ষক'}, ধন্যবাদ।`;
+
+    if (soundBeepEnabled && !options.skipBeep) {
+      playScannerBeep();
+    }
+
+    if (options.forceVoice || voiceEnabled) {
+      speakBengali(thankVoiceMsg, Boolean(options.forceVoice), {
+        delayMs: soundBeepEnabled && !options.skipBeep ? 60 : 0,
+        studentNameBn: staff.nameBn,
+      });
+    }
+
+    if (scanToastTimerRef.current) {
+      clearTimeout(scanToastTimerRef.current);
+    }
+    const toastId = `staff-scan-${Date.now()}`;
+    const recognizedTimeLabel = new Date().toLocaleTimeString('bn-BD', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    setExpiredCardAlert(null);
+    setAmbiguousCandidates([]);
+    setRecentScannedStudent(null);
+    setLastScanEtiquette(null);
+    setLiveAnnouncement(thankVoiceMsg);
+    setBarcodeInput('');
+
+    setScanSuccessToast({
+      id: toastId,
+      entityType: 'staff',
+      studentNameBn: staff.nameBn,
+      classNameBn: designationBn,
+      roll: 0,
+      portalId: staff.staffCode || buildStaffIdCardQrPayload(staff),
+      avatarUrl: isValidStaffImageRef(staff.avatarUrl) ? staff.avatarUrl : undefined,
+      designationBn,
+      action: gateAction,
+      dispatchPhase: 'starting',
+      deliveredCount: 0,
+      recognizedAt: recognizedTimeLabel,
+    });
+    scanToastTimerRef.current = setTimeout(() => {
+      setScanSuccessToast((prev) => (prev?.id === toastId ? null : prev));
+    }, 7500);
+
+    setRecentScannedStaff({
+      staff,
+      record: null,
+      action: staffAction,
+      scannedAtBn: recognizedTimeLabel,
+      matchedBy: options.matchedBy || 'staff_qr',
+    });
+
+    const savedRec = await recordStaffAttendanceAction(
+      {
+        id: staff.id,
+        staffCode: staff.staffCode,
+        nameBn: staff.nameBn,
+        designationBn,
+      },
+      staffAction,
+      restrictedMode === 'employee_scanner' ? 'delegated_gate_scanner' : 'gate_qr_scanner'
+    );
+
+    if (!savedRec) {
+      setRecentScannedStaff(null);
+      setScanSuccessToast((prev) =>
+        prev?.id === toastId
+          ? {
+              ...prev,
+              dispatchPhase: 'error',
+              deliveredCount: 0,
+            }
+          : prev
+      );
+      const rejectFeedback =
+        '❌ সার্ভার অনুমোদন ব্যর্থ: শুধুমাত্র অনুমোদিত প্রিন্সিপাল বা অফিসিয়াল অ্যাডমিন সেশন থেকেই শিক্ষক হাজিরা সংরক্ষণ করা যাবে।';
+      setScannerFeedback(rejectFeedback);
+      setTimeout(() => {
+        setScannerFeedback((prev) => (prev === rejectFeedback ? null : prev));
+      }, 6500);
+      return;
+    }
+
+    setRecentScannedStaff((prev) =>
+      prev && prev.staff.id === staff.id ? { ...prev, record: savedRec } : prev
+    );
+
+    setScanSuccessToast((prev) =>
+      prev?.id === toastId
+        ? {
+            ...prev,
+            dispatchPhase: 'delivered',
+            workedDurationBn: savedRec.workedDurationBn,
+            deliveredCount: 1,
+          }
+        : prev
+    );
+
+    const actionFeedback =
+      staffAction === 'checkout'
+        ? `✓ ${staff.nameBn} (${designationBn}) — প্রস্থান সম্পন্ন${savedRec.workedDurationBn ? ` (মোট কর্মঘণ্টা: ${savedRec.workedDurationBn})` : ''} ও প্রিন্সিপাল-শিক্ষা উদ্যোক্তাদের রিয়েল-টাইম নোটিফিকেশন পাঠানো হয়েছে!`
+        : `✓ ${staff.nameBn} (${designationBn}) — প্রবেশ হাজিরা সম্পন্ন ও প্রিন্সিপাল-শিক্ষা উদ্যোক্তাদের রিয়েল-টাইম নোটিফিকেশন পাঠানো হয়েছে!`;
+    setScannerFeedback(actionFeedback);
+    setTimeout(() => {
+      setScannerFeedback((prev) => (prev === actionFeedback ? null : prev));
+    }, 6000);
+  };
+
+  const openStaffScanConfirmationModal = (
+    staff: StaffAccount,
+    matchedBy: string,
+    source: ScannerAuditSource,
+    rawPayload: string
+  ) => {
+    const designationBn = normalizeStaffDesignation(staff.designationBn || 'শিক্ষক');
+    if (soundBeepEnabled) {
+      playScannerBeep();
+    }
+    if (autoInstantScanGreeting) {
+      lastScannedPayloadRef.current = rawPayload;
+      lastScannedTimeRef.current = Date.now();
+      pendingStaffScanConfirmationRef.current = null;
+      setPendingStaffScanConfirmation(null);
+      void handleVerifyStaffScan(staff, {
+        skipBeep: true,
+        forceVoice: true,
+        rawQrPayload: rawPayload,
+        matchedBy,
+      });
+      return;
+    }
+    const nextPending = {
+      staff,
+      designationBn,
+      matchedBy,
+      source,
+      rawPayload,
+    };
+    pendingStaffScanConfirmationRef.current = nextPending;
+    setPendingStaffScanConfirmation(nextPending);
+    setAmbiguousCandidates([]);
+    setBarcodeInput('');
+  };
+
+  const handleConfirmPendingStaffScan = () => {
+    const pending = pendingStaffScanConfirmationRef.current || pendingStaffScanConfirmation;
+    if (!pending) return;
+    lastScannedPayloadRef.current = pending.rawPayload;
+    lastScannedTimeRef.current = Date.now();
+    pendingStaffScanConfirmationRef.current = null;
+    setPendingStaffScanConfirmation(null);
+    void handleVerifyStaffScan(pending.staff, {
+      skipBeep: true,
+      forceVoice: true,
+      rawQrPayload: pending.rawPayload,
+      matchedBy: pending.matchedBy,
+    });
+  };
+
+  const handleCancelPendingStaffScan = () => {
+    const pending = pendingStaffScanConfirmationRef.current || pendingStaffScanConfirmation;
+    if (pending) {
+      lastScannedPayloadRef.current = pending.rawPayload;
+      lastScannedTimeRef.current = Date.now();
+    }
+    pendingStaffScanConfirmationRef.current = null;
+    setPendingStaffScanConfirmation(null);
+    setScannerFeedback('শিক্ষক/স্টাফ স্ক্যান নিশ্চিতকরণ বাতিল করা হয়েছে — পুনরায় স্ক্যান করুন।');
+    setTimeout(() => setScannerFeedback(null), 3500);
+  };
+
   // Open confirmation modal OR trigger immediate auto-salam greeting after a scan/match
   const openScanConfirmationModal = (
     student: Student,
@@ -1257,15 +1493,16 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   };
 
   useEffect(() => {
-    if (!pendingScanConfirmation) return;
+    if (!pendingScanConfirmation && !pendingStaffScanConfirmation) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        handleCancelPendingScan();
+        if (pendingScanConfirmation) handleCancelPendingScan();
+        if (pendingStaffScanConfirmation) handleCancelPendingStaffScan();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingScanConfirmation]);
+  }, [pendingScanConfirmation, pendingStaffScanConfirmation]);
 
   // Record every scan / search attempt for administrative root-cause diagnostics
   const recordScannerAuditEvent = (
@@ -1432,13 +1669,88 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     openScanConfirmationModal(std, 'quick_simulation', 'quick_button', token);
   };
 
-  // Filter and match students strictly by unique QR token, student ID, portal ID, birth reg, phone, or unambiguous roll/name
+  // Filter and match Teacher/Staff ID cards (DLIKON-STAFF-*) OR students strictly by unique QR token, ID, or unambiguous roll/name
   const handleBarcodeSearchSubmit = (
     inputQuery: string,
     source: 'camera_qr' | 'manual_input' = 'manual_input'
   ) => {
     const trimmedQuery = (inputQuery || '').trim();
     if (!trimmedQuery) return;
+
+    // 1. Check Teacher / Principal / Entrepreneur / Staff ID card QR or Staff Code FIRST
+    const staffMatch = matchStaffByQrOrCode(trimmedQuery, staffAccounts);
+    if (staffMatch.staff || staffMatch.isStaffPayload) {
+      if (!canScanStaffCards) {
+        setExpiredCardAlert(null);
+        setRecentScannedStudent(null);
+        setRecentScannedStaff(null);
+        setLiveAnnouncement('');
+        setAmbiguousCandidates([]);
+        recordScannerAuditEvent({
+          source,
+          gateAction,
+          rawPayload: trimmedQuery,
+          extractedToken: staffMatch.extractedToken,
+          outcome: 'rejected',
+          matchRuleOrReason: 'staff_scan_restricted',
+          diagnosticNote: describeMatchRuleBn('staff_scan_restricted'),
+          resolvedStudentId: staffMatch.staff?.id,
+          resolvedStudentNameBn: staffMatch.staff?.nameBn,
+          resolvedPortalId: staffMatch.staff?.staffCode || staffMatch.extractedToken,
+        });
+        setBarcodeInput('');
+        const restrictedMsg =
+          '⛔ নিরাপত্তা নিষেধাজ্ঞা: আপনার অ্যাকাউন্টে শিক্ষক/স্টাফ আইডি কার্ড স্ক্যানের অনুমোদন নেই। শুধুমাত্র প্রিন্সিপাল বা প্রিন্সিপাল কর্তৃক অনুমোদিত গেট স্ক্যানার থেকেই শিক্ষকের হাজিরা গ্রহণযোগ্য।';
+        setScannerFeedback(restrictedMsg);
+        setTimeout(() => {
+          setScannerFeedback((prev) => (prev === restrictedMsg ? null : prev));
+        }, 6500);
+        return;
+      }
+
+      if (staffMatch.staff) {
+        setExpiredCardAlert(null);
+        const staffDesBn = normalizeStaffDesignation(staffMatch.staff.designationBn || 'শিক্ষক');
+        const ruleCode = staffMatch.matchedBy || 'staff_qr';
+        recordScannerAuditEvent({
+          source,
+          gateAction,
+          rawPayload: trimmedQuery,
+          extractedToken: staffMatch.extractedToken,
+          outcome: 'matched',
+          matchRuleOrReason: ruleCode,
+          diagnosticNote: `${describeMatchRuleBn(ruleCode)} (${staffMatch.staff.nameBn}, ${staffDesBn})`,
+          resolvedStudentId: staffMatch.staff.id,
+          resolvedStudentNameBn: staffMatch.staff.nameBn,
+          resolvedPortalId: staffMatch.staff.staffCode || staffMatch.extractedToken,
+          resolvedClassNameBn: staffDesBn,
+        });
+        lastAmbiguousQueryRef.current = '';
+        openStaffScanConfirmationModal(staffMatch.staff, ruleCode, source, trimmedQuery);
+        return;
+      }
+
+      setExpiredCardAlert(null);
+      setRecentScannedStudent(null);
+      setRecentScannedStaff(null);
+      setLiveAnnouncement('');
+      setAmbiguousCandidates([]);
+      const reasonCode = staffMatch.reason || 'not_found';
+      recordScannerAuditEvent({
+        source,
+        gateAction,
+        rawPayload: trimmedQuery,
+        extractedToken: staffMatch.extractedToken,
+        outcome: 'rejected',
+        matchRuleOrReason: reasonCode,
+        diagnosticNote: staffMatch.errorMessage || describeMatchRuleBn(reasonCode),
+      });
+      setScannerFeedback(
+        staffMatch.errorMessage || `❌ "${trimmedQuery}" শিক্ষক/স্টাফ আইডি কার্ডের কোনো প্রোফাইল পাওয়া যায়নি।`
+      );
+      setTimeout(() => setScannerFeedback(null), 6500);
+      return;
+    }
 
     const result = matchStudentByQrOrQuery(trimmedQuery, students, classes);
     const extracted = result.extractedToken || trimmedQuery;
@@ -1616,6 +1928,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
       if (
         !pendingScanConfirmationRef.current &&
+        !pendingStaffScanConfirmationRef.current &&
         video &&
         video.readyState >= 2 &&
         video.videoWidth > 0 &&
@@ -2817,7 +3130,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>
-                  {scanSuccessToast.isExamAttendance
+                  {scanSuccessToast.entityType === 'staff'
+                    ? 'শিক্ষক ও স্টাফ আইডি শনাক্ত সম্পন্ন ✓'
+                    : scanSuccessToast.isExamAttendance
                     ? 'পরীক্ষার উপস্থিতি QR শনাক্ত ✓'
                     : 'আইডি শনাক্ত সম্পন্ন ✓'}
                 </span>
@@ -2831,9 +3146,23 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               {scanSuccessToast.studentNameBn}
             </div>
             <div className="text-[11px] text-slate-300 tabular-nums">
-              {scanSuccessToast.classNameBn} · রোল {toBengaliRoll(scanSuccessToast.roll)} ·{' '}
-              <span className="font-mono text-amber-300">{scanSuccessToast.portalId}</span>
+              {scanSuccessToast.entityType === 'staff' ? (
+                <>
+                  {scanSuccessToast.designationBn || scanSuccessToast.classNameBn} ·{' '}
+                  <span className="font-mono text-amber-300">{scanSuccessToast.portalId}</span>
+                </>
+              ) : (
+                <>
+                  {scanSuccessToast.classNameBn} · রোল {toBengaliRoll(scanSuccessToast.roll)} ·{' '}
+                  <span className="font-mono text-amber-300">{scanSuccessToast.portalId}</span>
+                </>
+              )}
             </div>
+            {scanSuccessToast.entityType === 'staff' && scanSuccessToast.workedDurationBn && (
+              <div className="text-[11px] font-bold text-amber-300">
+                মোট কর্মঘণ্টা: {scanSuccessToast.workedDurationBn}
+              </div>
+            )}
             {scanSuccessToast.isExamAttendance && scanSuccessToast.examSubjectBn && (
               <div className="text-[11px] font-bold text-amber-300">
                 বিষয়: {scanSuccessToast.examSubjectBn}
@@ -2850,7 +3179,24 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                   : 'text-amber-200'
               }`}
             >
-              {scanSuccessToast.dispatchPhase === 'starting' ? (
+              {scanSuccessToast.entityType === 'staff' ? (
+                scanSuccessToast.dispatchPhase === 'starting' ? (
+                  <>
+                    <Radio className="w-3.5 h-3.5 text-amber-300 animate-pulse shrink-0" />
+                    <span>প্রিন্সিপাল ও শিক্ষা উদ্যোক্তাদের রিয়েল-টাইম জানানো হচ্ছে...</span>
+                  </>
+                ) : scanSuccessToast.dispatchPhase === 'delivered' ? (
+                  <>
+                    <BellRing className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>প্রিন্সিপাল ও শিক্ষা উদ্যোক্তাদের রিয়েল-টাইম নোটিফিকেশন পাঠানো হয়েছে</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span>শিক্ষক/স্টাফ হাজিরা স্থানীয়ভাবে সংরক্ষিত</span>
+                  </>
+                )
+              ) : scanSuccessToast.dispatchPhase === 'starting' ? (
                 <>
                   <Radio className="w-3.5 h-3.5 text-amber-300 animate-pulse shrink-0" />
                   <span>অভিভাবক এলার্ম ও হাজিরা প্রক্রিয়া শুরু হয়েছে...</span>
@@ -3023,10 +3369,14 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             </div>
             <div>
               <h2 className="font-serif font-bold text-lg text-white">
-                এমপ্লয়ী গেটপাস ক্যামেরা স্ক্যানার
+                {canScanStaffCards
+                  ? 'অনুমোদিত গেটপাস স্ক্যানার (শিক্ষক ও শিক্ষার্থী)'
+                  : 'এমপ্লয়ী গেটপাস ক্যামেরা স্ক্যানার'}
               </h2>
               <p className="text-xs text-teal-200">
-                আইডি কার্ডের QR কোড স্ক্যান করে শিক্ষার্থীদের বিদ্যালয়ে প্রবেশ ও প্রস্থান নিশ্চিত করুন
+                {canScanStaffCards
+                  ? 'প্রিন্সিপাল কর্তৃক অনুমোদিত — শিক্ষার্থী ও শিক্ষক-কর্মচারীদের আইডি কার্ডের QR কোড স্ক্যান করে প্রবেশ/প্রস্থান ও রিয়েল-টাইম নোটিফিকেশন নিশ্চিত করুন'
+                  : 'শুধুমাত্র শিক্ষার্থীদের আইডি কার্ডের QR কোড স্ক্যান করে বিদ্যালয়ে প্রবেশ ও প্রস্থান নিশ্চিত করুন (শিক্ষক হাজিরা বন্ধ)'}
               </p>
             </div>
           </div>
@@ -3854,7 +4204,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             handleBarcodeSearchSubmit(barcodeInput, 'manual_input');
                           }
                         }}
-                        placeholder="ইউনিক আইডি (যেমন: DL-C1-01), QR কোড, বাংলা নাম বা জন্ম নিবন্ধন লিখুন..."
+                        placeholder="শিক্ষার্থী ও শিক্ষক আইডি (যেমন: DL-C1-01, DL-TCH-01), QR কোড বা বাংলা নাম লিখুন..."
                         className="w-full text-sm pl-11 pr-4 py-2.5 border-2 border-indigo-200 rounded-xl focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 font-medium text-slate-900 bg-white placeholder-slate-400 transition"
                         autoFocus
                       />
@@ -4394,6 +4744,102 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                   )}
                 </div>
               </div>
+
+              {/* Recent Scanned Teacher / Staff Profile Verification Dossier */}
+              {recentScannedStaff && (
+                <div
+                  data-testid="recent-scanned-staff-card"
+                  className="bg-white rounded-2xl shadow-sm border-2 border-emerald-500/80 p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                    <div className="flex items-center space-x-2.5">
+                      <div className="p-2 bg-emerald-100 rounded-lg text-emerald-800">
+                        <UserCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-base text-slate-900 font-serif">
+                          শিক্ষক ও স্টাফ ডিজিটাল হাজিরা কনফার্মেশন
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          একই গেটপাস স্ক্যানারে যাচাইকৃত · প্রিন্সিপাল ও শিক্ষা উদ্যোক্তাদের রিয়েল-টাইম আপডেট প্রেরিত
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                        recentScannedStaff.action === 'checkin'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {recentScannedStaff.action === 'checkin' ? '✓ চেক-ইন সম্পন্ন' : '✓ চেক-আউট সম্পন্ন'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-xl border border-slate-200 text-center">
+                      <div className="w-24 h-28 rounded-lg border-2 border-[#091e42] bg-white overflow-hidden shadow-sm flex items-center justify-center mb-2">
+                        {isValidStaffImageRef(recentScannedStaff.staff.avatarUrl) ? (
+                          <img
+                            src={recentScannedStaff.staff.avatarUrl}
+                            alt={recentScannedStaff.staff.nameBn}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <div className="text-center text-slate-400">
+                            <User className="w-10 h-10 mx-auto" />
+                            <span className="text-[10px] font-bold block mt-1">ছবি নেই</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="font-bold text-slate-900 text-sm">
+                        {recentScannedStaff.staff.nameBn}
+                      </div>
+                      <div className="text-xs font-semibold text-indigo-800 mt-0.5">
+                        {normalizeStaffDesignation(recentScannedStaff.staff.designationBn)}
+                      </div>
+                      <div className="mt-2 text-[11px] font-mono font-bold text-[#091e42] bg-indigo-100/70 px-2 py-0.5 rounded border border-indigo-200">
+                        {recentScannedStaff.staff.staffCode}
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-2.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-slate-500 block text-[11px]">প্রবেশ (চেক-ইন) সময়:</span>
+                          <strong className="text-emerald-800 font-bold text-sm tabular-nums">
+                            {recentScannedStaff.record?.checkInTime || recentScannedStaff.scannedAtBn}
+                          </strong>
+                        </div>
+                        <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-slate-500 block text-[11px]">প্রস্থান (চেক-আউট) সময়:</span>
+                          <strong className="text-amber-800 font-bold text-sm tabular-nums">
+                            {recentScannedStaff.record?.checkOutTime ||
+                              (recentScannedStaff.action === 'checkout' ? recentScannedStaff.scannedAtBn : 'ডিউটিতে আছেন')}
+                          </strong>
+                        </div>
+                      </div>
+
+                      {recentScannedStaff.record?.workedDurationBn && (
+                        <div className="p-2.5 bg-indigo-50/70 rounded-lg border border-indigo-200 flex items-center justify-between">
+                          <span className="font-bold text-indigo-950">আজকের মোট কর্মঘণ্টা:</span>
+                          <span className="font-bold text-indigo-900 tabular-nums">
+                            {recentScannedStaff.record.workedDurationBn}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-emerald-950 font-semibold">
+                        <span className="flex items-center gap-1.5">
+                          <BellRing className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>প্রিন্সিপাল ও শিক্ষা উদ্যোক্তাদের ড্যাশবোর্ডে রিয়েল-টাইম নোটিফিকেশন প্রেরিত হয়েছে ✓</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Recent Scanned Profile Verification Dossier */}
               {recentScannedStudent && (
@@ -7067,6 +7513,98 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                         ? "নিশ্চিত করুন, সালাম বলুন ও হাজিরা দিন"
                         : "নিশ্চিত করুন ও সালামসহ 'বিদায়' বলুন"}
                     </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ========================================================================= */}
+      {/* TEACHER / STAFF QR SCAN CONFIRMATION MODAL (WHEN MANUAL MODE IS ACTIVE)  */}
+      {/* ========================================================================= */}
+      {pendingStaffScanConfirmation && (() => {
+        const st = pendingStaffScanConfirmation.staff;
+        const staffActionLabel = gateAction === 'exit' ? 'প্রস্থান (চেক-আউট)' : 'প্রবেশ (চেক-ইন)';
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="staff-scan-confirm-modal-title"
+          >
+            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+              <div className="bg-[#091e42] text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-emerald-500 text-slate-950 shrink-0">
+                    <UserCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 id="staff-scan-confirm-modal-title" className="text-base font-bold text-white font-serif">
+                      শিক্ষক/স্টাফ QR স্ক্যান — নিশ্চিত করুন
+                    </h3>
+                    <div className="text-[11px] text-slate-300 mt-0.5">
+                      {staffActionLabel} · {describeMatchRuleBn(pendingStaffScanConfirmation.matchedBy)}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelPendingStaffScan}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  aria-label="মোডাল বন্ধ করুন"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                  <div className="w-24 h-28 rounded-xl border-2 border-[#091e42] bg-white overflow-hidden shadow-xs flex items-center justify-center shrink-0">
+                    {isValidStaffImageRef(st.avatarUrl) ? (
+                      <img
+                        src={st.avatarUrl}
+                        alt={st.nameBn}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <div className="text-center text-slate-400 px-1">
+                        <User className="w-9 h-9 mx-auto" />
+                        <span className="text-[10px] font-bold block mt-1">ছবি নেই</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-lg font-bold text-slate-900 leading-snug">{st.nameBn}</div>
+                    <div className="text-xs font-bold text-indigo-900">
+                      পদবি: {pendingStaffScanConfirmation.designationBn}
+                    </div>
+                    <div className="text-xs font-mono text-slate-600">{st.staffCode}</div>
+                  </div>
+                </div>
+
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 font-medium">
+                  নিশ্চিত করলে হাজিরা সংরক্ষিত হবে এবং প্রিন্সিপাল ও শিক্ষা উদ্যোক্তাদের কাছে রিয়েল-টাইম নোটিফিকেশন পৌঁছে যাবে।
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCancelPendingStaffScan}
+                    className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+                  >
+                    বাতিল / পুনরায় স্ক্যান
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmPendingStaffScan}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                    autoFocus
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>নিশ্চিত করুন ({staffActionLabel})</span>
                   </button>
                 </div>
               </div>

@@ -65,6 +65,7 @@ export default defineConfig(({ mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          navigateFallback: isProd ? 'index.html' : null,
           runtimeCaching: [
             {
               urlPattern: ({ url }) =>
@@ -77,8 +78,9 @@ export default defineConfig(({ mode }) => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'classic',
+          suppressWarnings: true,
         },
       }),
     ],

@@ -69,6 +69,36 @@ function ensureGlobalListeners() {
 
 ensureGlobalListeners();
 
+function detectMobileCapabilities() {
+  if (typeof window === 'undefined') {
+    return {
+      isIOS: false,
+      isAndroid: false,
+      isInAppBrowser: false,
+      chromeIntentUrl: '',
+    };
+  }
+  const ua = (window.navigator.userAgent || '').toLowerCase();
+  const isIOS = /iphone|ipad|ipod/.test(ua);
+  const isAndroid = /android/.test(ua);
+  const isInAppBrowser =
+    isAndroid &&
+    (/fban|fbav|fb_iab|instagram|whatsapp|messenger|micromessenger|line\/|; wv\)/i.test(ua) ||
+      (/wv/.test(ua) && /version\/\d+/i.test(ua)));
+
+  const scheme = window.location.protocol === 'http:' ? 'http' : 'https';
+  const chromeIntentUrl = isAndroid
+    ? `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=${scheme};package=com.android.chrome;end`
+    : '';
+
+  return {
+    isIOS,
+    isAndroid,
+    isInAppBrowser,
+    chromeIntentUrl,
+  };
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() => {
     ensureGlobalListeners();
@@ -78,10 +108,11 @@ export function usePWAInstall() {
     );
   });
   const [isInstalled, setIsInstalled] = useState<boolean>(() => sharedIsInstalled);
-  const [isIOS, setIsIOS] = useState(false);
+  const [caps, setCaps] = useState(() => detectMobileCapabilities());
 
   useEffect(() => {
     ensureGlobalListeners();
+    setCaps(detectMobileCapabilities());
 
     const syncState = () => {
       const standalone =
@@ -92,9 +123,6 @@ export function usePWAInstall() {
       setIsInstalled(standalone);
       setDeferredPrompt(sharedDeferredPrompt || window.__dlikonDeferredPrompt || null);
     };
-
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(userAgent));
 
     syncState();
     subscribers.add(syncState);
@@ -115,16 +143,19 @@ export function usePWAInstall() {
     try {
       await promptEvent.prompt();
       const { outcome } = await promptEvent.userChoice;
+      sharedDeferredPrompt = null;
+      if (typeof window !== 'undefined') {
+        window.__dlikonDeferredPrompt = null;
+      }
       if (outcome === 'accepted') {
         sharedIsInstalled = true;
-        sharedDeferredPrompt = null;
         if (typeof window !== 'undefined') {
-          window.__dlikonDeferredPrompt = null;
           window.__dlikonPwaInstalled = true;
         }
         notifySubscribers();
         return true;
       }
+      notifySubscribers();
       return false;
     } catch {
       return false;
@@ -134,7 +165,10 @@ export function usePWAInstall() {
   return {
     isInstallable: !!deferredPrompt,
     isInstalled,
-    isIOS,
+    isIOS: caps.isIOS,
+    isAndroid: caps.isAndroid,
+    isInAppBrowser: caps.isInAppBrowser,
+    chromeIntentUrl: caps.chromeIntentUrl,
     install,
   };
 }

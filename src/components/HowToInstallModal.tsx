@@ -20,6 +20,8 @@ interface HowToInstallModalProps {
   isDeviceLocked?: boolean;
   isInstallable?: boolean;
   isInstalled?: boolean;
+  isInAppBrowser?: boolean;
+  chromeIntentUrl?: string;
   onTriggerNativeInstall?: () => Promise<boolean> | void;
 }
 
@@ -34,11 +36,22 @@ export const HowToInstallModal: React.FC<HowToInstallModalProps> = ({
   isDeviceLocked = false,
   isInstallable = false,
   isInstalled = false,
+  isInAppBrowser = false,
+  chromeIntentUrl = '',
   onTriggerNativeInstall,
 }) => {
   const [platform, setPlatform] = useState<'android' | 'ios'>(defaultPlatform);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   if (!isOpen) return null;
+
+  const handleCopyCurrentLink = () => {
+    if (typeof window === 'undefined') return;
+    navigator.clipboard?.writeText(window.location.href).then(() => {
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2500);
+    }).catch(() => {});
+  };
 
   return (
     <div
@@ -116,6 +129,34 @@ export const HowToInstallModal: React.FC<HowToInstallModalProps> = ({
             <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-950 font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
               <span>অ্যাপটি ইতোমধ্যে আপনার ডিভাইসে সফলভাবে ইনস্টল হয়েছে!</span>
+            </div>
+          )}
+
+          {isInAppBrowser && !isInstalled && (
+            <div className="p-3.5 bg-amber-50 border-2 border-amber-400 rounded-xl text-xs text-amber-950 space-y-2.5">
+              <div className="font-bold text-amber-950">
+                আপনি মেসেঞ্জার / হোয়াটসঅ্যাপ-এর ভেতরের ব্রাউজারে আছেন!
+              </div>
+              <p className="text-[11px] leading-relaxed text-amber-900">
+                মেসেঞ্জার বা হোয়াটসঅ্যাপের ভেতর থেকে ফোনে সরাসরি অ্যাপ ইনস্টল হয় না। নিচের বাটনে চাপ দিয়ে <strong>Google Chrome</strong> ব্রাউজারে খুললেই ইনস্টল হয়ে যাবে:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {chromeIntentUrl && (
+                  <a
+                    href={chromeIntentUrl}
+                    className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg text-center transition"
+                  >
+                    Chrome ব্রাউজারে খুলুন
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentLink}
+                  className="py-2 px-3 bg-white hover:bg-amber-100 border border-amber-400 text-amber-950 font-bold text-xs rounded-lg cursor-pointer transition"
+                >
+                  {copiedUrl ? 'লিংক কপি হয়েছে ✓' : 'লিংক কপি করুন'}
+                </button>
+              </div>
             </div>
           )}
 

@@ -24,6 +24,10 @@ export interface SchoolInfo {
   scannerVoiceSettings?: ScannerVoiceSettings;
   alwaysLockDevices?: boolean;
   lockUpdatedAt?: string;
+  authorizedGateScannerIds?: string[];
+  gateScannerDelegationUpdatedAt?: string;
+  gateScannerDelegationUpdatedBy?: string;
+  gateScannerDelegationNote?: string;
 }
 
 export interface Student {
@@ -379,6 +383,8 @@ export interface StudentSubjectMark {
   totalMarks: number | null; // calcMarks80 + monthlyMarks20
   letterGrade: string; // A+, A, A-, B, C, D, F
   gradePoint: number; // 5.0, 4.0, etc.
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface StudentExamRecord {
@@ -392,6 +398,9 @@ export interface StudentExamRecord {
   workingDays?: number;
   attendance?: number;
   teacherRemarks?: string;
+  updatedAt?: string;
+  metaUpdatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface CalculatedStudentResult {
@@ -750,6 +759,9 @@ export interface StaffAttendanceRecord {
   action?: 'checkin' | 'checkout';
   status: 'present' | 'late' | 'leave';
   note?: string;
+  verificationSource?: 'gate_qr_scanner' | 'official_dashboard' | 'delegated_gate_scanner';
+  verifiedByAccountId?: string;
+  verifiedByNameBn?: string;
   serverTimestamp?: number;
 }
 

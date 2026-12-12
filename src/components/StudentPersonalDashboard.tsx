@@ -334,7 +334,14 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     registerGuardianCloudSubscription,
   ]);
 
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    isInAppBrowser,
+    chromeIntentUrl,
+    install,
+  } = usePWAInstall();
 
   const [mobileAudioUnlocked, setMobileAudioUnlocked] = useState<boolean>(() => isMobileAudioUnlocked());
   const [audioHardwareStatus, setAudioHardwareStatus] = useState<GuardianAudioHardwareStatus>(() =>
@@ -570,20 +577,21 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   }, [student]);
 
   const handleInstallDashboardClick = async () => {
-    const isFirstClick =
-      typeof window !== 'undefined' &&
-      localStorage.getItem('dlikon_pwa_install_guide_seen') !== '1';
+    if (isInAppBrowser) {
+      setShowInstallLockModal(true);
+      return;
+    }
 
-    // Ensure student's passport photo PNG icon & manifest are active before native prompt
-    void applyStudentPassportAppIcon(student);
+    // Trigger native browser install prompt synchronously first so UserActivation is preserved
+    let accepted = false;
+    if (isInstallable) {
+      accepted = await install();
+    }
 
-    // Trigger browser PWA prompt immediately within the click gesture
-    const installPromise = isInstallable ? install() : Promise.resolve(false);
-    const lockPromise = onInstallLockedDashboard
-      ? Promise.resolve(onInstallLockedDashboard())
-      : Promise.resolve();
-
-    const [accepted] = await Promise.all([installPromise, lockPromise]);
+    // Only apply persistent lock/icon after install prompt settles so manifest link isn't mutated mid-gesture
+    if (onInstallLockedDashboard && !isDeviceLocked) {
+      await Promise.resolve(onInstallLockedDashboard());
+    }
 
     if (typeof window !== 'undefined') {
       try {
@@ -593,8 +601,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
       }
     }
 
-    // Open the visual Android & iOS 'How to Install' modal on first click, or when manual instructions are needed
-    if (isFirstClick || (!accepted && !isInstalled)) {
+    if (!accepted && !isInstalled) {
       setShowInstallLockModal(true);
     }
   };
@@ -1046,11 +1053,11 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 <span>
                   {isInstalled
                     ? 'অ্যাপ ইনস্টল সম্পন্ন'
+                    : isInAppBrowser
+                    ? 'Chrome-এ ওপেন ও ইনস্টল'
                     : isInstallable
-                    ? 'Install App · ড্যাশবোর্ড ইনস্টল'
-                    : isDeviceLocked
-                    ? 'ছবিসহ হোম আইকন সেট করুন'
-                    : 'Install App · ড্যাশবোর্ড ইনস্টল'}
+                    ? 'অ্যাপ ইনস্টল করুন (Install App)'
+                    : 'অ্যাপ ইনস্টল করুন'}
                 </span>
               </button>
 
@@ -3328,6 +3335,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         isDeviceLocked={isDeviceLocked}
         isInstallable={isInstallable}
         isInstalled={isInstalled}
+        isInAppBrowser={isInAppBrowser}
+        chromeIntentUrl={chromeIntentUrl}
         onTriggerNativeInstall={install}
       />
 

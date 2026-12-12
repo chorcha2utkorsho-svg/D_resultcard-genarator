@@ -71,6 +71,14 @@ export function describeMatchRuleBn(ruleOrReason?: string): string {
       return 'একাধিক মিল থাকায় অপারেটর তালিকা থেকে নির্বাচিত';
     case 'quick_simulation':
       return 'দ্রুত স্ক্যান সিমুলেশন বাটন থেকে যাচাইকৃত';
+    case 'staff_qr':
+      return 'শিক্ষক ও স্টাফ আইডি QR কোড সরাসরি মিল';
+    case 'staff_code':
+      return 'শিক্ষক ও স্টাফ কোড (DL-*) মিল';
+    case 'staff_scan_restricted':
+      return 'শিক্ষক/স্টাফ আইডি কার্ড স্ক্যান অনুমোদিত নয় (শুধুমাত্র অফিসিয়াল গেট স্ক্যানার)';
+    case 'pending_account':
+      return 'অপেক্ষমান শিক্ষক/স্টাফ প্রোফাইল (এখনও সক্রিয় নয়)';
     case 'ambiguous_roll':
       return 'একাধিক শিক্ষার্থীর রোল/পোর্টাল আইডি মিলে যাওয়ায় অটো-লোড আটকানো হয়েছে';
     case 'ambiguous_name':

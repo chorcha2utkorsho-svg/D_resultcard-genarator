@@ -12,8 +12,12 @@ import {
   Volume2,
   RotateCcw,
   AlertCircle,
+  CloudUpload,
+  RefreshCw,
+  WifiOff,
+  Radio,
 } from 'lucide-react';
-import { useSchool } from '../context/SchoolContext';
+import { useSchool, PendingMarkDelta } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
 import { calculateGrade, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import {
@@ -32,6 +36,12 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     examTerms,
     students,
     examRecords,
+    marksSyncStatus,
+    pendingMarksCount,
+    marksSyncError,
+    lastMarksSyncedAt,
+    lastRemoteMarksUpdate,
+    flushPendingMarksSync,
     saveMarkRecord,
     bulkSaveSubjectMarks,
     saveDailyAttendance,
@@ -81,34 +91,80 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
   >({});
 
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [isManualSyncing, setIsManualSyncing] = useState<boolean>(false);
+  const [remoteToast, setRemoteToast] = useState<string | null>(null);
   const [entryMode, setEntryMode] = useState<'subject_wise' | 'student_wise'>('subject_wise');
   const [activeStudentId, setActiveStudentId] = useState<string>(filteredStudents[0]?.id || '');
+  const activeEditingFieldRef = useRef<string | null>(null);
+  const prevFilterSigRef = useRef<string>('');
 
-  // Initialize local marks from context exam records
+  // Clear active focus lock if teacher switches class/exam/subject/section
   useEffect(() => {
-    const newLocalMarks: Record<
-      string,
-      { examMarks: string; monthly20: string; workingDays: string; attendance: string; remarks: string }
-    > = {};
+    const sig = `${selectedExamId}|${selectedYear}|${selectedClassId}|${selectedSection}|${selectedSubjectId}`;
+    if (prevFilterSigRef.current && prevFilterSigRef.current !== sig) {
+      activeEditingFieldRef.current = null;
+    }
+    prevFilterSigRef.current = sig;
+  }, [selectedExamId, selectedYear, selectedClassId, selectedSection, selectedSubjectId]);
 
-    filteredStudents.forEach((student) => {
-      const recordId = `${student.id}_${selectedExamId}_${selectedYear}`;
-      const record = examRecords[recordId];
-      const subjectMark = record?.marks[selectedSubjectId];
+  // Show temporary live notice when another teacher/device updates marks over WebSocket/SSE
+  useEffect(() => {
+    if (!lastRemoteMarksUpdate) return;
+    const who = lastRemoteMarksUpdate.updatedBy || 'অন্য ডিভাইস';
+    setRemoteToast(`লাইভ সিঙ্ক: ${who} থেকে নতুন নম্বর আপডেট হয়েছে`);
+    const timer = setTimeout(() => {
+      setRemoteToast(null);
+    }, 5500);
+    return () => clearTimeout(timer);
+  }, [lastRemoteMarksUpdate?.at]);
 
-      newLocalMarks[student.id] = {
-        examMarks: subjectMark?.examMarks !== null && subjectMark?.examMarks !== undefined ? String(subjectMark.examMarks) : '',
-        monthly20: subjectMark?.monthlyMarks20 !== null && subjectMark?.monthlyMarks20 !== undefined ? String(subjectMark.monthlyMarks20) : '',
-        workingDays: record?.workingDays ? String(record.workingDays) : '120',
-        attendance: record?.attendance ? String(record.attendance) : '110',
-        remarks: record?.teacherRemarks || '',
-      };
+  // Initialize & live-reconcile local marks from context exam records without interrupting active cursor input
+  useEffect(() => {
+    setLocalMarks((prev) => {
+      const newLocalMarks: Record<
+        string,
+        { examMarks: string; monthly20: string; workingDays: string; attendance: string; remarks: string }
+      > = {};
+
+      filteredStudents.forEach((student) => {
+        const recordId = `${student.id}_${selectedExamId}_${selectedYear}`;
+        const record = examRecords[recordId];
+        const subjectMark = record?.marks[selectedSubjectId];
+        const prevRow = prev[student.id];
+
+        const serverExam =
+          subjectMark?.examMarks !== null && subjectMark?.examMarks !== undefined
+            ? String(subjectMark.examMarks)
+            : '';
+        const serverMonthly =
+          subjectMark?.monthlyMarks20 !== null && subjectMark?.monthlyMarks20 !== undefined
+            ? String(subjectMark.monthlyMarks20)
+            : '';
+        const serverRemarks = record?.teacherRemarks || '';
+
+        newLocalMarks[student.id] = {
+          examMarks:
+            activeEditingFieldRef.current === `${student.id}:examMarks` && prevRow
+              ? prevRow.examMarks
+              : serverExam,
+          monthly20:
+            activeEditingFieldRef.current === `${student.id}:monthly20` && prevRow
+              ? prevRow.monthly20
+              : serverMonthly,
+          workingDays: record?.workingDays ? String(record.workingDays) : '120',
+          attendance: record?.attendance ? String(record.attendance) : '110',
+          remarks:
+            activeEditingFieldRef.current === `${student.id}:remarks` && prevRow
+              ? prevRow.remarks
+              : serverRemarks,
+        };
+      });
+
+      return newLocalMarks;
     });
-
-    setLocalMarks(newLocalMarks);
   }, [selectedExamId, selectedYear, selectedClassId, selectedSection, selectedSubjectId, examRecords]);
 
-  // Handle single input change with instant auto-save to context
+  // Handle single input change with instant auto-save to context & fast delta server sync
   const handleExamMarkChange = (studentId: string, value: string) => {
     setLocalMarks((prev) => ({
       ...prev,
@@ -119,7 +175,9 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     }));
 
     const numValue = value === '' ? null : Math.min(fullMarks, Math.max(0, parseFloat(value) || 0));
-    const monthlyNum = localMarks[studentId]?.monthly20 === '' ? null : parseFloat(localMarks[studentId]?.monthly20) || 0;
+    const monthlyRaw = localMarks[studentId]?.monthly20;
+    const monthlyNum =
+      monthlyRaw !== undefined && monthlyRaw !== '' ? parseFloat(monthlyRaw) || 0 : null;
 
     saveMarkRecord(
       studentId,
@@ -130,8 +188,6 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       selectedSubjectId,
       { examMarks: numValue, monthlyMarks20: monthlyNum }
     );
-
-    triggerSavedFeedback();
   };
 
   const handleMonthlyMarkChange = (studentId: string, value: string) => {
@@ -143,7 +199,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       },
     }));
 
-    const examNum = localMarks[studentId]?.examMarks === '' ? null : parseFloat(localMarks[studentId]?.examMarks) || 0;
+    const examRaw = localMarks[studentId]?.examMarks;
+    const examNum = examRaw !== undefined && examRaw !== '' ? parseFloat(examRaw) || 0 : null;
     const monthlyNum = value === '' ? null : Math.min(20, Math.max(0, parseFloat(value) || 0));
 
     saveMarkRecord(
@@ -155,8 +212,6 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       selectedSubjectId,
       { examMarks: examNum, monthlyMarks20: monthlyNum }
     );
-
-    triggerSavedFeedback();
   };
 
   const handleRemarksChange = (studentId: string, text: string) => {
@@ -180,11 +235,83 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     );
   };
 
-  const triggerSavedFeedback = () => {
-    setSaveStatus('সংরক্ষিত');
+  const triggerSavedFeedback = (customMsg?: string) => {
+    setSaveStatus(customMsg || 'সার্ভারে সিঙ্ক হয়েছে');
     setTimeout(() => {
       setSaveStatus(null);
-    }, 2000);
+    }, 3000);
+  };
+
+  const handleExplicitSaveAndSync = async () => {
+    if (isManualSyncing) return;
+    setIsManualSyncing(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const extraDeltas: PendingMarkDelta[] = [];
+
+      if (entryMode === 'subject_wise' && selectedSubjectId) {
+        for (const std of filteredStudents) {
+          const row = localMarks[std.id];
+          if (!row) continue;
+          const recordId = `${std.id}_${selectedExamId}_${selectedYear}`;
+          const existingRec = examRecords[recordId];
+          const existingSub = existingRec?.marks?.[selectedSubjectId];
+
+          const nextExam =
+            row.examMarks !== '' ? Math.min(fullMarks, Math.max(0, parseFloat(row.examMarks) || 0)) : null;
+          const nextMonthly =
+            row.monthly20 !== '' ? Math.min(20, Math.max(0, parseFloat(row.monthly20) || 0)) : null;
+
+          const examChanged = (existingSub?.examMarks ?? null) !== nextExam;
+          const monthlyChanged = (existingSub?.monthlyMarks20 ?? null) !== nextMonthly;
+          if (examChanged || monthlyChanged) {
+            extraDeltas.push({
+              key: `${recordId}::${selectedSubjectId}`,
+              recordId,
+              studentId: std.id,
+              examId: selectedExamId,
+              academicYear: selectedYear,
+              classId: selectedClassId,
+              section: selectedSection,
+              subjectId: selectedSubjectId,
+              markData: {
+                examMarks: nextExam,
+                monthlyMarks20: nextMonthly,
+                updatedAt: nowIso,
+              },
+            });
+          }
+
+          const nextRemarks = row.remarks || '';
+          if ((existingRec?.teacherRemarks || '') !== nextRemarks) {
+            extraDeltas.push({
+              key: `${recordId}::__meta__`,
+              recordId,
+              studentId: std.id,
+              examId: selectedExamId,
+              academicYear: selectedYear,
+              classId: selectedClassId,
+              section: selectedSection,
+              meta: {
+                teacherRemarks: nextRemarks,
+                metaUpdatedAt: nowIso,
+              },
+            });
+          }
+        }
+      }
+
+      const result = await flushPendingMarksSync(extraDeltas);
+      if (result.ok) {
+        triggerSavedFeedback(
+          result.savedCount > 0
+            ? `${toBengaliNumber(result.savedCount)}টি নম্বর কেন্দ্রীয় সার্ভারে সিঙ্ক সম্পন্ন ✓`
+            : 'সব নম্বর কেন্দ্রীয় সার্ভারে সংরক্ষিত আছে ✓'
+        );
+      }
+    } finally {
+      setIsManualSyncing(false);
+    }
   };
 
   // Today's daily roll-call attendance map for quick voice & table entry
@@ -625,24 +752,54 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
             </div>
           </div>
 
-          {/* Save status badge */}
-          <div className="flex items-center space-x-2">
-            {saveStatus ? (
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-300">
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+          {/* Real-Time Multi-Device Sync Controls & Status */}
+          <div className="flex flex-wrap items-center gap-2">
+            {marksSyncStatus === 'error' ? (
+              <button
+                type="button"
+                onClick={handleExplicitSaveAndSync}
+                className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200 transition cursor-pointer"
+              >
+                <WifiOff className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                <span>সিঙ্ক ব্যর্থ ({toBengaliNumber(pendingMarksCount)}টি বাকি) — পুনরায় পাঠান</span>
+              </button>
+            ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' || isManualSyncing ? (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300">
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                সার্ভারে সিঙ্ক হচ্ছে... ({toBengaliNumber(pendingMarksCount)})
+              </span>
+            ) : saveStatus ? (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
                 {saveStatus}
               </span>
+            ) : marksSyncStatus === 'synced' && lastMarksSyncedAt ? (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                কেন্দ্রীয় সার্ভারে সিঙ্ক সম্পন্ন ({lastMarksSyncedAt})
+              </span>
             ) : (
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
-                <Save className="w-3.5 h-3.5 mr-1" /> রিয়েল-টাইম অটো সেভ
+              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                <Radio className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+                রিয়েল-টাইম ক্লাউড সিঙ্ক চালু
               </span>
             )}
+
+            <button
+              type="button"
+              onClick={handleExplicitSaveAndSync}
+              disabled={isManualSyncing}
+              className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white shadow-xs transition cursor-pointer"
+            >
+              <CloudUpload className="w-3.5 h-3.5 mr-1.5" />
+              <span>{isManualSyncing ? 'পাঠানো হচ্ছে...' : 'সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
+            </button>
 
             {/* Mode switch */}
             <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
               <button
                 onClick={() => setEntryMode('subject_wise')}
-                className={`px-3 py-1.5 rounded-md font-medium transition ${
+                className={`px-3 py-1.5 rounded-md font-medium transition cursor-pointer ${
                   entryMode === 'subject_wise' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-slate-600'
                 }`}
               >
@@ -650,7 +807,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               </button>
               <button
                 onClick={() => setEntryMode('student_wise')}
-                className={`px-3 py-1.5 rounded-md font-medium transition ${
+                className={`px-3 py-1.5 rounded-md font-medium transition cursor-pointer ${
                   entryMode === 'student_wise' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-slate-600'
                 }`}
               >
@@ -659,6 +816,32 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
             </div>
           </div>
         </div>
+
+        {/* Live Remote Sync / Error Alert Strip */}
+        {(marksSyncStatus === 'error' && marksSyncError) && (
+          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                <strong>সতর্কতা:</strong> {marksSyncError} (আপনার এন্ট্রিকৃত নম্বর এই ডিভাইসে নিরাপদে জমা আছে)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleExplicitSaveAndSync}
+              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+            >
+              এখনই পুনরায় সিঙ্ক করুন
+            </button>
+          </div>
+        )}
+
+        {remoteToast && (
+          <div className="mb-4 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-900 flex items-center gap-2">
+            <Radio className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span>{remoteToast}</span>
+          </div>
+        )}
 
         {/* Filter Dropdowns Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-5 gap-3">
@@ -1138,6 +1321,14 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             step="any"
                             placeholder="০-১০০"
                             value={examVal}
+                            onFocus={() => {
+                              activeEditingFieldRef.current = `${std.id}:examMarks`;
+                            }}
+                            onBlur={() => {
+                              if (activeEditingFieldRef.current === `${std.id}:examMarks`) {
+                                activeEditingFieldRef.current = null;
+                              }
+                            }}
                             onChange={(e) => handleExamMarkChange(std.id, e.target.value)}
                             className="w-24 text-center font-bold text-base border-2 border-amber-300 rounded-lg py-1 px-2 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 focus:outline-none bg-white text-slate-950"
                           />
@@ -1162,6 +1353,14 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                               step="any"
                               placeholder="০-২০"
                               value={monthlyVal}
+                              onFocus={() => {
+                                activeEditingFieldRef.current = `${std.id}:monthly20`;
+                              }}
+                              onBlur={() => {
+                                if (activeEditingFieldRef.current === `${std.id}:monthly20`) {
+                                  activeEditingFieldRef.current = null;
+                                }
+                              }}
                               onChange={(e) => handleMonthlyMarkChange(std.id, e.target.value)}
                               className="w-20 text-center font-semibold text-sm border border-blue-300 rounded-lg py-1 px-1.5 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-blue-950"
                             />
@@ -1203,6 +1402,14 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             type="text"
                             placeholder="মন্তব্য লিখুন..."
                             value={remarksVal}
+                            onFocus={() => {
+                              activeEditingFieldRef.current = `${std.id}:remarks`;
+                            }}
+                            onBlur={() => {
+                              if (activeEditingFieldRef.current === `${std.id}:remarks`) {
+                                activeEditingFieldRef.current = null;
+                              }
+                            }}
                             onChange={(e) => handleRemarksChange(std.id, e.target.value)}
                             className="w-full text-xs border border-slate-300 rounded-md py-1 px-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                           />
@@ -1214,6 +1421,38 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               </tbody>
             </table>
           </div>
+
+          {/* Bottom Explicit Sync Footer Bar */}
+          {filteredStudents.length > 0 && (
+            <div className="bg-slate-50 border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 flex items-center gap-2">
+                {marksSyncStatus === 'error' ? (
+                  <span className="text-rose-700 font-semibold">
+                    {marksSyncError || 'সিঙ্ক ব্যর্থ হয়েছে — নিচের বাটনে চাপুন'}
+                  </span>
+                ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' ? (
+                  <span className="text-amber-700 font-semibold">
+                    {toBengaliNumber(pendingMarksCount)}টি পরিবর্তন সার্ভারে পাঠানো হচ্ছে...
+                  </span>
+                ) : lastMarksSyncedAt ? (
+                  <span className="text-emerald-700 font-semibold">
+                    সর্বশেষ সিঙ্ক: {lastMarksSyncedAt} • প্রিন্সিপাল ও অফিস কম্পিউটারে লাইভ দৃশ্যমান
+                  </span>
+                ) : (
+                  <span>প্রতিটি নম্বর লেখার সাথে সাথেই সরাসরি কেন্দ্রীয় সার্ভারে সিঙ্ক হয়।</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleExplicitSaveAndSync}
+                disabled={isManualSyncing}
+                className="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+              >
+                <Save className="w-4 h-4 mr-1.5" />
+                <span>{isManualSyncing ? 'সার্ভারে পাঠানো হচ্ছে...' : 'সব মার্ক সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1450,6 +1689,35 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                 className="w-full text-sm border border-slate-300 rounded-lg p-2"
               />
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-600">
+              {marksSyncStatus === 'error' ? (
+                <span className="text-rose-700 font-semibold">
+                  {marksSyncError || 'সিঙ্ক ব্যর্থ হয়েছে — পুনরায় পাঠান'}
+                </span>
+              ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' ? (
+                <span className="text-amber-700 font-semibold">
+                  {toBengaliNumber(pendingMarksCount)}টি পরিবর্তন সার্ভারে পাঠানো হচ্ছে...
+                </span>
+              ) : lastMarksSyncedAt ? (
+                <span className="text-emerald-700 font-semibold">
+                  সর্বশেষ সিঙ্ক: {lastMarksSyncedAt} • অফিস কম্পিউটারে লাইভ দৃশ্যমান
+                </span>
+              ) : (
+                <span>নম্বর এন্ট্রি করার সাথে সাথেই কেন্দ্রীয় সার্ভারে সিঙ্ক হয়।</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleExplicitSaveAndSync}
+              disabled={isManualSyncing}
+              className="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+            >
+              <Save className="w-4 h-4 mr-1.5" />
+              <span>{isManualSyncing ? 'সার্ভারে পাঠানো হচ্ছে...' : 'সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
+            </button>
           </div>
         </div>
       )}

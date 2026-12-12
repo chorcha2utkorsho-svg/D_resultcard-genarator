@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { Navbar } from './components/Navbar';
 import { PortalHomeView } from './components/PortalHomeView';
 import { DashboardView, DevPreviewMode } from './components/DashboardView';
+import { LiveStaffConfirmationBanner, readStaffVoicePref } from './components/LiveStaffConfirmationBanner';
 import { EmployeeDashboardView } from './components/EmployeeDashboardView';
 import { CategoryStaffDashboardView } from './components/CategoryStaffDashboardView';
 import { StaffManagementView } from './components/StaffManagementView';
@@ -51,6 +52,7 @@ import {
 } from './utils/studentAppIcon';
 import { getLocalStaffAccounts, getOfficialAuthHeaders, safeFetchJson } from './utils/portalAuthFallback';
 import {
+  isDelegatedGateScannerAccount,
   isDeveloperOfficialAccount,
   isOfficialAuthorizerAccount,
   isPrincipalAccount,
@@ -64,6 +66,7 @@ import {
   playAlarmChime,
   replayPendingBlockedSpeech,
   setGuardianLiveWatchActive,
+  speakBengaliSpeech,
   speakRepeatedGuardianAlert,
   stopBengaliSpeech,
   subscribeMobileAudioUnlock,
@@ -98,6 +101,7 @@ function MainContent() {
     staffAccounts,
     cloudUser,
     registerGuardianCloudSubscription,
+    latestStaffConfirmation,
   } = useSchool();
   const alwaysLockDevices = schoolInfo.alwaysLockDevices !== false;
   const urlGuardianParam = urlParams.get('guardian') || '';
@@ -564,6 +568,10 @@ function MainContent() {
         role: 'official',
       })
   );
+  const isDelegatedGateScanner = isDelegatedGateScannerAccount(
+    effectiveSession?.accountId,
+    schoolInfo
+  );
 
   const {
     liveRingingAlert,
@@ -611,6 +619,35 @@ function MainContent() {
       unsubSpeech();
     };
   }, []);
+
+  // Global real-time Bengali voice announcement for Principal & Education Entrepreneurs
+  // whenever a Teacher / Staff ID card is scanned at the gate
+  const officialVoiceMountedAtRef = useRef<number>(Date.now());
+  const spokenOfficialStaffEventRef = useRef<string | null>(null);
+  const [staffVoiceAutoplayBlocked, setStaffVoiceAutoplayBlocked] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (effectiveSession?.role !== 'official') return;
+    // DashboardView already handles speaking when the Developer is on the main dashboard tab
+    if (isDeveloperOfficial && currentTab === 'dashboard') return;
+    if (!latestStaffConfirmation) return;
+    if (!readStaffVoicePref()) return;
+    if (latestStaffConfirmation.receivedAt < officialVoiceMountedAtRef.current) return;
+    if (spokenOfficialStaffEventRef.current === latestStaffConfirmation.eventId) return;
+
+    spokenOfficialStaffEventRef.current = latestStaffConfirmation.eventId;
+    setStaffVoiceAutoplayBlocked(false);
+    speakBengaliSpeech(latestStaffConfirmation.messageBn, {
+      onBlocked: () => {
+        setStaffVoiceAutoplayBlocked(true);
+      },
+    });
+  }, [
+    effectiveSession?.role,
+    isDeveloperOfficial,
+    currentTab,
+    latestStaffConfirmation,
+  ]);
 
   // Report referral activation, mobile PWA setup, audio readiness & live active heartbeat
   useEffect(() => {
@@ -1318,6 +1355,20 @@ function MainContent() {
           </div>
         )}
 
+        {/* Live Staff Arrival/Departure Real-Time Banner on Secondary Official Tabs (Principal & Entrepreneurs) */}
+        {effectiveSession.role === 'official' &&
+          currentTab !== 'dashboard' &&
+          currentTab !== 'executive_overview' &&
+          latestStaffConfirmation && (
+            <div className="mb-4">
+              <LiveStaffConfirmationBanner
+                compact
+                voiceAutoplayBlocked={staffVoiceAutoplayBlocked}
+                onClearBlocked={() => setStaffVoiceAutoplayBlocked(false)}
+              />
+            </div>
+          )}
+
         {/* Global Multi-Child Live Alert Banner for Teacher/Staff-Guardians or Student Multi-View */}
         {(liveRingingAlert || pendingBlockedAlert) &&
           (effectiveSession.role !== 'student' ? effectiveLinkedChildren.length > 0 : currentTab !== 'dashboard') && (
@@ -1496,12 +1547,39 @@ function MainContent() {
             {currentTab === 'marks_entry' && (
               <MarkEntryView onNavigate={(tab) => setCurrentTab(tab)} />
             )}
-            {currentTab === 'employee_scanner' && (
-              <DigitalSecurityGatepassView
-                initialTab="barcode_scanner"
-                restrictedMode="employee_scanner"
-              />
-            )}
+            {currentTab === 'employee_scanner' && (() => {
+              const empCategory = resolveStaffCategoryKey(
+                {
+                  categoryKey: effectiveSession.categoryKey,
+                  designationBn: effectiveSession.designationBn || effectiveSession.subLabel,
+                  role: 'employee',
+                },
+                effectiveSession.designationBn || effectiveSession.subLabel
+              );
+              const isGateSupportStaff =
+                empCategory === 'office_assistant' ||
+                empCategory === 'ayah' ||
+                empCategory === 'night_guard';
+              if (!isGateSupportStaff && !isDelegatedGateScanner) {
+                return (
+                  <div className="bg-white rounded-2xl border border-amber-200 p-6 text-center space-y-2 shadow-xs">
+                    <h3 className="text-base font-bold text-slate-900">
+                      শিক্ষক ও ব্যক্তিগত ড্যাশবোর্ডে গেটপাস স্ক্যানার নিষ্ক্রিয়
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      নিরাপত্তা নীতির কারণে প্রিন্সিপালের অনুমোদন ছাড়া শিক্ষকের নিজস্ব ড্যাশবোর্ড থেকে আইডি কার্ড স্ক্যান বা হাজিরা দেওয়া বন্ধ রয়েছে। বিদ্যালয়ের গেটে প্রিন্সিপাল বা অনুমোদিত গেট স্ক্যানারের মাধ্যমে হাজিরা সম্পন্ন করুন।
+                    </p>
+                  </div>
+                );
+              }
+              return (
+                <DigitalSecurityGatepassView
+                  initialTab="barcode_scanner"
+                  restrictedMode="employee_scanner"
+                  canScanStaffCards={isDelegatedGateScanner}
+                />
+              );
+            })()}
             {resolveStaffCategoryKey(
               {
                 categoryKey: effectiveSession.categoryKey,
@@ -1600,6 +1678,8 @@ function MainContent() {
                   session={effectiveSession}
                   onNavigate={(tab) => setCurrentTab(tab)}
                   linkedChildrenCount={effectiveLinkedChildren.length}
+                  staffVoiceAutoplayBlocked={staffVoiceAutoplayBlocked}
+                  onClearStaffVoiceBlocked={() => setStaffVoiceAutoplayBlocked(false)}
                 />
               ) : isDeveloperOfficial ? (
                 <DashboardView
@@ -1619,6 +1699,8 @@ function MainContent() {
                   session={effectiveSession}
                   onNavigate={(tab) => setCurrentTab(tab)}
                   linkedChildrenCount={effectiveLinkedChildren.length}
+                  staffVoiceAutoplayBlocked={staffVoiceAutoplayBlocked}
+                  onClearStaffVoiceBlocked={() => setStaffVoiceAutoplayBlocked(false)}
                 />
               ))}
             {currentTab === 'executive_overview' && (
@@ -1626,6 +1708,8 @@ function MainContent() {
                 session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
                 linkedChildrenCount={effectiveLinkedChildren.length}
+                staffVoiceAutoplayBlocked={staffVoiceAutoplayBlocked}
+                onClearStaffVoiceBlocked={() => setStaffVoiceAutoplayBlocked(false)}
               />
             )}
             {currentTab === 'invite_links' && <InviteLinkManager />}
@@ -1705,7 +1789,13 @@ function MainContent() {
             {currentTab === 'admit_card' && <AdmitCardView />}
             {currentTab === 'seat_plan' && <SeatPlanView />}
             {currentTab === 'party_badge' && <ClassPartyBadgeView />}
-            {currentTab === 'digital_security' && <DigitalSecurityGatepassView />}
+            {currentTab === 'digital_security' && (
+              <DigitalSecurityGatepassView
+                canScanStaffCards={
+                  isEffectivePrincipal || isDeveloperOfficial || isDelegatedGateScanner
+                }
+              />
+            )}
             {currentTab === 'student_portal' && (
               <DigitalSecurityGatepassView initialTab="guardian_portal" />
             )}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Smartphone, Download, CheckCircle2, Share, X, PlusSquare } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { HowToInstallModal } from './HowToInstallModal';
 
 interface PWAInstallButtonProps {
   className?: string;
@@ -11,8 +12,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   className = '',
   variant = 'badge',
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    isAndroid,
+    isInAppBrowser,
+    chromeIntentUrl,
+    install,
+  } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showFallbackGuide, setShowFallbackGuide] = useState(false);
 
   // If already installed and running as standalone app, show subtle active badge or hide
   if (isInstalled) {
@@ -172,30 +182,86 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     );
   }
 
-  // Fallback banner for other browsers (instructing Chrome / Add to Home screen)
+  // Fallback banner or clickable guide button on Android/other browsers when native prompt hasn't fired yet
   if (variant === 'banner') {
     return (
-      <div className={`bg-gradient-to-r from-indigo-950 via-slate-900 to-blue-950 text-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-800 flex flex-wrap items-center justify-between gap-3 ${className}`}>
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-amber-400 text-slate-950 rounded-xl shrink-0">
-            <Smartphone className="w-5 h-5" />
+      <>
+        <div className={`bg-gradient-to-r from-indigo-950 via-slate-900 to-blue-950 text-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-800 flex flex-wrap items-center justify-between gap-3 ${className}`}>
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-amber-400 text-slate-950 rounded-xl shrink-0">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="font-bold text-sm text-white font-serif">
+                স্মার্টফোনে অ্যাপ হিসেবে ইনস্টল করুন
+              </h4>
+              <p className="text-xs text-slate-300 mt-0.5">
+                {isInAppBrowser
+                  ? 'মেসেঞ্জার/হোয়াটসঅ্যাপ থেকে ইনস্টল হয় না — প্রথমে Google Chrome ব্রাউজারে খুলুন।'
+                  : 'ব্রাউজারের ৩ ডট মেনু (⋮) থেকে "Install app" বা "Add to Home screen" চাপুন।'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h4 className="font-bold text-sm text-white font-serif">
-              স্মার্টফোনে অ্যাপ হিসেবে ইনস্টল করুন
-            </h4>
-            <p className="text-xs text-slate-300 mt-0.5">
-              ব্রাউজারের ৩ ডট মেনু (⋮) থেকে &ldquo;Add to Home screen&rdquo; অথবা &ldquo;Install App&rdquo; এ ট্যাপ করুন।
-            </p>
+
+          <div className="flex items-center gap-2">
+            {isInAppBrowser && chromeIntentUrl ? (
+              <a
+                href={chromeIntentUrl}
+                className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl transition cursor-pointer"
+              >
+                Chrome-এ খুলুন
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowFallbackGuide(true)}
+                className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl transition cursor-pointer flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>অ্যাপ ইনস্টল নিয়ম</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] text-amber-300 bg-amber-400/10 border border-amber-400/30 px-3 py-1 rounded-xl font-bold">
-            PWA Ready • ইনস্টল যোগ্য
-          </span>
-        </div>
-      </div>
+        <HowToInstallModal
+          isOpen={showFallbackGuide}
+          onClose={() => setShowFallbackGuide(false)}
+          defaultPlatform="android"
+          isInstallable={isInstallable}
+          isInstalled={isInstalled}
+          isInAppBrowser={isInAppBrowser}
+          chromeIntentUrl={chromeIntentUrl}
+          onTriggerNativeInstall={install}
+        />
+      </>
+    );
+  }
+
+  if (isAndroid) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setShowFallbackGuide(true)}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-sm transition cursor-pointer ${className}`}
+          title="স্মার্টফোনে অ্যাপ ইনস্টল নির্দেশিকা"
+        >
+          <Smartphone className="w-3.5 h-3.5" />
+          <span>অ্যাপ ইনস্টল</span>
+        </button>
+
+        <HowToInstallModal
+          isOpen={showFallbackGuide}
+          onClose={() => setShowFallbackGuide(false)}
+          defaultPlatform="android"
+          isInstallable={isInstallable}
+          isInstalled={isInstalled}
+          isInAppBrowser={isInAppBrowser}
+          chromeIntentUrl={chromeIntentUrl}
+          onTriggerNativeInstall={install}
+        />
+      </>
     );
   }
 

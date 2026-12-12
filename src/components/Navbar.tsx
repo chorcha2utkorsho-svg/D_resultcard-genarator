@@ -42,7 +42,11 @@ import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { PWAInstallButton } from './PWAInstallButton';
-import { isPrincipalAccount, resolveStaffCategoryKey } from '../utils/staffDesignations';
+import {
+  isDelegatedGateScannerAccount,
+  isPrincipalAccount,
+  resolveStaffCategoryKey,
+} from '../utils/staffDesignations';
 import { toBengaliNumber } from '../utils/bengali';
 
 interface NavbarProps {
@@ -191,10 +195,15 @@ export const Navbar: React.FC<NavbarProps> = ({
     session.designationBn || session.subLabel
   );
 
+  const isDelegatedGateScanner = isDelegatedGateScannerAccount(session.accountId, schoolInfo);
+
   const employeeNavItems =
     employeeCategoryKey === 'accountant_clerk'
       ? [
           { id: 'dashboard', label: 'একাউন্টস ড্যাশবোর্ড ও বেতন', icon: Briefcase },
+          ...(isDelegatedGateScanner
+            ? [{ id: 'employee_scanner', label: 'গেটপাস স্ক্যানার (অনুমোদিত)', icon: QrCode }]
+            : []),
           { id: 'fees', label: 'বকেয়া ও ফি আদায়', icon: CreditCard },
           { id: 'daily_report', label: 'দৈনিক আদায় রিপোর্ট', icon: Receipt },
           { id: 'defaulters', label: 'খেলাপি তালিকা', icon: ShieldAlert },
@@ -205,14 +214,20 @@ export const Navbar: React.FC<NavbarProps> = ({
         employeeCategoryKey === 'night_guard'
       ? [
           { id: 'dashboard', label: 'আমার ড্যাশবোর্ড ও বেতন', icon: Briefcase },
-          { id: 'employee_scanner', label: 'গেটপাস স্ক্যানার', icon: QrCode },
+          {
+            id: 'employee_scanner',
+            label: isDelegatedGateScanner ? 'গেটপাস স্ক্যানার (অনুমোদিত)' : 'গেটপাস স্ক্যানার',
+            icon: QrCode,
+          },
           { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
         ]
       : [
           { id: 'dashboard', label: 'শিক্ষক ড্যাশবোর্ড ও বেতন', icon: Briefcase },
+          ...(isDelegatedGateScanner
+            ? [{ id: 'employee_scanner', label: 'গেটপাস স্ক্যানার (অনুমোদিত)', icon: QrCode }]
+            : []),
           { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
           { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
-          { id: 'employee_scanner', label: 'গেটপাস স্ক্যানার', icon: QrCode },
           { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
           { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
           { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },

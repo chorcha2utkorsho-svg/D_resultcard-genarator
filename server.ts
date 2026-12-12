@@ -11,6 +11,8 @@ import {
 } from './src/utils/staffDirectorySeed.ts';
 import {
   getDesignationMeta,
+  isDeveloperOfficialAccount,
+  isPrincipalAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from './src/utils/staffDesignations.ts';
@@ -34,6 +36,12 @@ import {
   isValidStaffImageRef,
   mergeStaffProfileFields,
 } from './src/utils/staffProfile.ts';
+import {
+  mergeExamRecordsMaps,
+  mergeStudentExamRecord,
+  normalizeAndComputeSubjectMark,
+  parseSyncTimestampMs,
+} from './src/utils/examRecordsMerge.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -974,6 +982,41 @@ async function startServer() {
     }
   };
 
+  const broadcastMarksUpdatedEvent = (
+    records: Record<string, any>,
+    meta?: { updatedBy?: string; senderClientId?: string }
+  ) => {
+    if (!records || typeof records !== 'object' || Object.keys(records).length === 0) return;
+    const serialized = JSON.stringify({
+      type: 'marks:updated',
+      records,
+      updatedBy: meta?.updatedBy || 'শিক্ষক',
+      senderClientId: meta?.senderClientId || '',
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    for (const client of gatepassWsClients) {
+      if (client.ws.readyState === WebSocket.OPEN && (client.role === 'official' || client.role === 'employee')) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (sseClient.role === 'official' || sseClient.role === 'employee') {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
   const broadcastStudentTrackingEvent = (update: {
     dailyEntry?: any;
     event?: any;
@@ -1009,6 +1052,40 @@ async function startServer() {
         sseClient.role === 'employee' ||
         (sseClient.role === 'student' && (!update.studentId || sseClient.studentId === update.studentId))
       ) {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
+  const broadcastScannerDelegationEvent = (delegation: {
+    authorizedGateScannerIds: string[];
+    gateScannerDelegationUpdatedAt: string;
+    gateScannerDelegationUpdatedBy: string;
+    gateScannerDelegationNote?: string;
+  }) => {
+    const serialized = JSON.stringify({
+      type: 'staff:scanner_delegation',
+      ...delegation,
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    for (const client of gatepassWsClients) {
+      if (client.ws.readyState === WebSocket.OPEN && (client.role === 'official' || client.role === 'employee')) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (sseClient.role === 'official' || sseClient.role === 'employee') {
         try {
           sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
         } catch {
@@ -1595,12 +1672,31 @@ async function startServer() {
           )
         : incoming.calendarEvents;
 
+      const existingExamRecords: Record<string, any> =
+        memoryDb?.examRecords &&
+        typeof memoryDb.examRecords === 'object' &&
+        !Array.isArray(memoryDb.examRecords)
+          ? memoryDb.examRecords
+          : {};
+      const incomingExamRecords: Record<string, any> | null =
+        incoming.examRecords &&
+        typeof incoming.examRecords === 'object' &&
+        !Array.isArray(incoming.examRecords)
+          ? incoming.examRecords
+          : null;
+      const mergedExamRecords = incomingExamRecords
+        ? incoming.isExplicitClearExamRecords
+          ? {}
+          : mergeExamRecordsMaps(existingExamRecords, incomingExamRecords)
+        : existingExamRecords;
+
       const payload = {
         ...incoming,
         ...(Array.isArray(reconciledCalendarEvents) ? { calendarEvents: reconciledCalendarEvents } : {}),
         schoolInfo: resolvedSchoolInfo,
         students: normalizedIncomingStudents,
         studentPhotoRegistry: updatedPhotoRegistry,
+        examRecords: mergedExamRecords,
         securityLogs: mergedSecurityLogs,
         scannerAuditLogs: incoming.isExplicitClearScannerAudit
           ? []
@@ -2448,6 +2544,15 @@ async function startServer() {
           serverTime: Date.now(),
           serverInstanceId: SERVER_INSTANCE_ID,
           logs: recentLogs,
+          ...(role === 'official' || role === 'employee'
+            ? {
+                authorizedGateScannerIds: Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
+                  ? memoryDb.schoolInfo.authorizedGateScannerIds
+                  : [],
+                gateScannerDelegationUpdatedAt: memoryDb?.schoolInfo?.gateScannerDelegationUpdatedAt || '',
+                gateScannerDelegationUpdatedBy: memoryDb?.schoolInfo?.gateScannerDelegationUpdatedBy || '',
+              }
+            : {}),
           ...(role === 'official'
             ? {
                 staffAccounts: accounts,
@@ -3322,7 +3427,9 @@ async function startServer() {
       delete (safeStaff as any).password;
       const alwaysLockDevices = memoryDb?.schoolInfo?.alwaysLockDevices !== false;
       const officialToken =
-        newStaff.role === 'official' ? issueOfficialSessionToken(newStaff.id) : undefined;
+        newStaff.role === 'official'
+          ? issueOfficialSessionToken(newStaff.id)
+          : issueStaffSessionToken(newStaff.id, 'employee');
       const linkedChildren = resolveLinkedChildrenForAccount({
         students: Array.isArray(memoryDb?.students) ? memoryDb.students : [],
         classes: Array.isArray(memoryDb?.classes) ? memoryDb.classes : [],
@@ -4461,9 +4568,16 @@ async function startServer() {
       const staffActivities: any[] = Array.isArray(memoryDb?.staffActivities) ? memoryDb.staffActivities : [];
       const admissionRequests: any[] = Array.isArray(memoryDb?.admissionRequests) ? memoryDb.admissionRequests : [];
       const summary = computeStaffAttendanceSummary(accounts, staffAttendance);
+      const schoolInfoObj = memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {};
       return res.json({
         success: true,
-        alwaysLockDevices: memoryDb?.schoolInfo?.alwaysLockDevices !== false,
+        alwaysLockDevices: schoolInfoObj.alwaysLockDevices !== false,
+        authorizedGateScannerIds: Array.isArray(schoolInfoObj.authorizedGateScannerIds)
+          ? schoolInfoObj.authorizedGateScannerIds
+          : [],
+        gateScannerDelegationUpdatedAt: schoolInfoObj.gateScannerDelegationUpdatedAt || '',
+        gateScannerDelegationUpdatedBy: schoolInfoObj.gateScannerDelegationUpdatedBy || '',
+        gateScannerDelegationNote: schoolInfoObj.gateScannerDelegationNote || '',
         staffAccounts: accounts,
         staffAttendance,
         staffLeaves,
@@ -4479,19 +4593,183 @@ async function startServer() {
     }
   });
 
-  // POST Record Employee / Official Check-in / Check-out with overnight shift & worked duration support
+  // POST Principal/Developer grants, revokes, or transfers delegated gate-scanner authority
+  app.post('/api/staff/scanner-delegation', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(403).json({
+          success: false,
+          code: 'OFFICIAL_AUTH_REQUIRED',
+          message: '⛔ নিরাপত্তা নীতি: গেট স্ক্যানার অনুমোদন পরিবর্তনের জন্য অফিসিয়াল অ্যাডমিন সেশন প্রয়োজন।',
+        });
+      }
+
+      const callerAccount = accounts.find((a: any) => a.id === authCheck.accountId);
+      const canDelegate =
+        Boolean(callerAccount) &&
+        callerAccount.role === 'official' &&
+        (isPrincipalAccount(callerAccount) || isDeveloperOfficialAccount(callerAccount));
+      if (!canDelegate || !callerAccount) {
+        return res.status(403).json({
+          success: false,
+          code: 'PRINCIPAL_ONLY',
+          message: '⛔ নিরাপত্তা নীতি: কেবল প্রিন্সিপাল বা মূল অ্যাডমিন শিক্ষক-স্টাফদের গেট স্ক্যানার অনুমোদন দিতে বা বাতিল করতে পারেন।',
+        });
+      }
+
+      const { action, targetStaffId, note } = req.body || {};
+      const validAction =
+        action === 'grant' || action === 'revoke' || action === 'replace' || action === 'clear_all'
+          ? action
+          : null;
+      if (!validAction) {
+        return res.status(400).json({ success: false, message: 'অকার্যকর অ্যাকশন' });
+      }
+
+      const currentInfo = memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {};
+      const existingIds: string[] = Array.isArray(currentInfo.authorizedGateScannerIds)
+        ? currentInfo.authorizedGateScannerIds.filter((id: any) => typeof id === 'string' && Boolean(id.trim()))
+        : [];
+
+      let nextIds: string[] = [...existingIds];
+      if (validAction === 'clear_all') {
+        nextIds = [];
+      } else {
+        const cleanTargetId = typeof targetStaffId === 'string' ? targetStaffId.trim() : '';
+        if (!cleanTargetId) {
+          return res.status(400).json({ success: false, message: 'শিক্ষক বা স্টাফ নির্বাচন করুন।' });
+        }
+        const targetStaff = accounts.find((a: any) => a.id === cleanTargetId && a.status !== 'pending');
+        if (!targetStaff) {
+          return res.status(404).json({ success: false, message: 'নির্বাচিত সক্রিয় শিক্ষক/স্টাফ পাওয়া যায়নি।' });
+        }
+        if (validAction === 'grant') {
+          if (!nextIds.includes(cleanTargetId)) nextIds.push(cleanTargetId);
+        } else if (validAction === 'revoke') {
+          nextIds = nextIds.filter((id) => id !== cleanTargetId);
+        } else if (validAction === 'replace') {
+          nextIds = [cleanTargetId];
+        }
+      }
+
+      // Filter only existing active account IDs and deduplicate
+      const validAccountSet = new Set(accounts.filter((a: any) => a.status !== 'pending').map((a: any) => a.id));
+      nextIds = Array.from(new Set(nextIds)).filter((id) => validAccountSet.has(id));
+
+      const updatedAt = new Date().toISOString();
+      const updatedBy = callerAccount.nameBn || 'প্রিন্সিপাল';
+      const cleanNote = typeof note === 'string' ? note.trim().slice(0, 180) : '';
+
+      const nextSchoolInfo = {
+        ...currentInfo,
+        authorizedGateScannerIds: nextIds,
+        gateScannerDelegationUpdatedAt: updatedAt,
+        gateScannerDelegationUpdatedBy: updatedBy,
+        gateScannerDelegationNote: cleanNote,
+      };
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        _lastUpdated: updatedAt,
+      });
+
+      broadcastScannerDelegationEvent({
+        authorizedGateScannerIds: nextIds,
+        gateScannerDelegationUpdatedAt: updatedAt,
+        gateScannerDelegationUpdatedBy: updatedBy,
+        gateScannerDelegationNote: cleanNote,
+      });
+
+      const authorizedStaffNamesBn = nextIds
+        .map((id) => accounts.find((a: any) => a.id === id)?.nameBn)
+        .filter(Boolean);
+
+      return res.json({
+        success: true,
+        schoolInfo: nextSchoolInfo,
+        authorizedGateScannerIds: nextIds,
+        authorizedStaffNamesBn,
+        serverTime: Date.now(),
+        serverInstanceId: SERVER_INSTANCE_ID,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Delegation update failed' });
+    }
+  });
+
+  // POST Record Employee / Official Check-in / Check-out with Principal OR Delegated Gate Scanner enforcement
   app.post('/api/staff/attendance', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
-      const { staffId, staffCode, staffNameBn, designationBn, action, note, date: requestedDate } = req.body || {};
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(403).json({
+          success: false,
+          code: 'OFFICIAL_AUTH_REQUIRED',
+          message:
+            '⛔ নিরাপত্তা নীতি: শিক্ষক বা কর্মচারীর ব্যক্তিগত ড্যাশবোর্ড থেকে হাজিরা দেওয়া নিষিদ্ধ। শুধুমাত্র প্রিন্সিপাল বা প্রিন্সিপাল কর্তৃক অনুমোদিত গেট স্ক্যানার থেকে হাজিরা গ্রহণযোগ্য।',
+        });
+      }
+
+      const callerAccount = accounts.find((a: any) => a.id === authCheck.accountId);
+      const delegatedIds: string[] = Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
+        ? memoryDb.schoolInfo.authorizedGateScannerIds
+        : [];
+      const isPrincipalOrDev =
+        Boolean(callerAccount) &&
+        callerAccount.role === 'official' &&
+        (isPrincipalAccount(callerAccount) || isDeveloperOfficialAccount(callerAccount));
+      const isDelegatedScanner =
+        Boolean(callerAccount) &&
+        callerAccount.status !== 'pending' &&
+        delegatedIds.includes(callerAccount.id);
+
+      if ((!isPrincipalOrDev && !isDelegatedScanner) || !callerAccount) {
+        return res.status(403).json({
+          success: false,
+          code: 'GATE_AUTHORITY_REQUIRED',
+          message:
+            '⛔ নিরাপত্তা নীতি: আপনার অ্যাকাউন্টে শিক্ষক/স্টাফ হাজিরা স্ক্যানের অনুমোদন নেই। কেবল প্রিন্সিপাল বা প্রিন্সিপাল কর্তৃক অনুমোদিত গেট স্ক্যানার থেকেই হাজিরা গ্রহণযোগ্য।',
+        });
+      }
+
+      const {
+        staffId,
+        staffCode,
+        staffNameBn,
+        designationBn,
+        action,
+        note,
+        date: requestedDate,
+        verificationSource: rawVerificationSource,
+      } = req.body || {};
       if (!staffId) {
         return res.status(400).json({ success: false, message: 'staffId required' });
       }
 
-      const accounts = ensureStarterStaffAccounts(memoryDb);
+      // Delegated teacher/staff MUST submit from gate QR scanner, never 1-click official dashboard
+      if (!isPrincipalOrDev && rawVerificationSource !== 'gate_qr_scanner' && rawVerificationSource !== 'delegated_gate_scanner') {
+        return res.status(403).json({
+          success: false,
+          code: 'SCANNER_REQUIRED',
+          message: '⛔ নিরাপত্তা নীতি: অনুমোদিত গেট স্ক্যানার ছাড়া ড্যাশবোর্ড থেকে সরাসরি হাজিরা দেওয়া যাবে না।',
+        });
+      }
+
       const matchedAccount = accounts.find(
         (a: any) => a.id === staffId || (staffCode && a.staffCode === staffCode)
       );
+      const verificationSource: 'gate_qr_scanner' | 'official_dashboard' | 'delegated_gate_scanner' =
+        !isPrincipalOrDev
+          ? 'delegated_gate_scanner'
+          : rawVerificationSource === 'gate_qr_scanner'
+          ? 'gate_qr_scanner'
+          : 'official_dashboard';
       const resolvedAction: 'checkin' | 'checkout' = action === 'checkout' ? 'checkout' : 'checkin';
       const today = typeof requestedDate === 'string' && requestedDate.trim() ? requestedDate.trim() : getSchoolTodayDateStr();
       const nowTime = getSchoolTimeLabelBn();
@@ -4552,6 +4830,9 @@ async function startServer() {
             : {}),
           action: resolvedAction,
           note: note ?? prev.note ?? '',
+          verificationSource,
+          verifiedByAccountId: callerAccount.id,
+          verifiedByNameBn: callerAccount.nameBn,
           serverTimestamp: nowMs,
         };
         nextList[existingIdx] = savedRecord;
@@ -4578,6 +4859,9 @@ async function startServer() {
           action: resolvedAction,
           status: 'present',
           note: note || '',
+          verificationSource,
+          verifiedByAccountId: callerAccount.id,
+          verifiedByNameBn: callerAccount.nameBn,
           serverTimestamp: nowMs,
         };
         nextList = [savedRecord, ...nextList];
@@ -4914,6 +5198,207 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Daily attendance save error' });
+    }
+  });
+
+  // POST Atomic Multi-Device Mark Entry Save & Real-Time Broadcast
+  app.post('/api/marks/save', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'STAFF_AUTH_REQUIRED',
+          message: authCheck.message,
+        });
+      }
+
+      const updatesRaw = req.body?.updates;
+      if (!Array.isArray(updatesRaw) || updatesRaw.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'কমপক্ষে একটি নম্বরের আপডেট প্রয়োজন।',
+        });
+      }
+      if (updatesRaw.length > 500) {
+        return res.status(400).json({
+          success: false,
+          message: 'একবারে সর্বোচ্চ ৫০০টি এন্ট্রি পাঠানো যাবে।',
+        });
+      }
+
+      const actor = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      const updatedBy = actor?.nameBn || (authCheck.role === 'official' ? 'অফিসিয়াল অ্যাডমিন' : 'শিক্ষক');
+      const senderClientId =
+        typeof req.body?.senderClientId === 'string'
+          ? req.body.senderClientId.trim().slice(0, 64)
+          : '';
+
+      const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const currentExamRecords: Record<string, any> =
+        memoryDb?.examRecords &&
+        typeof memoryDb.examRecords === 'object' &&
+        !Array.isArray(memoryDb.examRecords)
+          ? { ...memoryDb.examRecords }
+          : {};
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const changedRecords: Record<string, any> = {};
+      let appliedCount = 0;
+
+      for (const item of updatesRaw) {
+        if (!item || typeof item !== 'object') continue;
+        const studentId = typeof item.studentId === 'string' ? item.studentId.trim() : '';
+        const examId = typeof item.examId === 'string' ? item.examId.trim() : '';
+        const academicYear = typeof item.academicYear === 'string' ? item.academicYear.trim() : '';
+        const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
+        const section = typeof item.section === 'string' ? item.section.trim() : '';
+        if (!studentId || !examId || !academicYear || !classId) continue;
+
+        const recordId = `${studentId}_${examId}_${academicYear}`;
+        const prevRec = changedRecords[recordId] || currentExamRecords[recordId] || {
+          id: recordId,
+          studentId,
+          examId,
+          academicYear,
+          classId,
+          section,
+          marks: {},
+          workingDays: 120,
+          attendance: 110,
+          teacherRemarks: '',
+        };
+
+        const clsObj = classesList.find((c: any) => c && c.id === classId);
+        const subjectsList: any[] = Array.isArray(clsObj?.defaultSubjects) ? clsObj.defaultSubjects : [];
+        const subjectId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
+
+        let nextMarks = { ...(prevRec.marks && typeof prevRec.marks === 'object' ? prevRec.marks : {}) };
+        let recChanged = false;
+
+        if (subjectId && item.markData && typeof item.markData === 'object') {
+          const subjectObj = subjectsList.find((s: any) => s && s.id === subjectId) || null;
+          const prevSubMark = nextMarks[subjectId];
+          const incomingTsMs = Math.min(nowMs + 5000, parseSyncTimestampMs(item.markData.updatedAt) || nowMs);
+          const existingTsMs = parseSyncTimestampMs(prevSubMark?.updatedAt);
+
+          if (existingTsMs === 0 || incomingTsMs >= existingTsMs) {
+            const resolvedExam =
+              item.markData.examMarks !== undefined
+                ? item.markData.examMarks
+                : prevSubMark?.examMarks ?? null;
+            const resolvedMonthly =
+              item.markData.monthlyMarks20 !== undefined
+                ? item.markData.monthlyMarks20
+                : prevSubMark?.monthlyMarks20 ?? null;
+
+            const normalizedSubMark = normalizeAndComputeSubjectMark({
+              subjectId,
+              examMarks: resolvedExam,
+              monthlyMarks20: resolvedMonthly,
+              subject: subjectObj,
+              updatedAt: new Date(incomingTsMs).toISOString(),
+              updatedBy,
+            });
+            nextMarks[subjectId] = normalizedSubMark;
+            recChanged = true;
+          }
+        }
+
+        let nextWorkingDays = prevRec.workingDays ?? 120;
+        let nextAttendance = prevRec.attendance ?? 110;
+        let nextRemarks = prevRec.teacherRemarks ?? '';
+        let nextMetaUpdatedAt = prevRec.metaUpdatedAt;
+
+        if (item.meta && typeof item.meta === 'object') {
+          const incomingMetaTsMs = Math.min(nowMs + 5000, parseSyncTimestampMs(item.meta.metaUpdatedAt) || nowMs);
+          const existingMetaTsMs = parseSyncTimestampMs(prevRec.metaUpdatedAt);
+          if (existingMetaTsMs === 0 || incomingMetaTsMs >= existingMetaTsMs) {
+            if (item.meta.workingDays !== undefined && Number.isFinite(Number(item.meta.workingDays))) {
+              nextWorkingDays = Math.min(366, Math.max(0, Math.round(Number(item.meta.workingDays))));
+              recChanged = true;
+            }
+            if (item.meta.attendance !== undefined && Number.isFinite(Number(item.meta.attendance))) {
+              nextAttendance = Math.min(366, Math.max(0, Math.round(Number(item.meta.attendance))));
+              recChanged = true;
+            }
+            if (typeof item.meta.teacherRemarks === 'string') {
+              nextRemarks = item.meta.teacherRemarks.slice(0, 500);
+              recChanged = true;
+            }
+            nextMetaUpdatedAt = new Date(incomingMetaTsMs).toISOString();
+          }
+        }
+
+        const candidateRec = {
+          ...prevRec,
+          id: recordId,
+          studentId,
+          examId,
+          academicYear,
+          classId,
+          section: section || prevRec.section || '',
+          marks: nextMarks,
+          workingDays: nextWorkingDays,
+          attendance: nextAttendance,
+          teacherRemarks: nextRemarks,
+          ...(nextMetaUpdatedAt ? { metaUpdatedAt: nextMetaUpdatedAt } : {}),
+          updatedAt: nowIso,
+          updatedBy,
+        };
+
+        const mergedRec = mergeStudentExamRecord(currentExamRecords[recordId], candidateRec) || candidateRec;
+        currentExamRecords[recordId] = mergedRec;
+        changedRecords[recordId] = mergedRec;
+        if (recChanged) {
+          appliedCount++;
+        }
+      }
+
+      if (Object.keys(changedRecords).length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'কোনো বৈধ নম্বর ডেটা পাওয়া যায়নি।',
+        });
+      }
+
+      const savedOk = saveDatabaseToFile(
+        {
+          ...(memoryDb || {}),
+          examRecords: currentExamRecords,
+          _lastUpdated: nowIso,
+        },
+        { skipBackup: true }
+      );
+
+      if (!savedOk) {
+        return res.status(500).json({
+          success: false,
+          message: 'সার্ভারে নম্বর সংরক্ষণ করতে সমস্যা হয়েছে।',
+        });
+      }
+
+      broadcastMarksUpdatedEvent(changedRecords, {
+        updatedBy,
+        senderClientId,
+      });
+
+      return res.json({
+        success: true,
+        savedCount: appliedCount || Object.keys(changedRecords).length,
+        records: changedRecords,
+        updatedBy,
+        serverTime: Date.now(),
+        serverInstanceId: SERVER_INSTANCE_ID,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Mark save server error',
+      });
     }
   });
 
@@ -5722,23 +6207,7 @@ async function startServer() {
       return res.sendFile(cachedFile);
     }
 
-    // Fallback to raw student passport avatar stored in memoryDb if present
-    if (!memoryDb) {
-      loadDatabaseFromFile();
-    }
-    const matchedStudent = Array.isArray(memoryDb?.students)
-      ? memoryDb.students.find((s: any) => s && s.id === studentId)
-      : null;
-
-    if (matchedStudent?.avatarUrl) {
-      const decoded = decodeDataUrlBuffer(matchedStudent.avatarUrl);
-      if (decoded) {
-        res.setHeader('Content-Type', decoded.mime);
-        return res.send(decoded.buffer);
-      }
-    }
-
-    // Final fallback to academy default PNG icon
+    // Final fallback to academy default exact-dimension PNG icon until personalized canvas PNG is uploaded
     const publicFallbackName =
       fileName === '192.png'
         ? 'pwa-192x192.png'
@@ -6314,6 +6783,15 @@ async function startServer() {
           serverTime: Date.now(),
           serverInstanceId: SERVER_INSTANCE_ID,
           logs: recentLogs,
+          ...(clientEntry.role === 'official' || clientEntry.role === 'employee'
+            ? {
+                authorizedGateScannerIds: Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
+                  ? memoryDb.schoolInfo.authorizedGateScannerIds
+                  : [],
+                gateScannerDelegationUpdatedAt: memoryDb?.schoolInfo?.gateScannerDelegationUpdatedAt || '',
+                gateScannerDelegationUpdatedBy: memoryDb?.schoolInfo?.gateScannerDelegationUpdatedBy || '',
+              }
+            : {}),
           ...(clientEntry.role === 'official'
             ? {
                 staffAccounts: wsInitAccounts,
@@ -6368,6 +6846,15 @@ async function startServer() {
               serverTime: Date.now(),
               serverInstanceId: SERVER_INSTANCE_ID,
               logs: subLogs,
+              ...(clientEntry.role === 'official' || clientEntry.role === 'employee'
+                ? {
+                    authorizedGateScannerIds: Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
+                      ? memoryDb.schoolInfo.authorizedGateScannerIds
+                      : [],
+                    gateScannerDelegationUpdatedAt: memoryDb?.schoolInfo?.gateScannerDelegationUpdatedAt || '',
+                    gateScannerDelegationUpdatedBy: memoryDb?.schoolInfo?.gateScannerDelegationUpdatedBy || '',
+                  }
+                : {}),
               ...(clientEntry.role === 'official'
                 ? {
                     staffAccounts: subAccounts,

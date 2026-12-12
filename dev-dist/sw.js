@@ -67,7 +67,7 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-aeb6ecaf'], (function (workbox) { 'use strict';
+define(['./workbox-236e92be'], (function (workbox) { 'use strict';
 
   importScripts("/sw-student-icon.js");
   self.skipWaiting();
@@ -78,16 +78,12 @@ define(['./workbox-aeb6ecaf'], (function (workbox) { 'use strict';
    * See https://goo.gl/S9QRab
    */
   workbox.precacheAndRoute([{
-    "url": "index.html",
-    "revision": "0.a9rk22ddsg"
+    "url": "suppress-warnings.js",
+    "revision": "d41d8cd98f00b204e9800998ecf8427e"
   }], {});
   workbox.cleanupOutdatedCaches();
-  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
-    allowlist: [/^\/$/],
-    denylist: [/^\/api/, /^\/ws/, /^\/@vite/, /^\/sw-student-icon\.js/, /^\/__cookie_check/]
-  }));
   workbox.registerRoute(({
     url
-  }) => url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/") || url.pathname.includes("__cookie_check"), new workbox.NetworkOnly(), 'GET');
+  }) => url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/") || url.pathname.startsWith("/__/") || url.pathname.includes("__cookie_check"), new workbox.NetworkOnly(), 'GET');
 
 }));

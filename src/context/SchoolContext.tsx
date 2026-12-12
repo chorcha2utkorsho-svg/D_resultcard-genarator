@@ -155,6 +155,7 @@ import {
   getLocalStaffLeaves,
   getLocalStaffRequisitions,
   getOfficialAuthHeaders,
+  getStaffOrOfficialAuthHeaders,
   safeFetchJson,
   saveLocalStaffAccounts,
   saveLocalStaffActivities,
@@ -167,6 +168,9 @@ import {
   formatWorkedDurationBn,
   getDhakaTodayIso,
   getDesignationMeta,
+  hasStaffCardScanAuthority,
+  isDeveloperOfficialAccount,
+  isPrincipalAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
@@ -177,6 +181,73 @@ import {
   generateUniquePin6,
   isWeakOrDefaultPin,
 } from '../utils/credentialGenerator';
+import {
+  mergeExamRecordsMaps,
+  normalizeAndComputeSubjectMark,
+} from '../utils/examRecordsMerge';
+
+export interface PendingMarkDelta {
+  key: string; // `${recordId}::${subjectId || '__meta__'}`
+  recordId: string;
+  studentId: string;
+  examId: string;
+  academicYear: string;
+  classId: string;
+  section: string;
+  subjectId?: string;
+  markData?: {
+    examMarks?: number | null;
+    monthlyMarks20?: number | null;
+    updatedAt: string;
+  };
+  meta?: {
+    workingDays?: number;
+    attendance?: number;
+    teacherRemarks?: string;
+    metaUpdatedAt: string;
+  };
+}
+
+const PENDING_MARKS_QUEUE_KEY = 'dlikon_pending_marks_queue_v1';
+
+function readInitialPendingMarksQueue(): Map<string, PendingMarkDelta> {
+  const map = new Map<string, PendingMarkDelta>();
+  if (typeof window === 'undefined') return map;
+  try {
+    const raw = localStorage.getItem(PENDING_MARKS_QUEUE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (item && typeof item === 'object' && typeof item.key === 'string' && item.key) {
+          map.set(item.key, item);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return map;
+}
+
+function getActiveActorDisplayName(): string {
+  if (typeof window === 'undefined') return 'শিক্ষক';
+  try {
+    const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.displayName) return String(parsed.displayName);
+    }
+    const lockedRaw = localStorage.getItem('dlikon_locked_device_v1');
+    if (lockedRaw) {
+      const locked = JSON.parse(lockedRaw);
+      if (locked?.session?.displayName) return String(locked.session.displayName);
+    }
+  } catch {
+    // Ignore
+  }
+  return 'শিক্ষক';
+}
 
 interface SchoolContextType {
   schoolInfo: SchoolInfo;
@@ -224,6 +295,23 @@ interface SchoolContextType {
   deleteStudentsByClass: (classId: string, section?: string) => number;
   deleteMultipleStudents: (studentIds: string[]) => number;
   examRecords: Record<string, StudentExamRecord>;
+  marksSyncStatus: 'idle' | 'pending' | 'syncing' | 'synced' | 'error';
+  pendingMarksCount: number;
+  marksSyncError: string | null;
+  lastMarksSyncedAt: string | null;
+  lastRemoteMarksUpdate: { at: number; updatedBy?: string; recordIds: string[] } | null;
+  flushPendingMarksSync: (
+    explicitUpdates?: PendingMarkDelta[]
+  ) => Promise<{ ok: boolean; savedCount: number; message?: string }>;
+  upsertExamRecordsFromServer: (
+    recordsMap: Record<string, StudentExamRecord>,
+    options?: {
+      suppressAutoPush?: boolean;
+      isRemoteBroadcast?: boolean;
+      updatedBy?: string;
+      senderClientId?: string;
+    }
+  ) => void;
   saveMarkRecord: (
     studentId: string,
     examId: string,
@@ -497,7 +585,8 @@ interface SchoolContextType {
   ) => void;
   recordStaffAttendanceAction: (
     staff: Pick<StaffAccount, 'id' | 'staffCode' | 'nameBn' | 'designationBn'>,
-    action: 'checkin' | 'checkout'
+    action: 'checkin' | 'checkout',
+    verificationSource?: 'gate_qr_scanner' | 'official_dashboard' | 'delegated_gate_scanner'
   ) => Promise<StaffAttendanceRecord | null>;
   submitStaffLeave: (params: {
     staffId: string;
@@ -651,6 +740,17 @@ interface SchoolContextType {
     handwritingAssessment?: StudentHandwritingAssessment | null;
   }) => void;
   dismissStaffConfirmation: () => void;
+  applyScannerDelegationFromServer: (delegation: {
+    authorizedGateScannerIds?: string[];
+    gateScannerDelegationUpdatedAt?: string;
+    gateScannerDelegationUpdatedBy?: string;
+    gateScannerDelegationNote?: string;
+  }) => void;
+  updateGateScannerDelegation: (params: {
+    action: 'grant' | 'revoke' | 'replace' | 'clear_all';
+    targetStaffId?: string;
+    note?: string;
+  }) => Promise<{ ok: boolean; message?: string; authorizedGateScannerIds?: string[] }>;
   toggleGlobalDeviceLock: (alwaysLocked: boolean) => Promise<boolean>;
   remoteUnlockAccount: (targetType: 'staff' | 'student', accountId: string) => Promise<number | null>;
   regenerateStaffPasswords: (staffId?: string) => Promise<StaffAccount[]>;
@@ -1112,6 +1212,30 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const suppressNextAutoPushRef = useRef<boolean>(false);
   const isPushingRef = useRef<boolean>(false);
   const hasAutoSyncedCloudSessionRef = useRef<string | null>(null);
+  const clientInstanceIdRef = useRef<string>(
+    `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  );
+  const pendingMarksQueueRef = useRef<Map<string, PendingMarkDelta>>(
+    readInitialPendingMarksQueue()
+  );
+  const marksFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isFlushingMarksRef = useRef<boolean>(false);
+  const marksFlushPromiseRef = useRef<
+    Promise<{ ok: boolean; savedCount: number; message?: string }> | null
+  >(null);
+  const [marksSyncStatus, setMarksSyncStatus] = useState<
+    'idle' | 'pending' | 'syncing' | 'synced' | 'error'
+  >(() => (pendingMarksQueueRef.current.size > 0 ? 'pending' : 'idle'));
+  const [pendingMarksCount, setPendingMarksCount] = useState<number>(
+    () => pendingMarksQueueRef.current.size
+  );
+  const [marksSyncError, setMarksSyncError] = useState<string | null>(null);
+  const [lastMarksSyncedAt, setLastMarksSyncedAt] = useState<string | null>(null);
+  const [lastRemoteMarksUpdate, setLastRemoteMarksUpdate] = useState<{
+    at: number;
+    updatedBy?: string;
+    recordIds: string[];
+  } | null>(null);
   // Track confirmed server photo signatures & in-flight local uploads so background polls never wipe Class 1-8 photos
   const syncedServerPhotoSigRef = useRef<Map<string, string>>(new Map());
   const recentLocalPhotoUploadsRef = useRef<
@@ -1623,7 +1747,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const recordStaffAttendanceAction = useCallback(
     async (
       staff: Pick<StaffAccount, 'id' | 'staffCode' | 'nameBn' | 'designationBn'>,
-      action: 'checkin' | 'checkout'
+      action: 'checkin' | 'checkout',
+      verificationSource: 'gate_qr_scanner' | 'official_dashboard' | 'delegated_gate_scanner' = 'official_dashboard'
     ): Promise<StaffAttendanceRecord | null> => {
       if (!staff?.id) return null;
       const todayIso = getDhakaTodayIso();
@@ -1631,13 +1756,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nowMs = Date.now();
       const res = await safeFetchJson('/api/staff/attendance', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify({
           staffId: staff.id,
           staffCode: staff.staffCode,
           staffNameBn: staff.nameBn,
           designationBn: normalizedDesignation,
           action,
+          verificationSource,
         }),
       });
 
@@ -1654,7 +1780,52 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setStaffAttendance(updatedList);
           saveLocalStaffAttendance(updatedList);
         }
+      } else if (res.reachable && !res.ok) {
+        // Fail closed on server authorization/authority rejection (401/403)
+        return null;
       } else {
+        // Offline fallback ONLY permitted for Principal, Developer Official, or Principal-delegated gate scanner (QR scan only)
+        let isAuthorizedOfflineGate = false;
+        try {
+          const rawSession = localStorage.getItem('dlikon_portal_auth_session_v1');
+          const parsedSession = rawSession ? JSON.parse(rawSession) : null;
+          const rawLocked = localStorage.getItem('dlikon_locked_device_v1');
+          const parsedLocked = rawLocked ? JSON.parse(rawLocked) : null;
+          const candidateSession =
+            (parsedSession?.role === 'official' || parsedSession?.role === 'employee') &&
+            parsedSession?.sessionToken
+              ? parsedSession
+              : (parsedLocked?.session?.role === 'official' || parsedLocked?.session?.role === 'employee') &&
+                parsedLocked?.session?.sessionToken
+              ? parsedLocked.session
+              : null;
+          if (candidateSession) {
+            const matchedStaff = staffAccountsRef.current.find(
+              (a) => a.id === candidateSession.accountId
+            );
+            const checkTarget = matchedStaff || {
+              id: candidateSession.accountId,
+              accountId: candidateSession.accountId,
+              staffCode: candidateSession.staffCode,
+              categoryKey: candidateSession.categoryKey,
+              designationBn: candidateSession.designationBn || candidateSession.subLabel,
+              role: candidateSession.role,
+            };
+            const hasFullAuth =
+              candidateSession.role === 'official' &&
+              (isPrincipalAccount(checkTarget) || isDeveloperOfficialAccount(checkTarget));
+            const hasDelegatedQrAuth =
+              (verificationSource === 'gate_qr_scanner' || verificationSource === 'delegated_gate_scanner') &&
+              hasStaffCardScanAuthority(checkTarget, latestStateRef.current.schoolInfo);
+            isAuthorizedOfflineGate = hasFullAuth || hasDelegatedQrAuth;
+          }
+        } catch {
+          isAuthorizedOfflineGate = false;
+        }
+        if (!isAuthorizedOfflineGate) {
+          return null;
+        }
+
         const nowStr = new Date(nowMs).toLocaleTimeString('bn-BD', {
           timeZone: 'Asia/Dhaka',
           hour: '2-digit',
@@ -3103,26 +3274,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [pushStudentTrackingAction]
   );
 
-  const getOfficialAuthHeaders = (): Record<string, string> => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    try {
-      const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (
-          parsed?.role === 'official' &&
-          typeof parsed?.sessionToken === 'string' &&
-          parsed.sessionToken
-        ) {
-          headers.Authorization = `Bearer ${parsed.sessionToken}`;
-        }
-      }
-    } catch {
-      // Ignore storage read issues
-    }
-    return headers;
-  };
-
   const toggleGlobalDeviceLock = useCallback(async (alwaysLocked: boolean): Promise<boolean> => {
     const nowIso = new Date().toISOString();
     const currentLocked = latestStateRef.current.schoolInfo.alwaysLockDevices !== false;
@@ -3349,6 +3500,73 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const applyScannerDelegationFromServer = useCallback(
+    (delegation: {
+      authorizedGateScannerIds?: string[];
+      gateScannerDelegationUpdatedAt?: string;
+      gateScannerDelegationUpdatedBy?: string;
+      gateScannerDelegationNote?: string;
+    }) => {
+      const nextIds = Array.isArray(delegation.authorizedGateScannerIds)
+        ? delegation.authorizedGateScannerIds
+        : [];
+      const curInfo = latestStateRef.current.schoolInfo;
+      if (
+        JSON.stringify(curInfo.authorizedGateScannerIds || []) === JSON.stringify(nextIds) &&
+        (curInfo.gateScannerDelegationUpdatedAt || '') === (delegation.gateScannerDelegationUpdatedAt || '')
+      ) {
+        return;
+      }
+      suppressNextAutoPushRef.current = true;
+      setSchoolInfo((prev) => ({
+        ...prev,
+        authorizedGateScannerIds: nextIds,
+        ...(delegation.gateScannerDelegationUpdatedAt !== undefined
+          ? { gateScannerDelegationUpdatedAt: delegation.gateScannerDelegationUpdatedAt }
+          : {}),
+        ...(delegation.gateScannerDelegationUpdatedBy !== undefined
+          ? { gateScannerDelegationUpdatedBy: delegation.gateScannerDelegationUpdatedBy }
+          : {}),
+        ...(delegation.gateScannerDelegationNote !== undefined
+          ? { gateScannerDelegationNote: delegation.gateScannerDelegationNote }
+          : {}),
+      }));
+    },
+    []
+  );
+
+  const updateGateScannerDelegation = useCallback(
+    async (params: {
+      action: 'grant' | 'revoke' | 'replace' | 'clear_all';
+      targetStaffId?: string;
+      note?: string;
+    }): Promise<{ ok: boolean; message?: string; authorizedGateScannerIds?: string[] }> => {
+      const res = await safeFetchJson('/api/staff/scanner-delegation', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify(params),
+      });
+      if (res.reachable && res.ok && res.data?.success) {
+        const nextIds = Array.isArray(res.data.authorizedGateScannerIds)
+          ? res.data.authorizedGateScannerIds
+          : [];
+        applyScannerDelegationFromServer({
+          authorizedGateScannerIds: nextIds,
+          gateScannerDelegationUpdatedAt:
+            res.data.schoolInfo?.gateScannerDelegationUpdatedAt || new Date().toISOString(),
+          gateScannerDelegationUpdatedBy: res.data.schoolInfo?.gateScannerDelegationUpdatedBy,
+          gateScannerDelegationNote: res.data.schoolInfo?.gateScannerDelegationNote,
+        });
+        return { ok: true, authorizedGateScannerIds: nextIds };
+      }
+      return {
+        ok: false,
+        message: res.data?.message || 'স্ক্যানার অনুমোদন হালনাগাদ করা যায়নি।',
+      };
+    },
+    [applyScannerDelegationFromServer]
+  );
+
   const refreshStaffOverview = useCallback(async () => {
     const res = await safeFetchJson('/api/staff/overview');
     if (res.reachable && res.ok && res.data?.success) {
@@ -3372,8 +3590,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStaffActivities(res.data.staffActivities);
         saveLocalStaffActivities(res.data.staffActivities);
       }
+      if (Array.isArray(res.data.authorizedGateScannerIds)) {
+        applyScannerDelegationFromServer({
+          authorizedGateScannerIds: res.data.authorizedGateScannerIds,
+          gateScannerDelegationUpdatedAt: res.data.gateScannerDelegationUpdatedAt,
+          gateScannerDelegationUpdatedBy: res.data.gateScannerDelegationUpdatedBy,
+          gateScannerDelegationNote: res.data.gateScannerDelegationNote,
+        });
+      }
     }
-  }, [mergeCloudStaffAttendanceIntoState]);
+  }, [mergeCloudStaffAttendanceIntoState, applyScannerDelegationFromServer]);
 
   useEffect(() => {
     void refreshStaffOverview();
@@ -4540,7 +4766,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 curInfo.logoUrl !== db.schoolInfo.logoUrl ||
                 curInfo.principalSignatureUrl !== db.schoolInfo.principalSignatureUrl ||
                 Boolean(curInfo.alwaysLockDevices !== false) !== Boolean(db.schoolInfo.alwaysLockDevices !== false) ||
-                (curInfo.lockUpdatedAt || '') !== (db.schoolInfo.lockUpdatedAt || '')
+                (curInfo.lockUpdatedAt || '') !== (db.schoolInfo.lockUpdatedAt || '') ||
+                JSON.stringify(curInfo.authorizedGateScannerIds || []) !==
+                  JSON.stringify(db.schoolInfo.authorizedGateScannerIds || []) ||
+                (curInfo.gateScannerDelegationUpdatedAt || '') !==
+                  (db.schoolInfo.gateScannerDelegationUpdatedAt || '')
               ) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
@@ -4555,10 +4785,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             if (db.examRecords && typeof db.examRecords === 'object') {
-              if (JSON.stringify(latestStateRef.current.examRecords) !== JSON.stringify(db.examRecords)) {
+              const mergedExamPreCheck = mergeExamRecordsMaps(
+                latestStateRef.current.examRecords,
+                db.examRecords
+              );
+              if (
+                JSON.stringify(latestStateRef.current.examRecords) !==
+                JSON.stringify(mergedExamPreCheck)
+              ) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
-                setExamRecords(db.examRecords);
+                setExamRecords((prev) => mergeExamRecordsMaps(prev, db.examRecords));
               }
             }
 
@@ -5974,6 +6211,299 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return count;
   };
 
+  const persistPendingMarksQueue = useCallback(() => {
+    const items = Array.from(pendingMarksQueueRef.current.values());
+    setPendingMarksCount(items.length);
+    if (typeof window !== 'undefined') {
+      try {
+        if (items.length === 0) {
+          localStorage.removeItem(PENDING_MARKS_QUEUE_KEY);
+        } else {
+          localStorage.setItem(PENDING_MARKS_QUEUE_KEY, JSON.stringify(items));
+        }
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+  }, []);
+
+  const upsertExamRecordsFromServer = useCallback(
+    (
+      recordsMap: Record<string, StudentExamRecord>,
+      options?: {
+        suppressAutoPush?: boolean;
+        isRemoteBroadcast?: boolean;
+        updatedBy?: string;
+        senderClientId?: string;
+      }
+    ) => {
+      if (!recordsMap || typeof recordsMap !== 'object') return;
+      const incomingKeys = Object.keys(recordsMap);
+      if (incomingKeys.length === 0) return;
+
+      if (options?.suppressAutoPush) {
+        suppressNextAutoPushRef.current = true;
+      }
+
+      setExamRecords((prev) => {
+        const merged = mergeExamRecordsMaps(prev, recordsMap);
+        if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+        return merged;
+      });
+
+      if (
+        options?.isRemoteBroadcast &&
+        (!options.senderClientId || options.senderClientId !== clientInstanceIdRef.current)
+      ) {
+        setLastRemoteMarksUpdate({
+          at: Date.now(),
+          updatedBy: options.updatedBy,
+          recordIds: incomingKeys,
+        });
+      }
+    },
+    []
+  );
+
+  const enqueueDeltasIntoRef = useCallback(
+    (deltas: PendingMarkDelta[]) => {
+      for (const d of deltas) {
+        if (!d || !d.key) continue;
+        const existing = pendingMarksQueueRef.current.get(d.key);
+        if (!existing) {
+          pendingMarksQueueRef.current.set(d.key, d);
+        } else {
+          pendingMarksQueueRef.current.set(d.key, {
+            ...existing,
+            ...d,
+            markData:
+              d.markData || existing.markData
+                ? {
+                    ...(existing.markData || {}),
+                    ...(d.markData || {}),
+                    updatedAt: d.markData?.updatedAt || existing.markData?.updatedAt || new Date().toISOString(),
+                  }
+                : undefined,
+            meta:
+              d.meta || existing.meta
+                ? {
+                    ...(existing.meta || {}),
+                    ...(d.meta || {}),
+                    metaUpdatedAt:
+                      d.meta?.metaUpdatedAt || existing.meta?.metaUpdatedAt || new Date().toISOString(),
+                  }
+                : undefined,
+          });
+        }
+      }
+      persistPendingMarksQueue();
+    },
+    [persistPendingMarksQueue]
+  );
+
+  const flushPendingMarksSync = useCallback(
+    async (
+      explicitUpdates?: PendingMarkDelta[]
+    ): Promise<{ ok: boolean; savedCount: number; message?: string }> => {
+      if (explicitUpdates && explicitUpdates.length > 0) {
+        enqueueDeltasIntoRef(explicitUpdates);
+      }
+      if (marksFlushTimerRef.current) {
+        clearTimeout(marksFlushTimerRef.current);
+        marksFlushTimerRef.current = null;
+      }
+      if (pendingMarksQueueRef.current.size === 0) {
+        return { ok: true, savedCount: 0 };
+      }
+      if (marksFlushPromiseRef.current) {
+        await marksFlushPromiseRef.current;
+        if (pendingMarksQueueRef.current.size === 0) {
+          return { ok: true, savedCount: 0 };
+        }
+      }
+
+      const runFlush = async (): Promise<{
+        ok: boolean;
+        savedCount: number;
+        message?: string;
+      }> => {
+        isFlushingMarksRef.current = true;
+        setMarksSyncStatus('syncing');
+        setMarksSyncError(null);
+        let totalSaved = 0;
+
+        try {
+          while (pendingMarksQueueRef.current.size > 0) {
+            const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 250);
+            const sentTimestamps = new Map<
+              string,
+              { markUpdatedAt?: string; metaUpdatedAt?: string }
+            >();
+            for (const item of batch) {
+              sentTimestamps.set(item.key, {
+                markUpdatedAt: item.markData?.updatedAt,
+                metaUpdatedAt: item.meta?.metaUpdatedAt,
+              });
+            }
+
+            const res = await fetch('/api/marks/save', {
+              method: 'POST',
+              headers: getStaffOrOfficialAuthHeaders(),
+              body: JSON.stringify({
+                updates: batch,
+                senderClientId: clientInstanceIdRef.current,
+              }),
+            });
+
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok || !json?.success) {
+              const errMsg =
+                res.status === 401
+                  ? 'সেশন যাচাই হয়নি — অনুগ্রহ করে পুনরায় সাইন ইন করে আবার সেভ করুন।'
+                  : json?.message || 'সার্ভারে নম্বর পাঠানো যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।';
+              setMarksSyncStatus('error');
+              setMarksSyncError(errMsg);
+              return { ok: false, savedCount: totalSaved, message: errMsg };
+            }
+
+            // Remove items whose timestamps haven't changed while in flight
+            for (const item of batch) {
+              const latestInQueue = pendingMarksQueueRef.current.get(item.key);
+              const sentMeta = sentTimestamps.get(item.key);
+              if (!latestInQueue) continue;
+              const sameMarkTs =
+                (latestInQueue.markData?.updatedAt || '') === (sentMeta?.markUpdatedAt || '');
+              const sameMetaTs =
+                (latestInQueue.meta?.metaUpdatedAt || '') === (sentMeta?.metaUpdatedAt || '');
+              if (sameMarkTs && sameMetaTs) {
+                pendingMarksQueueRef.current.delete(item.key);
+              }
+            }
+            persistPendingMarksQueue();
+
+            if (json.records && typeof json.records === 'object') {
+              upsertExamRecordsFromServer(json.records, { suppressAutoPush: true });
+              try {
+                if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+                  const ch = new BroadcastChannel('dlikon_gatepass_live');
+                  ch.postMessage({
+                    type: 'marks:updated',
+                    records: json.records,
+                    updatedBy: json.updatedBy || getActiveActorDisplayName(),
+                    senderClientId: clientInstanceIdRef.current,
+                    serverTime: json.serverTime || Date.now(),
+                  });
+                  ch.close();
+                }
+              } catch {
+                // Ignore BroadcastChannel error
+              }
+            }
+
+            totalSaved += Number(json.savedCount) || batch.length;
+          }
+
+          setLastMarksSyncedAt(
+            new Date().toLocaleTimeString('bn-BD', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })
+          );
+          setMarksSyncError(null);
+          setMarksSyncStatus('synced');
+          return { ok: true, savedCount: totalSaved };
+        } catch (err: any) {
+          const offlineMsg =
+            typeof navigator !== 'undefined' && navigator.onLine === false
+              ? 'ইন্টারনেট বিচ্ছিন্ন — নম্বর ফোনে জমা আছে, সংযোগ ফিরলেই অটো সিঙ্ক হবে।'
+              : err?.message || 'সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।';
+          setMarksSyncStatus('error');
+          setMarksSyncError(offlineMsg);
+          return { ok: false, savedCount: totalSaved, message: offlineMsg };
+        } finally {
+          isFlushingMarksRef.current = false;
+          marksFlushPromiseRef.current = null;
+        }
+      };
+
+      const p = runFlush();
+      marksFlushPromiseRef.current = p;
+      return p;
+    },
+    [enqueueDeltasIntoRef, persistPendingMarksQueue, upsertExamRecordsFromServer]
+  );
+
+  const enqueueMarkDeltaAndScheduleSync = useCallback(
+    (deltas: PendingMarkDelta[]) => {
+      if (!deltas || deltas.length === 0) return;
+      enqueueDeltasIntoRef(deltas);
+      setMarksSyncStatus('pending');
+      setMarksSyncError(null);
+      if (marksFlushTimerRef.current) {
+        clearTimeout(marksFlushTimerRef.current);
+      }
+      marksFlushTimerRef.current = setTimeout(() => {
+        marksFlushTimerRef.current = null;
+        void flushPendingMarksSync();
+      }, 350);
+    },
+    [enqueueDeltasIntoRef, flushPendingMarksSync]
+  );
+
+  // Flush queued marks on reconnect, mount, or page close (keepalive)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (pendingMarksQueueRef.current.size > 0) {
+      const bootTimer = setTimeout(() => {
+        void flushPendingMarksSync();
+      }, 900);
+      return () => clearTimeout(bootTimer);
+    }
+  }, [flushPendingMarksSync]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      if (pendingMarksQueueRef.current.size > 0) {
+        void flushPendingMarksSync();
+      }
+    };
+    const handlePageExit = () => {
+      if (pendingMarksQueueRef.current.size === 0) return;
+      const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 250);
+      try {
+        void fetch('/api/marks/save', {
+          method: 'POST',
+          headers: getStaffOrOfficialAuthHeaders(),
+          body: JSON.stringify({
+            updates: batch,
+            senderClientId: clientInstanceIdRef.current,
+          }),
+          keepalive: true,
+        });
+      } catch {
+        // Ignore keepalive failure on unload
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        handlePageExit();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handlePageExit);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handlePageExit);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (marksFlushTimerRef.current) {
+        clearTimeout(marksFlushTimerRef.current);
+      }
+    };
+  }, [flushPendingMarksSync]);
+
   const saveMarkRecord = (
     studentId: string,
     examId: string,
@@ -5985,6 +6515,31 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     meta?: { workingDays?: number; attendance?: number; teacherRemarks?: string }
   ) => {
     const recordId = `${studentId}_${examId}_${academicYear}`;
+    const nowIso = new Date().toISOString();
+    const actorName = getActiveActorDisplayName();
+    const currentClass = classes.find((c) => c.id === classId);
+    const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId) || null;
+    const existingRecSnapshot = examRecords[recordId];
+    const existingSubSnapshot = subjectId ? existingRecSnapshot?.marks?.[subjectId] : undefined;
+
+    const hasSubjectMarkPatch =
+      Boolean(subjectId) &&
+      (markData.examMarks !== undefined || markData.monthlyMarks20 !== undefined);
+    const hasMetaPatch =
+      Boolean(meta) &&
+      (meta?.workingDays !== undefined ||
+        meta?.attendance !== undefined ||
+        meta?.teacherRemarks !== undefined);
+
+    const resolvedExamMarks =
+      markData.examMarks !== undefined
+        ? markData.examMarks
+        : existingSubSnapshot?.examMarks ?? null;
+    const resolvedMonthlyMarks =
+      markData.monthlyMarks20 !== undefined
+        ? markData.monthlyMarks20
+        : existingSubSnapshot?.monthlyMarks20 ?? null;
+
     setExamRecords((prev) => {
       const existing = prev[recordId] || {
         id: recordId,
@@ -5999,51 +6554,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         teacherRemarks: '',
       };
 
-      const currentSubjectMark = existing.marks[subjectId] || {
-        subjectId,
-        examMarks: null,
-        calcMarks80: null,
-        monthlyMarks20: null,
-        totalMarks: null,
-        letterGrade: '-',
-        gradePoint: 0,
-      };
+      const currentSubjectMark = subjectId ? existing.marks[subjectId] : undefined;
+      const nextExam =
+        markData.examMarks !== undefined
+          ? markData.examMarks
+          : currentSubjectMark?.examMarks ?? null;
+      const nextMonthly =
+        markData.monthlyMarks20 !== undefined
+          ? markData.monthlyMarks20
+          : currentSubjectMark?.monthlyMarks20 ?? null;
 
-      // Find subject for full mark calculation
-      const currentClass = classes.find((c) => c.id === classId);
-      const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId);
-      const fullMarks = subject ? subject.fullMarks : 100;
-
-      const updatedExamMarks = markData.examMarks !== undefined ? markData.examMarks : currentSubjectMark.examMarks;
-      const updatedMonthlyMarks = markData.monthlyMarks20 !== undefined ? markData.monthlyMarks20 : currentSubjectMark.monthlyMarks20;
-
-      let calcMarks80: number | null = null;
-      let totalMarks: number | null = null;
-
-      if (updatedExamMarks !== null && updatedExamMarks !== undefined) {
-        if (subject && subject.hasMonthlyExam === false) {
-          calcMarks80 = updatedExamMarks;
-          totalMarks = updatedExamMarks;
-        } else {
-          // 80% of exam mark
-          calcMarks80 = parseFloat(((updatedExamMarks * 80) / 100).toFixed(1));
-          const monthly = updatedMonthlyMarks || 0;
-          totalMarks = Math.round(calcMarks80 + monthly);
-        }
-      }
-
-      const { letterGrade, gradePoint } = calculateGrade(totalMarks, fullMarks);
-
-      const updatedMark: StudentSubjectMark = {
-        ...currentSubjectMark,
-        ...markData,
-        examMarks: updatedExamMarks,
-        calcMarks80,
-        monthlyMarks20: updatedMonthlyMarks,
-        totalMarks,
-        letterGrade,
-        gradePoint,
-      };
+      const updatedMark: StudentSubjectMark | null = subjectId
+        ? normalizeAndComputeSubjectMark({
+            subjectId,
+            examMarks: nextExam,
+            monthlyMarks20: nextMonthly,
+            subject,
+            updatedAt: hasSubjectMarkPatch ? nowIso : currentSubjectMark?.updatedAt,
+            updatedBy: hasSubjectMarkPatch ? actorName : currentSubjectMark?.updatedBy,
+          })
+        : null;
 
       return {
         ...prev,
@@ -6051,14 +6581,61 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...existing,
           workingDays: meta?.workingDays !== undefined ? meta.workingDays : existing.workingDays,
           attendance: meta?.attendance !== undefined ? meta.attendance : existing.attendance,
-          teacherRemarks: meta?.teacherRemarks !== undefined ? meta.teacherRemarks : existing.teacherRemarks,
-          marks: {
-            ...existing.marks,
-            [subjectId]: updatedMark,
-          },
+          teacherRemarks:
+            meta?.teacherRemarks !== undefined ? meta.teacherRemarks : existing.teacherRemarks,
+          metaUpdatedAt: hasMetaPatch ? nowIso : existing.metaUpdatedAt,
+          updatedAt: nowIso,
+          updatedBy: actorName,
+          marks:
+            subjectId && updatedMark
+              ? {
+                  ...existing.marks,
+                  [subjectId]: updatedMark,
+                }
+              : existing.marks,
         },
       };
     });
+
+    const deltasToEnqueue: PendingMarkDelta[] = [];
+    if (hasSubjectMarkPatch && subjectId) {
+      deltasToEnqueue.push({
+        key: `${recordId}::${subjectId}`,
+        recordId,
+        studentId,
+        examId,
+        academicYear,
+        classId,
+        section,
+        subjectId,
+        markData: {
+          examMarks: resolvedExamMarks,
+          monthlyMarks20: resolvedMonthlyMarks,
+          updatedAt: nowIso,
+        },
+      });
+    }
+    if (hasMetaPatch && meta) {
+      deltasToEnqueue.push({
+        key: `${recordId}::__meta__`,
+        recordId,
+        studentId,
+        examId,
+        academicYear,
+        classId,
+        section,
+        meta: {
+          ...(meta.workingDays !== undefined ? { workingDays: meta.workingDays } : {}),
+          ...(meta.attendance !== undefined ? { attendance: meta.attendance } : {}),
+          ...(meta.teacherRemarks !== undefined ? { teacherRemarks: meta.teacherRemarks } : {}),
+          metaUpdatedAt: nowIso,
+        },
+      });
+    }
+
+    if (deltasToEnqueue.length > 0) {
+      enqueueMarkDeltaAndScheduleSync(deltasToEnqueue);
+    }
   };
 
   const bulkSaveSubjectMarks = (
@@ -6070,8 +6647,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     studentMarks: { studentId: string; examMarks: number | null; monthlyMarks20: number | null }[]
   ) => {
     const currentClass = classes.find((c) => c.id === classId);
-    const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId);
-    const fullMarks = subject ? subject.fullMarks : 100;
+    const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId) || null;
+    const nowIso = new Date().toISOString();
+    const actorName = getActiveActorDisplayName();
 
     setExamRecords((prev) => {
       const nextRecords = { ...prev };
@@ -6091,34 +6669,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           teacherRemarks: '',
         };
 
-        let calcMarks80: number | null = null;
-        let totalMarks: number | null = null;
-
-        if (sm.examMarks !== null && sm.examMarks !== undefined && !isNaN(sm.examMarks)) {
-          if (subject && subject.hasMonthlyExam === false) {
-            calcMarks80 = sm.examMarks;
-            totalMarks = sm.examMarks;
-          } else {
-            calcMarks80 = parseFloat(((sm.examMarks * 80) / 100).toFixed(1));
-            const monthly = sm.monthlyMarks20 || 0;
-            totalMarks = Math.round(calcMarks80 + monthly);
-          }
-        }
-
-        const { letterGrade, gradePoint } = calculateGrade(totalMarks, fullMarks);
-
-        const updatedSubjectMark: StudentSubjectMark = {
+        const updatedSubjectMark = normalizeAndComputeSubjectMark({
           subjectId,
           examMarks: sm.examMarks,
-          calcMarks80,
           monthlyMarks20: sm.monthlyMarks20,
-          totalMarks,
-          letterGrade,
-          gradePoint,
-        };
+          subject,
+          updatedAt: nowIso,
+          updatedBy: actorName,
+        });
 
         nextRecords[recordId] = {
           ...existing,
+          updatedAt: nowIso,
+          updatedBy: actorName,
           marks: {
             ...existing.marks,
             [subjectId]: updatedSubjectMark,
@@ -6128,6 +6691,29 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return nextRecords;
     });
+
+    const deltas: PendingMarkDelta[] = studentMarks.map((sm) => {
+      const recordId = `${sm.studentId}_${examId}_${academicYear}`;
+      return {
+        key: `${recordId}::${subjectId}`,
+        recordId,
+        studentId: sm.studentId,
+        examId,
+        academicYear,
+        classId,
+        section,
+        subjectId,
+        markData: {
+          examMarks: sm.examMarks,
+          monthlyMarks20: sm.monthlyMarks20,
+          updatedAt: nowIso,
+        },
+      };
+    });
+
+    if (deltas.length > 0) {
+      enqueueMarkDeltaAndScheduleSync(deltas);
+    }
   };
 
   const calculateStudentAttendanceMetrics = (
@@ -6453,23 +7039,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     workingDaysOverride?: number
   ) => {
     let updatedCount = 0;
+    const nowIso = new Date().toISOString();
+    const actorName = getActiveActorDisplayName();
+    const deltas: PendingMarkDelta[] = [];
+    const classStudents = students.filter((s) => s.classId === classId);
+
     setExamRecords((prev) => {
       const next = { ...prev };
-      const classStudents = students.filter((s) => s.classId === classId);
 
       classStudents.forEach((std) => {
         const metrics = calculateStudentAttendanceMetrics(std.id, classId, academicYear);
         const recordId = `${std.id}_${examId}_${academicYear}`;
         const existing = next[recordId];
 
-        const workingDays = workingDaysOverride ?? (metrics.totalWorkingDays > 0 ? metrics.totalWorkingDays : 120);
-        const attendance = metrics.totalWorkingDays > 0 ? metrics.presentDays : (existing?.attendance ?? 110);
+        const workingDays =
+          workingDaysOverride ?? (metrics.totalWorkingDays > 0 ? metrics.totalWorkingDays : 120);
+        const attendance =
+          metrics.totalWorkingDays > 0 ? metrics.presentDays : (existing?.attendance ?? 110);
 
         if (existing) {
           next[recordId] = {
             ...existing,
             workingDays,
             attendance,
+            metaUpdatedAt: nowIso,
+            updatedAt: nowIso,
+            updatedBy: actorName,
           };
           updatedCount++;
         } else {
@@ -6484,13 +7079,35 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             workingDays,
             attendance,
             teacherRemarks: '',
+            metaUpdatedAt: nowIso,
+            updatedAt: nowIso,
+            updatedBy: actorName,
           };
           updatedCount++;
         }
+
+        deltas.push({
+          key: `${recordId}::__meta__`,
+          recordId,
+          studentId: std.id,
+          examId,
+          academicYear,
+          classId,
+          section: std.section || 'ক',
+          meta: {
+            workingDays,
+            attendance,
+            metaUpdatedAt: nowIso,
+          },
+        });
       });
 
       return next;
     });
+
+    if (deltas.length > 0) {
+      enqueueMarkDeltaAndScheduleSync(deltas);
+    }
 
     return { updatedCount };
   };
@@ -7821,6 +8438,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deleteStudentsByClass,
         deleteMultipleStudents,
         examRecords,
+        marksSyncStatus,
+        pendingMarksCount,
+        marksSyncError,
+        lastMarksSyncedAt,
+        lastRemoteMarksUpdate,
+        flushPendingMarksSync,
+        upsertExamRecordsFromServer,
         saveMarkRecord,
         bulkSaveSubjectMarks,
         getCalculatedResultsForClass,
@@ -7957,6 +8581,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleStudentTargetFlag,
         applyStudentTrackingUpdateFromServer,
         dismissStaffConfirmation,
+        applyScannerDelegationFromServer,
+        updateGateScannerDelegation,
         toggleGlobalDeviceLock,
         remoteUnlockAccount,
         regenerateStaffPasswords,

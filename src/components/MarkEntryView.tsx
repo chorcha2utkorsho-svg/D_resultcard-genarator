@@ -16,11 +16,21 @@ import {
   RefreshCw,
   WifiOff,
   Radio,
+  Send,
+  MessageSquare,
+  Clock,
+  XCircle,
+  ShieldCheck,
 } from 'lucide-react';
 import { useSchool, PendingMarkDelta } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
-import { calculateGrade, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { calculateGrade, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { computeSubjectMarksSplit } from '../utils/examRecordsMerge';
+import {
+  MARK_SUBMISSION_STATUS_META,
+  computeLiveSubjectMarkStats,
+  findMatchingMarkSubmission,
+} from '../utils/markApproval';
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
@@ -55,6 +65,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     setSelectedClassId,
     selectedSection,
     setSelectedSection,
+    markEntrySubmissions,
+    submitMarkEntryForApproval,
   } = useSchool();
 
   // Active Subject selection
@@ -95,9 +107,79 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
   const [isManualSyncing, setIsManualSyncing] = useState<boolean>(false);
   const [remoteToast, setRemoteToast] = useState<string | null>(null);
   const [entryMode, setEntryMode] = useState<'subject_wise' | 'student_wise'>('subject_wise');
+  const [showTermAttendanceCols, setShowTermAttendanceCols] = useState<boolean>(false);
+  const [bulkTermWorkingDays, setBulkTermWorkingDays] = useState<string>('');
   const [activeStudentId, setActiveStudentId] = useState<string>(filteredStudents[0]?.id || '');
+  const [teacherNoteInput, setTeacherNoteInput] = useState<string>('');
+  const [isSubmittingApproval, setIsSubmittingApproval] = useState<boolean>(false);
+  const [approvalSubmitMsg, setApprovalSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const activeEditingFieldRef = useRef<string | null>(null);
   const prevFilterSigRef = useRef<string>('');
+
+  const activeSubjectSubmission = useMemo(() => {
+    if (!selectedSubjectId) return null;
+    return findMatchingMarkSubmission({
+      markEntrySubmissions,
+      examId: selectedExamId,
+      academicYear: selectedYear,
+      classId: selectedClassId,
+      section: selectedSection,
+      subjectId: selectedSubjectId,
+    });
+  }, [
+    markEntrySubmissions,
+    selectedExamId,
+    selectedYear,
+    selectedClassId,
+    selectedSection,
+    selectedSubjectId,
+  ]);
+
+  const activeSubjectLiveStats = useMemo(() => {
+    if (!selectedSubjectId) {
+      return { enteredCount: 0, totalStudents: 0, percentage: 0, lastUpdatedAt: '', lastUpdatedBy: '' };
+    }
+    return computeLiveSubjectMarkStats({
+      students,
+      examRecords,
+      examId: selectedExamId,
+      academicYear: selectedYear,
+      classId: selectedClassId,
+      section: selectedSection,
+      subjectId: selectedSubjectId,
+    });
+  }, [
+    students,
+    examRecords,
+    selectedExamId,
+    selectedYear,
+    selectedClassId,
+    selectedSection,
+    selectedSubjectId,
+  ]);
+
+  const handleSubmitForPrincipalApproval = async () => {
+    if (!selectedSubjectId || isSubmittingApproval) return;
+    setIsSubmittingApproval(true);
+    setApprovalSubmitMsg(null);
+    try {
+      await handleExplicitSaveAndSync();
+      const res = await submitMarkEntryForApproval({
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        section: selectedSection,
+        subjectId: selectedSubjectId,
+        teacherNote: teacherNoteInput.trim(),
+      });
+      setApprovalSubmitMsg({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setTimeout(() => setApprovalSubmitMsg(null), 5000);
+      }
+    } finally {
+      setIsSubmittingApproval(false);
+    }
+  };
 
   // Clear active focus lock if teacher switches class/exam/subject/section
   useEffect(() => {
@@ -107,6 +189,25 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     }
     prevFilterSigRef.current = sig;
   }, [selectedExamId, selectedYear, selectedClassId, selectedSection, selectedSubjectId]);
+
+  // Keep activeStudentId valid when class or section changes
+  useEffect(() => {
+    if (filteredStudents.length === 0) {
+      if (activeStudentId !== '') setActiveStudentId('');
+      return;
+    }
+    if (!filteredStudents.some((s) => s.id === activeStudentId)) {
+      setActiveStudentId(filteredStudents[0].id);
+    }
+  }, [filteredStudents, activeStudentId]);
+
+  const parseClampedMark = (raw: string | undefined, maxVal: number): number | null => {
+    const trimmed = normalizeBengaliDigits(String(raw ?? '')).trim();
+    if (!trimmed) return null;
+    const parsed = parseFloat(trimmed);
+    if (!Number.isFinite(parsed)) return null;
+    return Math.min(maxVal, Math.max(0, parsed));
+  };
 
   // Show temporary live notice when another teacher/device updates marks over WebSocket/SSE
   useEffect(() => {
@@ -152,8 +253,18 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
             activeEditingFieldRef.current === `${student.id}:monthly20` && prevRow
               ? prevRow.monthly20
               : serverMonthly,
-          workingDays: record?.workingDays ? String(record.workingDays) : '120',
-          attendance: record?.attendance ? String(record.attendance) : '110',
+          workingDays:
+            activeEditingFieldRef.current === `${student.id}:workingDays` && prevRow
+              ? prevRow.workingDays
+              : record?.workingDays !== undefined && record?.workingDays !== null
+              ? String(record.workingDays)
+              : '',
+          attendance:
+            activeEditingFieldRef.current === `${student.id}:attendance` && prevRow
+              ? prevRow.attendance
+              : record?.attendance !== undefined && record?.attendance !== null
+              ? String(record.attendance)
+              : '',
           remarks:
             activeEditingFieldRef.current === `${student.id}:remarks` && prevRow
               ? prevRow.remarks
@@ -175,10 +286,9 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       },
     }));
 
-    const numValue = value === '' ? null : Math.min(fullMarks, Math.max(0, parseFloat(value) || 0));
+    const numValue = parseClampedMark(value, fullMarks);
     const monthlyRaw = localMarks[studentId]?.monthly20;
-    const monthlyNum =
-      monthlyRaw !== undefined && monthlyRaw !== '' ? parseFloat(monthlyRaw) || 0 : null;
+    const monthlyNum = parseClampedMark(monthlyRaw, 20);
 
     saveMarkRecord(
       studentId,
@@ -201,8 +311,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     }));
 
     const examRaw = localMarks[studentId]?.examMarks;
-    const examNum = examRaw !== undefined && examRaw !== '' ? parseFloat(examRaw) || 0 : null;
-    const monthlyNum = value === '' ? null : Math.min(20, Math.max(0, parseFloat(value) || 0));
+    const examNum = parseClampedMark(examRaw, fullMarks);
+    const monthlyNum = parseClampedMark(value, 20);
 
     saveMarkRecord(
       studentId,
@@ -213,6 +323,83 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       selectedSubjectId,
       { examMarks: examNum, monthlyMarks20: monthlyNum }
     );
+  };
+
+  const handleTermWorkingDaysChange = (studentId: string, rawVal: string) => {
+    setLocalMarks((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...prev[studentId],
+        workingDays: rawVal,
+      },
+    }));
+    const clean = normalizeBengaliDigits(rawVal).trim();
+    const parsed = clean ? Math.min(366, Math.max(0, parseInt(clean, 10))) : undefined;
+    if (parsed !== undefined && Number.isFinite(parsed)) {
+      saveMarkRecord(
+        studentId,
+        selectedExamId,
+        selectedYear,
+        selectedClassId,
+        selectedSection,
+        selectedSubjectId,
+        {},
+        { workingDays: parsed }
+      );
+    }
+  };
+
+  const handleTermAttendanceChange = (studentId: string, rawVal: string) => {
+    setLocalMarks((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...prev[studentId],
+        attendance: rawVal,
+      },
+    }));
+    const clean = normalizeBengaliDigits(rawVal).trim();
+    const parsed = clean ? Math.min(366, Math.max(0, parseInt(clean, 10))) : undefined;
+    if (parsed !== undefined && Number.isFinite(parsed)) {
+      saveMarkRecord(
+        studentId,
+        selectedExamId,
+        selectedYear,
+        selectedClassId,
+        selectedSection,
+        selectedSubjectId,
+        {},
+        { attendance: parsed }
+      );
+    }
+  };
+
+  const handleApplyBulkTermWorkingDays = () => {
+    const clean = normalizeBengaliDigits(bulkTermWorkingDays).trim();
+    const parsed = clean ? Math.min(366, Math.max(1, parseInt(clean, 10))) : NaN;
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setLocalMarks((prev) => {
+      const next = { ...prev };
+      filteredStudents.forEach((std) => {
+        next[std.id] = {
+          ...(next[std.id] || { examMarks: '', monthly20: '', workingDays: '', attendance: '', remarks: '' }),
+          workingDays: String(parsed),
+        };
+      });
+      return next;
+    });
+    filteredStudents.forEach((std) => {
+      saveMarkRecord(
+        std.id,
+        selectedExamId,
+        selectedYear,
+        selectedClassId,
+        selectedSection,
+        selectedSubjectId,
+        {},
+        { workingDays: parsed }
+      );
+    });
+    triggerSavedFeedback(`সকলের মোট কার্যদিবস ${toBengaliNumber(parsed)} দিন নির্ধারণ ও সিঙ্ক হয়েছে ✓`);
   };
 
   const handleRemarksChange = (studentId: string, text: string) => {
@@ -258,10 +445,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
           const existingRec = examRecords[recordId];
           const existingSub = existingRec?.marks?.[selectedSubjectId];
 
-          const nextExam =
-            row.examMarks !== '' ? Math.min(fullMarks, Math.max(0, parseFloat(row.examMarks) || 0)) : null;
-          const nextMonthly =
-            row.monthly20 !== '' ? Math.min(20, Math.max(0, parseFloat(row.monthly20) || 0)) : null;
+          const nextExam = parseClampedMark(row.examMarks, fullMarks);
+          const nextMonthly = parseClampedMark(row.monthly20, 20);
 
           const examChanged = (existingSub?.examMarks ?? null) !== nextExam;
           const monthlyChanged = (existingSub?.monthlyMarks20 ?? null) !== nextMonthly;
@@ -726,7 +911,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
   const handleBulkFillMonthly = (val: number) => {
     const updates = filteredStudents.map((std) => ({
       studentId: std.id,
-      examMarks: localMarks[std.id]?.examMarks !== '' ? parseFloat(localMarks[std.id]?.examMarks) : null,
+      examMarks: parseClampedMark(localMarks[std.id]?.examMarks, fullMarks),
       monthlyMarks20: val,
     }));
 
@@ -973,6 +1158,120 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
         </div>
       </div>
 
+      {/* PRINCIPAL APPROVAL STATUS & EXPLICIT SUBMISSION CARD */}
+      {entryMode === 'subject_wise' && selectedSubjectId && (
+        <div
+          className={`rounded-xl border p-4 space-y-3 ${
+            activeSubjectSubmission
+              ? MARK_SUBMISSION_STATUS_META[activeSubjectSubmission.status].borderClass
+              : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-[#0F1E3D] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-indigo-700" />
+                  <span>অধ্যক্ষ অনুমোদন অবস্থা ({activeSubject?.nameBn || 'বিষয়'}):</span>
+                </span>
+
+                {activeSubjectSubmission ? (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${
+                      MARK_SUBMISSION_STATUS_META[activeSubjectSubmission.status].badgeClass
+                    }`}
+                  >
+                    {activeSubjectSubmission.status === 'approved' ? (
+                      <CheckCircle2 className="w-3 h-3" />
+                    ) : activeSubjectSubmission.status === 'disapproved' ? (
+                      <XCircle className="w-3 h-3" />
+                    ) : (
+                      <Clock className="w-3 h-3" />
+                    )}
+                    {MARK_SUBMISSION_STATUS_META[activeSubjectSubmission.status].labelBn}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-bold bg-slate-100 text-slate-700 border-slate-300">
+                    <Clock className="w-3 h-3" />
+                    {activeSubjectLiveStats.enteredCount > 0
+                      ? 'সিঙ্ক হয়েছে — অধ্যক্ষের পর্যবেক্ষণের অপেক্ষায়'
+                      : 'এখনো নম্বর এন্ট্রি শুরু হয়নি'}
+                  </span>
+                )}
+
+                <span className="text-[11px] font-semibold text-slate-700 tabular-nums">
+                  অগ্রগতি: {toBengaliNumber(activeSubjectLiveStats.enteredCount)}/
+                  {toBengaliNumber(activeSubjectLiveStats.totalStudents)} জন (
+                  {toBengaliNumber(activeSubjectLiveStats.percentage)}%)
+                </span>
+              </div>
+
+              {activeSubjectSubmission?.principalComment && (
+                <div
+                  className={`text-xs px-3 py-2 rounded-lg border flex items-start gap-2 ${
+                    activeSubjectSubmission.status === 'disapproved'
+                      ? 'bg-rose-50 border-rose-300 text-rose-950 font-semibold'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <MessageSquare className="w-4 h-4 shrink-0 mt-0.5 text-indigo-700" />
+                  <div>
+                    <span className="font-bold">
+                      অধ্যক্ষের মন্তব্য/নির্দেশনা
+                      {activeSubjectSubmission.principalNameBn
+                        ? ` (${activeSubjectSubmission.principalNameBn})`
+                        : ''}
+                      :
+                    </span>{' '}
+                    {activeSubjectSubmission.principalComment}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <input
+                type="text"
+                value={teacherNoteInput}
+                onChange={(e) => setTeacherNoteInput(e.target.value)}
+                placeholder="অধ্যক্ষের জন্য নোট (ঐচ্ছিক)..."
+                className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white min-w-[200px]"
+              />
+              <button
+                type="button"
+                onClick={handleSubmitForPrincipalApproval}
+                disabled={isSubmittingApproval}
+                className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172B54] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                {isSubmittingApproval ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5 text-amber-300" />
+                )}
+                <span>
+                  {activeSubjectSubmission?.status === 'disapproved'
+                    ? 'সংশোধন করে পুনরায় জমা দিন'
+                    : 'অধ্যক্ষের অনুমোদনের জন্য জমা দিন'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {approvalSubmitMsg && (
+            <div
+              className={`text-xs font-semibold px-3 py-2 rounded-lg border flex items-center gap-2 ${
+                approvalSubmitMsg.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{approvalSubmitMsg.text}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* WEB SPEECH API: VOICE ATTENDANCE & MARK ENTRY DOCK */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1170,8 +1469,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               </span>
             </div>
 
-            {/* Quick bulk fill helper */}
-            <div className="flex items-center space-x-2 text-xs">
+            {/* Quick bulk fill helper & Term Attendance Toggle */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-slate-600 font-medium hidden sm:inline">
                 মাসিক ২০% কুইক ফিল:
               </span>
@@ -1193,8 +1492,45 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               >
                 ১৬
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTermAttendanceCols((prev) => !prev)}
+                className={`ml-1 px-2.5 py-1 rounded border font-bold transition cursor-pointer ${
+                  showTermAttendanceCols
+                    ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                    : 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
+                }`}
+              >
+                {showTermAttendanceCols ? 'উপস্থিতি কলাম লুকান' : 'রেজাল্ট কার্ড উপস্থিতি এন্ট্রি ✓'}
+              </button>
             </div>
           </div>
+
+          {showTermAttendanceCols && (
+            <div className="bg-teal-50/70 border-b border-teal-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-teal-950">
+                নিচের সারণিতে প্রতিটি শিক্ষার্থীর <strong>মোট কার্যদিবস</strong> ও <strong>উপস্থিতির দিন</strong> দিন — এটিই রেজাল্ট কার্ডের নিচে দেখাবে।
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={bulkTermWorkingDays}
+                  onChange={(e) => setBulkTermWorkingDays(e.target.value)}
+                  placeholder="সকলের কার্যদিবস"
+                  className="w-28 px-2 py-1 rounded border border-teal-300 bg-white text-center font-bold"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyBulkTermWorkingDays}
+                  className="px-2.5 py-1 rounded bg-teal-800 hover:bg-teal-900 text-white font-bold cursor-pointer"
+                >
+                  সবাইকে দিন
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Table Container */}
           <div className="overflow-x-auto">
@@ -1229,13 +1565,19 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     মোট প্রাপ্ত নম্বর
                   </th>
                   <th className="py-3 px-2 text-center w-24">গ্রেড / পয়েন্ট</th>
+                  {showTermAttendanceCols && (
+                    <>
+                      <th className="py-3 px-2 text-center w-24 bg-teal-50/70">কার্যদিবস</th>
+                      <th className="py-3 px-2 text-center w-24 bg-teal-50/70">উপস্থিতি</th>
+                    </>
+                  )}
                   <th className="py-3 px-3 w-48">শিক্ষকের মন্তব্য / নোট</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-500 font-medium">
+                    <td colSpan={showTermAttendanceCols ? 11 : 9} className="py-8 text-center text-slate-500 font-medium">
                       এই শ্রেণি ও শাখায় কোন শিক্ষার্থী পাওয়া যায়নি। &quot;শিক্ষার্থী তথ্য&quot; ট্যাব থেকে শিক্ষার্থী যুক্ত করুন।
                     </td>
                   </tr>
@@ -1389,6 +1731,47 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             <span className="text-slate-400">-</span>
                           )}
                         </td>
+
+                        {showTermAttendanceCols && (
+                          <>
+                            <td className="py-2.5 px-2 text-center bg-teal-50/30">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="দিন"
+                                value={localMarks[std.id]?.workingDays || ''}
+                                onFocus={() => {
+                                  activeEditingFieldRef.current = `${std.id}:workingDays`;
+                                }}
+                                onBlur={() => {
+                                  if (activeEditingFieldRef.current === `${std.id}:workingDays`) {
+                                    activeEditingFieldRef.current = null;
+                                  }
+                                }}
+                                onChange={(e) => handleTermWorkingDaysChange(std.id, e.target.value)}
+                                className="w-16 text-center text-xs font-bold border border-teal-300 rounded-md py-1 px-1 bg-white tabular-nums"
+                              />
+                            </td>
+                            <td className="py-2.5 px-2 text-center bg-teal-50/30">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="উপস্থিত"
+                                value={localMarks[std.id]?.attendance || ''}
+                                onFocus={() => {
+                                  activeEditingFieldRef.current = `${std.id}:attendance`;
+                                }}
+                                onBlur={() => {
+                                  if (activeEditingFieldRef.current === `${std.id}:attendance`) {
+                                    activeEditingFieldRef.current = null;
+                                  }
+                                }}
+                                onChange={(e) => handleTermAttendanceChange(std.id, e.target.value)}
+                                className="w-16 text-center text-xs font-bold border border-teal-300 rounded-md py-1 px-1 bg-white tabular-nums"
+                              />
+                            </td>
+                          </>
+                        )}
 
                         {/* Remarks */}
                         <td className="py-2.5 px-3">
@@ -1566,7 +1949,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                           placeholder="০"
                           value={examMarks}
                           onChange={(e) => {
-                            const val = e.target.value === '' ? null : parseFloat(e.target.value);
+                            const val = parseClampedMark(e.target.value, sub.fullMarks);
                             saveMarkRecord(
                               activeStudentId,
                               selectedExamId,
@@ -1597,7 +1980,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             placeholder="০"
                             value={monthly20}
                             onChange={(e) => {
-                              const val = e.target.value === '' ? null : parseFloat(e.target.value);
+                              const val = parseClampedMark(e.target.value, 20);
                               saveMarkRecord(
                                 activeStudentId,
                                 selectedExamId,
@@ -1632,14 +2015,19 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
           </div>
 
           {/* Student's Attendance and Remarks Card */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-4 border-t border-slate-200">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">মোট কার্য দিবস</label>
               <input
                 type="number"
-                value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.workingDays || 120}
+                min="0"
+                max="366"
+                placeholder="যেমন: ৮৫"
+                value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.workingDays ?? ''}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value, 10) || 120;
+                  const raw = e.target.value.trim();
+                  if (raw === '') return;
+                  const val = Math.min(366, Math.max(0, parseInt(raw, 10) || 0));
                   saveMarkRecord(
                     activeStudentId,
                     selectedExamId,
@@ -1651,16 +2039,21 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     { workingDays: val }
                   );
                 }}
-                className="w-full text-sm border border-slate-300 rounded-lg p-2"
+                className="w-full text-sm border border-slate-300 rounded-lg p-2 tabular-nums"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">উপস্থিতির দিন</label>
               <input
                 type="number"
-                value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.attendance || 110}
+                min="0"
+                max="366"
+                placeholder="যেমন: ৭৮"
+                value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.attendance ?? ''}
                 onChange={(e) => {
-                  const val = parseInt(e.target.value, 10) || 0;
+                  const raw = e.target.value.trim();
+                  if (raw === '') return;
+                  const val = Math.min(366, Math.max(0, parseInt(raw, 10) || 0));
                   saveMarkRecord(
                     activeStudentId,
                     selectedExamId,
@@ -1672,8 +2065,20 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     { attendance: val }
                   );
                 }}
-                className="w-full text-sm border border-slate-300 rounded-lg p-2"
+                className="w-full text-sm border border-slate-300 rounded-lg p-2 tabular-nums"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">অনুপস্থিতি (স্বয়ংক্রিয়)</label>
+              <div className="w-full text-sm border border-slate-200 bg-slate-50 rounded-lg p-2 font-bold text-slate-700 tabular-nums">
+                {(() => {
+                  const rec = examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`];
+                  if (rec?.workingDays !== undefined && rec?.attendance !== undefined) {
+                    return `${toBengaliNumber(Math.max(0, rec.workingDays - rec.attendance))} দিন`;
+                  }
+                  return '—';
+                })()}
+              </div>
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">শিক্ষকের মন্তব্য</label>

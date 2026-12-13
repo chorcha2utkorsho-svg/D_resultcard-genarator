@@ -51,6 +51,10 @@ import {
   StudentTargetAreaKey,
   SignupInvite,
   DevicePresenceRecord,
+  StudentFinalMeritSlip,
+  PrepExamMarks,
+  MarkEntrySubmission,
+  MarkEntrySubmissionStatus,
 } from '../types';
 import {
   DEFAULT_DEVELOPMENT_SCALES,
@@ -141,6 +145,9 @@ import {
   subscribeCloudSignupInvites,
   subscribeCloudDevicePresence,
   subscribeCloudGuardianSubscribersForAdmin,
+  upsertFinalMeritSlipInFirestore,
+  updateGuardianMeritCommentInFirestore,
+  subscribeCloudFinalMeritSlips,
 } from '../services/firestoreSyncService';
 import {
   getLocalSignupInvites,
@@ -187,6 +194,17 @@ import {
   normalizeAndComputeSubjectMark,
   roundMarkClean,
 } from '../utils/examRecordsMerge';
+import { normalizeSchoolClassesSubjects } from '../utils/classSubjectsNormalize';
+import {
+  buildFinalMeritSlipId,
+  mergeFinalMeritSlip,
+  mergeFinalMeritSlipsMap,
+} from '../utils/finalMeritSlip';
+import {
+  buildMarkSubmissionId,
+  mergeMarkEntrySubmission,
+  mergeMarkEntrySubmissionsMap,
+} from '../utils/markApproval';
 
 export interface PendingMarkDelta {
   key: string; // `${recordId}::${subjectId || '__meta__'}`
@@ -465,6 +483,17 @@ interface SchoolContextType {
     academicYear: string,
     workingDaysOverride?: number
   ) => { updatedCount: number };
+  saveBatchTermAttendance: (params: {
+    examId: string;
+    academicYear: string;
+    classId: string;
+    entries: Array<{
+      studentId: string;
+      section?: string;
+      workingDays?: number;
+      attendance?: number;
+    }>;
+  }) => Promise<number>;
   // Academic Calendar Module
   calendarEvents: AcademicCalendarEvent[];
   addCalendarEvent: (event: Omit<AcademicCalendarEvent, 'id'>) => AcademicCalendarEvent;
@@ -743,6 +772,82 @@ interface SchoolContextType {
     profile?: StudentDevelopmentProfile | null;
     handwritingAssessment?: StudentHandwritingAssessment | null;
   }) => void;
+  finalMeritSlips: Record<string, StudentFinalMeritSlip>;
+  applyFinalMeritSlipsFromServer: (
+    slipsMap: Record<string, StudentFinalMeritSlip>,
+    options?: { suppressAutoPush?: boolean }
+  ) => void;
+  saveFinalMeritSlip: (params: {
+    studentId: string;
+    classId: string;
+    section?: string;
+    academicYear: string;
+    sem1TotalOverride?: number | null;
+    sem2TotalOverride?: number | null;
+    sem3TotalOverride?: number | null;
+    prepExams?: PrepExamMarks;
+    meritPositionOverride?: string;
+    nextClassNameBn?: string;
+    nextRollOverride?: string;
+    teacherComment?: string;
+    guardianCommentEnabled?: boolean;
+    issueDateBn?: string;
+    updatedBy?: string;
+  }) => Promise<StudentFinalMeritSlip>;
+  saveBatchFinalMeritSlips: (
+    items: Array<{
+      studentId: string;
+      classId: string;
+      section?: string;
+      academicYear: string;
+      sem1TotalOverride?: number | null;
+      sem2TotalOverride?: number | null;
+      sem3TotalOverride?: number | null;
+      prepExams?: PrepExamMarks;
+      teacherComment?: string;
+      updatedBy?: string;
+    }>
+  ) => Promise<number>;
+  bulkToggleGuardianCommentForClass: (params: {
+    classId: string;
+    section?: string;
+    academicYear: string;
+    enabled: boolean;
+    updatedBy?: string;
+  }) => Promise<number>;
+  submitGuardianFinalMeritComment: (params: {
+    studentId: string;
+    classId: string;
+    section?: string;
+    academicYear: string;
+    guardianComment: string;
+    guardianCommentBy?: string;
+  }) => Promise<{ ok: boolean; message: string; slip?: StudentFinalMeritSlip }>;
+  markEntrySubmissions: Record<string, MarkEntrySubmission>;
+  upsertMarkSubmissionsFromServer: (
+    submissionsMap: Record<string, MarkEntrySubmission>,
+    options?: { suppressAutoPush?: boolean }
+  ) => void;
+  submitMarkEntryForApproval: (params: {
+    examId: string;
+    academicYear: string;
+    classId: string;
+    section?: string;
+    subjectId: string;
+    teacherNote?: string;
+  }) => Promise<{ ok: boolean; message: string; submission?: MarkEntrySubmission }>;
+  reviewMarkEntrySubmissions: (params: {
+    status: Extract<MarkEntrySubmissionStatus, 'approved' | 'disapproved'>;
+    principalComment?: string;
+    items: Array<{
+      submissionId?: string;
+      examId?: string;
+      academicYear?: string;
+      classId?: string;
+      section?: string;
+      subjectId?: string;
+    }>;
+  }) => Promise<{ ok: boolean; message: string; updatedCount?: number; submissions?: Record<string, MarkEntrySubmission> }>;
   dismissStaffConfirmation: () => void;
   applyScannerDelegationFromServer: (delegation: {
     authorizedGateScannerIds?: string[];
@@ -790,11 +895,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const saved = localStorage.getItem(`${STORAGE_KEY}_classes`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return normalizeSchoolClassesSubjects(parsed);
+        }
       }
-      return DEFAULT_CLASSES;
+      return normalizeSchoolClassesSubjects(DEFAULT_CLASSES);
     } catch {
-      return DEFAULT_CLASSES;
+      return normalizeSchoolClassesSubjects(DEFAULT_CLASSES);
     }
   });
 
@@ -1053,6 +1160,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return {};
     }
   });
+  const [finalMeritSlips, setFinalMeritSlips] = useState<
+    Record<string, StudentFinalMeritSlip>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_final_merit_slips`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [markEntrySubmissions, setMarkEntrySubmissions] = useState<
+    Record<string, MarkEntrySubmission>
+  >(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_mark_entry_submissions`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
   const [latestStaffConfirmation, setLatestStaffConfirmation] =
     useState<StaffAttendanceRealtimeEvent | null>(null);
   const [staffConfirmationFeed, setStaffConfirmationFeed] = useState<StaffAttendanceRealtimeEvent[]>([]);
@@ -1168,6 +1295,28 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save student development profiles', e);
     }
   }, [studentDevelopmentProfiles]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY}_final_merit_slips`,
+        JSON.stringify(finalMeritSlips)
+      );
+    } catch (e) {
+      console.error('Failed to save final merit slips', e);
+    }
+  }, [finalMeritSlips]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY}_mark_entry_submissions`,
+        JSON.stringify(markEntrySubmissions)
+      );
+    } catch (e) {
+      console.error('Failed to save mark entry submissions', e);
+    }
+  }, [markEntrySubmissions]);
 
   useEffect(() => {
     try {
@@ -2847,6 +2996,560 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const applyFinalMeritSlipsFromServer = useCallback(
+    (
+      slipsMap: Record<string, StudentFinalMeritSlip>,
+      options?: { suppressAutoPush?: boolean }
+    ) => {
+      if (!slipsMap || typeof slipsMap !== 'object') return;
+      if (options?.suppressAutoPush) {
+        suppressNextAutoPushRef.current = true;
+      }
+      setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, slipsMap));
+    },
+    []
+  );
+
+  const broadcastFinalMeritSlipsLocally = useCallback(
+    (slipsMap: Record<string, StudentFinalMeritSlip>) => {
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'final_merit:updated',
+            slips: slipsMap,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
+    },
+    []
+  );
+
+  const upsertMarkSubmissionsFromServer = useCallback(
+    (
+      submissionsMap: Record<string, MarkEntrySubmission>,
+      options?: { suppressAutoPush?: boolean }
+    ) => {
+      if (!submissionsMap || typeof submissionsMap !== 'object') return;
+      if (options?.suppressAutoPush) {
+        suppressNextAutoPushRef.current = true;
+      }
+      setMarkEntrySubmissions((prev) => mergeMarkEntrySubmissionsMap(prev, submissionsMap));
+    },
+    []
+  );
+
+  const broadcastMarkSubmissionsLocally = useCallback(
+    (
+      submissionsMap: Record<string, MarkEntrySubmission>,
+      action: 'submitted' | 'approved' | 'disapproved'
+    ) => {
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'mark_submissions:updated',
+            submissions: submissionsMap,
+            action,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
+    },
+    []
+  );
+
+  const submitMarkEntryForApproval = useCallback(
+    async (params: {
+      examId: string;
+      academicYear: string;
+      classId: string;
+      section?: string;
+      subjectId: string;
+      teacherNote?: string;
+    }): Promise<{ ok: boolean; message: string; submission?: MarkEntrySubmission }> => {
+      try {
+        // Flush any buffered mark edits first so server stats & records are 100% up-to-date
+        if (pendingMarksQueueRef.current.size > 0) {
+          await flushPendingMarksSync();
+        }
+        const res = await fetch('/api/marks/submission/submit', {
+          method: 'POST',
+          headers: getStaffOrOfficialAuthHeaders(),
+          body: JSON.stringify({
+            examId: params.examId,
+            academicYear: params.academicYear,
+            classId: params.classId,
+            section: params.section || '',
+            subjectId: params.subjectId,
+            teacherNote: params.teacherNote || '',
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.success) {
+          return {
+            ok: false,
+            message: json?.message || 'অধ্যক্ষের অনুমোদনের জন্য জমা দেওয়া যায়নি।',
+          };
+        }
+        if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
+          upsertMarkSubmissionsFromServer(json.markEntrySubmissions, { suppressAutoPush: true });
+          broadcastMarkSubmissionsLocally(json.markEntrySubmissions, 'submitted');
+        }
+        return {
+          ok: true,
+          message: 'মার্ক এন্ট্রি অধ্যক্ষ মহোদয়ের পর্যবেক্ষণ ও অনুমোদনের জন্য জমা দেওয়া হয়েছে।',
+          submission: json.submission,
+        };
+      } catch (err: any) {
+        return {
+          ok: false,
+          message: err?.message || 'সার্ভারে সংযোগ পাওয়া যায়নি।',
+        };
+      }
+    },
+    [upsertMarkSubmissionsFromServer, broadcastMarkSubmissionsLocally]
+  );
+
+  const reviewMarkEntrySubmissions = useCallback(
+    async (params: {
+      status: Extract<MarkEntrySubmissionStatus, 'approved' | 'disapproved'>;
+      principalComment?: string;
+      items: Array<{
+        submissionId?: string;
+        examId?: string;
+        academicYear?: string;
+        classId?: string;
+        section?: string;
+        subjectId?: string;
+      }>;
+    }): Promise<{
+      ok: boolean;
+      message: string;
+      updatedCount?: number;
+      submissions?: Record<string, MarkEntrySubmission>;
+    }> => {
+      try {
+        const res = await fetch('/api/marks/submission/review', {
+          method: 'POST',
+          headers: getOfficialAuthHeaders(),
+          body: JSON.stringify({
+            status: params.status,
+            principalComment: params.principalComment || '',
+            items: params.items,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.success) {
+          return {
+            ok: false,
+            message: json?.message || 'সিদ্ধান্ত সংরক্ষণ করা যায়নি।',
+          };
+        }
+        if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
+          upsertMarkSubmissionsFromServer(json.markEntrySubmissions, { suppressAutoPush: true });
+          broadcastMarkSubmissionsLocally(
+            json.markEntrySubmissions,
+            params.status === 'approved' ? 'approved' : 'disapproved'
+          );
+        }
+        return {
+          ok: true,
+          message:
+            params.status === 'approved'
+              ? 'মার্ক এন্ট্রি সফলভাবে অনুমোদিত (Approved) হয়েছে!'
+              : 'মার্ক এন্ট্রি সংশোধনের জন্য ফেরত (Disapproved) পাঠানো হয়েছে।',
+          updatedCount: json.updatedCount,
+          submissions: json.markEntrySubmissions,
+        };
+      } catch (err: any) {
+        return {
+          ok: false,
+          message: err?.message || 'সার্ভারে সংযোগ পাওয়া যায়নি।',
+        };
+      }
+    },
+    [upsertMarkSubmissionsFromServer, broadcastMarkSubmissionsLocally]
+  );
+
+  const saveFinalMeritSlip = useCallback(
+    async (params: {
+      studentId: string;
+      classId: string;
+      section?: string;
+      academicYear: string;
+      sem1TotalOverride?: number | null;
+      sem2TotalOverride?: number | null;
+      sem3TotalOverride?: number | null;
+      prepExams?: PrepExamMarks;
+      meritPositionOverride?: string;
+      nextClassNameBn?: string;
+      nextRollOverride?: string;
+      teacherComment?: string;
+      guardianCommentEnabled?: boolean;
+      issueDateBn?: string;
+      updatedBy?: string;
+    }): Promise<StudentFinalMeritSlip> => {
+      const nowIso = new Date().toISOString();
+      const actorName = params.updatedBy?.trim() || getActiveActorDisplayName();
+      const slipId = buildFinalMeritSlipId(params.studentId, params.academicYear);
+      const existing = latestStateRef.current.finalMeritSlips[slipId];
+
+      const mergedPrepExams: PrepExamMarks | undefined = params.prepExams
+        ? {
+            ...(existing?.prepExams || {}),
+            ...params.prepExams,
+            updatedAt: nowIso,
+          }
+        : existing?.prepExams;
+
+      const nextSlip: StudentFinalMeritSlip = {
+        ...(existing || {}),
+        id: slipId,
+        studentId: params.studentId,
+        classId: params.classId,
+        ...(params.section !== undefined ? { section: params.section } : {}),
+        academicYear: params.academicYear,
+        ...(params.sem1TotalOverride !== undefined
+          ? { sem1TotalOverride: params.sem1TotalOverride }
+          : {}),
+        ...(params.sem2TotalOverride !== undefined
+          ? { sem2TotalOverride: params.sem2TotalOverride }
+          : {}),
+        ...(params.sem3TotalOverride !== undefined
+          ? { sem3TotalOverride: params.sem3TotalOverride }
+          : {}),
+        ...(mergedPrepExams ? { prepExams: mergedPrepExams } : {}),
+        ...(params.meritPositionOverride !== undefined
+          ? { meritPositionOverride: params.meritPositionOverride }
+          : {}),
+        ...(params.nextClassNameBn !== undefined
+          ? { nextClassNameBn: params.nextClassNameBn }
+          : {}),
+        ...(params.nextRollOverride !== undefined
+          ? { nextRollOverride: params.nextRollOverride }
+          : {}),
+        ...(params.teacherComment !== undefined
+          ? {
+              teacherComment: params.teacherComment,
+              teacherCommentUpdatedAt: nowIso,
+              teacherCommentUpdatedBy: actorName,
+            }
+          : {}),
+        guardianCommentEnabled:
+          params.guardianCommentEnabled !== undefined
+            ? Boolean(params.guardianCommentEnabled)
+            : Boolean(existing?.guardianCommentEnabled),
+        ...(params.guardianCommentEnabled !== undefined
+          ? {
+              guardianCommentEnabledAt: nowIso,
+              guardianCommentEnabledBy: actorName,
+            }
+          : {}),
+        ...(params.issueDateBn !== undefined ? { issueDateBn: params.issueDateBn } : {}),
+        updatedBy: actorName,
+        updatedAt: nowIso,
+      };
+
+      const merged = mergeFinalMeritSlip(existing, nextSlip);
+
+      setFinalMeritSlips((prev) => ({
+        ...prev,
+        [slipId]: mergeFinalMeritSlip(prev[slipId], merged),
+      }));
+
+      broadcastFinalMeritSlipsLocally({ [slipId]: merged });
+
+      const headers = {
+        'Content-Type': 'application/json',
+        ...getStaffOrOfficialAuthHeaders(),
+      };
+      await safeFetchJson('/api/final-merit-slips/save', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          slips: [merged],
+          actorRole: 'staff',
+          updatedBy: actorName,
+        }),
+      }).catch(() => {});
+
+      if (cloudUser?.emailVerified) {
+        const studentObj = latestStateRef.current.students.find((s) => s.id === params.studentId);
+        void upsertFinalMeritSlipInFirestore(
+          merged,
+          studentObj,
+          cloudUser,
+          latestStateRef.current.schoolInfo
+        ).catch(() => {});
+      }
+
+      return merged;
+    },
+    [broadcastFinalMeritSlipsLocally, cloudUser]
+  );
+
+  const saveBatchFinalMeritSlips = useCallback(
+    async (
+      items: Array<{
+        studentId: string;
+        classId: string;
+        section?: string;
+        academicYear: string;
+        sem1TotalOverride?: number | null;
+        sem2TotalOverride?: number | null;
+        sem3TotalOverride?: number | null;
+        prepExams?: PrepExamMarks;
+        teacherComment?: string;
+        updatedBy?: string;
+      }>
+    ): Promise<number> => {
+      if (!Array.isArray(items) || items.length === 0) return 0;
+      const nowIso = new Date().toISOString();
+      const updatedMap: Record<string, StudentFinalMeritSlip> = {};
+      let firstActor = getActiveActorDisplayName();
+
+      for (const params of items) {
+        if (!params.studentId || !params.classId) continue;
+        const actorName = params.updatedBy?.trim() || firstActor;
+        firstActor = actorName;
+        const slipId = buildFinalMeritSlipId(params.studentId, params.academicYear);
+        const existing = latestStateRef.current.finalMeritSlips[slipId];
+
+        const mergedPrepExams: PrepExamMarks | undefined = params.prepExams
+          ? {
+              ...(existing?.prepExams || {}),
+              ...params.prepExams,
+              updatedAt: nowIso,
+            }
+          : existing?.prepExams;
+
+        const nextSlip: StudentFinalMeritSlip = {
+          ...(existing || {}),
+          id: slipId,
+          studentId: params.studentId,
+          classId: params.classId,
+          ...(params.section !== undefined ? { section: params.section } : {}),
+          academicYear: params.academicYear,
+          ...(params.sem1TotalOverride !== undefined
+            ? { sem1TotalOverride: params.sem1TotalOverride }
+            : {}),
+          ...(params.sem2TotalOverride !== undefined
+            ? { sem2TotalOverride: params.sem2TotalOverride }
+            : {}),
+          ...(params.sem3TotalOverride !== undefined
+            ? { sem3TotalOverride: params.sem3TotalOverride }
+            : {}),
+          ...(mergedPrepExams ? { prepExams: mergedPrepExams } : {}),
+          ...(params.teacherComment !== undefined
+            ? {
+                teacherComment: params.teacherComment,
+                teacherCommentUpdatedAt: nowIso,
+                teacherCommentUpdatedBy: actorName,
+              }
+            : {}),
+          ...(existing?.guardianCommentEnabled !== undefined
+            ? { guardianCommentEnabled: Boolean(existing.guardianCommentEnabled) }
+            : {}),
+          updatedBy: actorName,
+          updatedAt: nowIso,
+        };
+        updatedMap[slipId] = mergeFinalMeritSlip(existing, nextSlip);
+      }
+
+      const slipList = Object.values(updatedMap);
+      if (slipList.length === 0) return 0;
+
+      setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, updatedMap));
+      broadcastFinalMeritSlipsLocally(updatedMap);
+
+      const headers = {
+        'Content-Type': 'application/json',
+        ...getStaffOrOfficialAuthHeaders(),
+      };
+      await safeFetchJson('/api/final-merit-slips/save', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          slips: slipList,
+          actorRole: 'staff',
+          updatedBy: firstActor,
+        }),
+      });
+
+      if (cloudUser?.emailVerified) {
+        for (const slip of slipList.slice(0, 80)) {
+          const stu = latestStateRef.current.students.find((s) => s.id === slip.studentId);
+          void upsertFinalMeritSlipInFirestore(
+            slip,
+            stu,
+            cloudUser,
+            latestStateRef.current.schoolInfo
+          ).catch(() => {});
+        }
+      }
+
+      return slipList.length;
+    },
+    [broadcastFinalMeritSlipsLocally, cloudUser]
+  );
+
+  const bulkToggleGuardianCommentForClass = useCallback(
+    async (params: {
+      classId: string;
+      section?: string;
+      academicYear: string;
+      enabled: boolean;
+      updatedBy?: string;
+    }): Promise<number> => {
+      const nowIso = new Date().toISOString();
+      const actorName = params.updatedBy?.trim() || getActiveActorDisplayName();
+      const classStudents = latestStateRef.current.students.filter(
+        (s) =>
+          s.classId === params.classId &&
+          (!params.section || params.section === 'all' || s.section === params.section) &&
+          (!s.academicYear || s.academicYear === params.academicYear)
+      );
+      if (classStudents.length === 0) return 0;
+
+      const updatedMap: Record<string, StudentFinalMeritSlip> = {};
+      for (const stu of classStudents) {
+        const slipId = buildFinalMeritSlipId(stu.id, params.academicYear);
+        const existing = latestStateRef.current.finalMeritSlips[slipId];
+        const nextSlip: StudentFinalMeritSlip = {
+          ...(existing || {}),
+          id: slipId,
+          studentId: stu.id,
+          classId: params.classId,
+          ...(stu.section ? { section: stu.section } : {}),
+          academicYear: params.academicYear,
+          guardianCommentEnabled: Boolean(params.enabled),
+          guardianCommentEnabledAt: nowIso,
+          guardianCommentEnabledBy: actorName,
+          updatedBy: actorName,
+          updatedAt: nowIso,
+        };
+        updatedMap[slipId] = mergeFinalMeritSlip(existing, nextSlip);
+      }
+
+      setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, updatedMap));
+      broadcastFinalMeritSlipsLocally(updatedMap);
+
+      const slipList = Object.values(updatedMap);
+      const headers = {
+        'Content-Type': 'application/json',
+        ...getStaffOrOfficialAuthHeaders(),
+      };
+      await safeFetchJson('/api/final-merit-slips/save', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          slips: slipList,
+          actorRole: 'staff',
+          updatedBy: actorName,
+        }),
+      }).catch(() => {});
+
+      if (cloudUser?.emailVerified) {
+        for (const slip of slipList.slice(0, 80)) {
+          const stu = classStudents.find((s) => s.id === slip.studentId);
+          void upsertFinalMeritSlipInFirestore(
+            slip,
+            stu,
+            cloudUser,
+            latestStateRef.current.schoolInfo
+          ).catch(() => {});
+        }
+      }
+
+      return slipList.length;
+    },
+    [broadcastFinalMeritSlipsLocally, cloudUser]
+  );
+
+  const submitGuardianFinalMeritComment = useCallback(
+    async (params: {
+      studentId: string;
+      classId: string;
+      section?: string;
+      academicYear: string;
+      guardianComment: string;
+      guardianCommentBy?: string;
+    }): Promise<{ ok: boolean; message: string; slip?: StudentFinalMeritSlip }> => {
+      const slipId = buildFinalMeritSlipId(params.studentId, params.academicYear);
+      const existing = latestStateRef.current.finalMeritSlips[slipId];
+      if (!existing?.guardianCommentEnabled) {
+        return {
+          ok: false,
+          message: 'শ্রেণি শিক্ষক এখনো অভিভাবকের মন্তব্যের ঘর সক্রিয় করেননি।',
+        };
+      }
+      const cleanComment = (params.guardianComment || '').trim().slice(0, 600);
+      if (!cleanComment) {
+        return {
+          ok: false,
+          message: 'অনুগ্রহ করে অভিভাবকের মন্তব্য লিখুন।',
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const actorName = (params.guardianCommentBy || 'অভিভাবক').trim().slice(0, 160);
+      const nextSlip: StudentFinalMeritSlip = {
+        ...existing,
+        id: slipId,
+        studentId: params.studentId,
+        classId: params.classId || existing.classId,
+        ...(params.section ? { section: params.section } : {}),
+        academicYear: params.academicYear,
+        guardianCommentEnabled: true,
+        guardianComment: cleanComment,
+        guardianCommentAt: nowIso,
+        guardianCommentBy: actorName,
+        updatedAt: nowIso,
+      };
+
+      setFinalMeritSlips((prev) => ({
+        ...prev,
+        [slipId]: mergeFinalMeritSlip(prev[slipId], nextSlip),
+      }));
+
+      broadcastFinalMeritSlipsLocally({ [slipId]: nextSlip });
+
+      await safeFetchJson('/api/final-merit-slips/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slips: [nextSlip],
+          actorRole: 'guardian',
+          updatedBy: actorName,
+        }),
+      }).catch(() => {});
+
+      if (cloudUser?.emailVerified) {
+        void updateGuardianMeritCommentInFirestore(
+          slipId,
+          cleanComment,
+          actorName,
+          cloudUser
+        ).catch(() => {});
+      }
+
+      return {
+        ok: true,
+        message: 'অভিভাবকের মন্তব্য সফলভাবে সংরক্ষিত হয়েছে ও শ্রেণি শিক্ষকের নিকট পৌঁছে গেছে।',
+        slip: nextSlip,
+      };
+    },
+    [broadcastFinalMeritSlipsLocally, cloudUser]
+  );
+
   const pushStudentTrackingAction = useCallback(
     async (actionPayload: {
       dailyEntry?: StudentDailyTrackingEntry;
@@ -3990,6 +4693,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       () => {}
     );
 
+    const unsubFinalMeritSlips = subscribeCloudFinalMeritSlips(
+      cloudUser,
+      (slipsList) => {
+        if (cancelled || slipsList.length === 0) return;
+        const incomingMap: Record<string, StudentFinalMeritSlip> = {};
+        for (const item of slipsList) {
+          if (item && item.id) incomingMap[item.id] = item;
+        }
+        suppressNextAutoPushRef.current = true;
+        setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, incomingMap));
+      },
+      () => {}
+    );
+
     // Immediate catch-up pull in case scans occurred while offline or waking from sleep
     pullLatestCloudSecurityLogs(cloudUser)
       .then((logs) => {
@@ -4133,6 +4850,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubInvitesCloud();
       unsubPresenceCloud();
       unsubGuardianSubsCloud();
+      unsubFinalMeritSlips();
     };
   }, [
     cloudUser,
@@ -4365,6 +5083,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     studentDailyTrackers,
     studentTrackingEvents,
     studentDevelopmentProfiles,
+    finalMeritSlips,
+    markEntrySubmissions,
     staffRequisitions,
     feeHeads,
     feeInvoices,
@@ -4392,6 +5112,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       studentDailyTrackers,
       studentTrackingEvents,
       studentDevelopmentProfiles,
+      finalMeritSlips,
+      markEntrySubmissions,
       staffRequisitions,
       feeHeads,
       feeInvoices,
@@ -4777,10 +5499,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             if (Array.isArray(db.classes) && db.classes.length > 0) {
-              if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(db.classes)) {
+              const normalizedClasses = normalizeSchoolClassesSubjects(db.classes);
+              if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
-                setClasses(db.classes);
+                setClasses(normalizedClasses);
               }
             }
 
@@ -4965,6 +5688,36 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
                 setStaffRequisitionsList(db.staffRequisitions as StaffRequisition[]);
+              }
+            }
+            if (db.finalMeritSlips && typeof db.finalMeritSlips === 'object' && !Array.isArray(db.finalMeritSlips)) {
+              const mergedSlipsPreCheck = mergeFinalMeritSlipsMap(
+                latestStateRef.current.finalMeritSlips,
+                db.finalMeritSlips
+              );
+              if (
+                JSON.stringify(latestStateRef.current.finalMeritSlips) !==
+                JSON.stringify(mergedSlipsPreCheck)
+              ) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, db.finalMeritSlips));
+              }
+            }
+            if (db.markEntrySubmissions && typeof db.markEntrySubmissions === 'object' && !Array.isArray(db.markEntrySubmissions)) {
+              const mergedSubsPreCheck = mergeMarkEntrySubmissionsMap(
+                latestStateRef.current.markEntrySubmissions,
+                db.markEntrySubmissions
+              );
+              if (
+                JSON.stringify(latestStateRef.current.markEntrySubmissions) !==
+                JSON.stringify(mergedSubsPreCheck)
+              ) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setMarkEntrySubmissions((prev) =>
+                  mergeMarkEntrySubmissionsMap(prev, db.markEntrySubmissions)
+                );
               }
             }
 
@@ -5199,6 +5952,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     studentDailyTrackers,
     studentTrackingEvents,
     studentDevelopmentProfiles,
+    finalMeritSlips,
     staffRequisitions,
     libraryMaterials,
     pushToServer,
@@ -6407,6 +7161,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             persistPendingMarksQueue();
 
+            if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
+              upsertMarkSubmissionsFromServer(json.markEntrySubmissions, { suppressAutoPush: true });
+            }
+
             if (json.records && typeof json.records === 'object') {
               upsertExamRecordsFromServer(json.records, { suppressAutoPush: true });
               try {
@@ -6415,6 +7173,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   ch.postMessage({
                     type: 'marks:updated',
                     records: json.records,
+                    markEntrySubmissions: json.markEntrySubmissions || undefined,
                     updatedBy: json.updatedBy || getActiveActorDisplayName(),
                     senderClientId: clientInstanceIdRef.current,
                     serverTime: json.serverTime || Date.now(),
@@ -6575,8 +7334,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         classId,
         section,
         marks: {},
-        workingDays: 120,
-        attendance: 110,
         teacherRemarks: '',
       };
 
@@ -6661,6 +7418,23 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
 
+    if (hasSubjectMarkPatch && subjectId) {
+      const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+      setMarkEntrySubmissions((prev) => {
+        const cur = prev[subKey];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [subKey]: mergeMarkEntrySubmission(cur, {
+            ...cur,
+            status: 'pending_approval',
+            teacherNameBn: actorName || cur.teacherNameBn,
+            updatedAt: nowIso,
+          }),
+        };
+      });
+    }
+
     if (deltasToEnqueue.length > 0) {
       enqueueMarkDeltaAndScheduleSync(deltasToEnqueue);
     }
@@ -6692,8 +7466,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           classId,
           section,
           marks: {},
-          workingDays: 120,
-          attendance: 110,
           teacherRemarks: '',
         };
 
@@ -6740,6 +7512,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     if (deltas.length > 0) {
+      const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+      setMarkEntrySubmissions((prev) => {
+        const cur = prev[subKey];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [subKey]: mergeMarkEntrySubmission(cur, {
+            ...cur,
+            status: 'pending_approval',
+            teacherNameBn: actorName || cur.teacherNameBn,
+            updatedAt: nowIso,
+          }),
+        };
+      });
       enqueueMarkDeltaAndScheduleSync(deltas);
     }
   };
@@ -7081,21 +7867,25 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const existing = next[recordId];
 
         const workingDays =
-          workingDaysOverride ?? (metrics.totalWorkingDays > 0 ? metrics.totalWorkingDays : 120);
+          workingDaysOverride !== undefined
+            ? workingDaysOverride
+            : metrics.totalWorkingDays > 0
+            ? metrics.totalWorkingDays
+            : existing?.workingDays;
         const attendance =
-          metrics.totalWorkingDays > 0 ? metrics.presentDays : (existing?.attendance ?? 110);
+          metrics.totalWorkingDays > 0 ? metrics.presentDays : existing?.attendance;
 
         if (existing) {
           next[recordId] = {
             ...existing,
-            workingDays,
-            attendance,
+            ...(workingDays !== undefined ? { workingDays } : {}),
+            ...(attendance !== undefined ? { attendance } : {}),
             metaUpdatedAt: nowIso,
             updatedAt: nowIso,
             updatedBy: actorName,
           };
           updatedCount++;
-        } else {
+        } else if (workingDays !== undefined || attendance !== undefined) {
           next[recordId] = {
             id: recordId,
             studentId: std.id,
@@ -7104,8 +7894,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             classId,
             section: std.section || 'ক',
             marks: {},
-            workingDays,
-            attendance,
+            ...(workingDays !== undefined ? { workingDays } : {}),
+            ...(attendance !== undefined ? { attendance } : {}),
             teacherRemarks: '',
             metaUpdatedAt: nowIso,
             updatedAt: nowIso,
@@ -7114,20 +7904,22 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedCount++;
         }
 
-        deltas.push({
-          key: `${recordId}::__meta__`,
-          recordId,
-          studentId: std.id,
-          examId,
-          academicYear,
-          classId,
-          section: std.section || 'ক',
-          meta: {
-            workingDays,
-            attendance,
-            metaUpdatedAt: nowIso,
-          },
-        });
+        if (workingDays !== undefined || attendance !== undefined) {
+          deltas.push({
+            key: `${recordId}::__meta__`,
+            recordId,
+            studentId: std.id,
+            examId,
+            academicYear,
+            classId,
+            section: std.section || 'ক',
+            meta: {
+              ...(workingDays !== undefined ? { workingDays } : {}),
+              ...(attendance !== undefined ? { attendance } : {}),
+              metaUpdatedAt: nowIso,
+            },
+          });
+        }
       });
 
       return next;
@@ -7138,6 +7930,82 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     return { updatedCount };
+  };
+
+  const saveBatchTermAttendance = async (params: {
+    examId: string;
+    academicYear: string;
+    classId: string;
+    entries: Array<{
+      studentId: string;
+      section?: string;
+      workingDays?: number;
+      attendance?: number;
+    }>;
+  }): Promise<number> => {
+    const { examId, academicYear, classId, entries } = params;
+    if (!Array.isArray(entries) || entries.length === 0) return 0;
+
+    const nowIso = new Date().toISOString();
+    const actorName = getActiveActorDisplayName();
+    const deltas: PendingMarkDelta[] = [];
+
+    setExamRecords((prev) => {
+      const next = { ...prev };
+      for (const item of entries) {
+        if (!item.studentId) continue;
+        const recordId = `${item.studentId}_${examId}_${academicYear}`;
+        const existing = next[recordId] || {
+          id: recordId,
+          studentId: item.studentId,
+          examId,
+          academicYear,
+          classId,
+          section: item.section || 'ক',
+          marks: {},
+          teacherRemarks: '',
+        };
+        const workingDaysVal =
+          item.workingDays !== undefined && Number.isFinite(item.workingDays)
+            ? Math.min(366, Math.max(0, Math.round(item.workingDays)))
+            : existing.workingDays;
+        const attendanceVal =
+          item.attendance !== undefined && Number.isFinite(item.attendance)
+            ? Math.min(366, Math.max(0, Math.round(item.attendance)))
+            : existing.attendance;
+
+        next[recordId] = {
+          ...existing,
+          ...(workingDaysVal !== undefined ? { workingDays: workingDaysVal } : {}),
+          ...(attendanceVal !== undefined ? { attendance: attendanceVal } : {}),
+          metaUpdatedAt: nowIso,
+          updatedAt: nowIso,
+          updatedBy: actorName,
+        };
+
+        deltas.push({
+          key: `${recordId}::__meta__`,
+          recordId,
+          studentId: item.studentId,
+          examId,
+          academicYear,
+          classId,
+          section: item.section || existing.section || 'ক',
+          meta: {
+            ...(workingDaysVal !== undefined ? { workingDays: workingDaysVal } : {}),
+            ...(attendanceVal !== undefined ? { attendance: attendanceVal } : {}),
+            metaUpdatedAt: nowIso,
+          },
+        });
+      }
+      return next;
+    });
+
+    if (deltas.length > 0) {
+      await flushPendingMarksSync(deltas);
+    }
+
+    return deltas.length;
   };
 
   const addCalendarEvent = (eventData: Omit<AcademicCalendarEvent, 'id'>): AcademicCalendarEvent => {
@@ -7580,19 +8448,43 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const averageMarks = totalFullMarks > 0 ? parseFloat(((grandTotalObtained / totalFullMarks) * 100).toFixed(1)) : 0;
 
         const attMetrics = calculateStudentAttendanceMetrics(student.id, classId, academicYear);
+        const hasAttendanceRecorded =
+          record?.workingDays !== undefined ||
+          record?.attendance !== undefined ||
+          attMetrics.totalWorkingDays > 0;
         const totalWorkingDays =
           record?.workingDays !== undefined
             ? record.workingDays
             : attMetrics.totalWorkingDays > 0
             ? attMetrics.totalWorkingDays
-            : 120;
+            : 0;
         const attendanceDays =
           record?.attendance !== undefined
             ? record.attendance
             : attMetrics.totalWorkingDays > 0
             ? attMetrics.presentDays
-            : 110;
-        const absenceDays = Math.max(0, totalWorkingDays - attendanceDays);
+            : 0;
+        const absenceDays = totalWorkingDays > 0 ? Math.max(0, totalWorkingDays - attendanceDays) : 0;
+
+        const slipRec = finalMeritSlips[buildFinalMeritSlipId(student.id, academicYear)];
+        const prepExams = slipRec?.prepExams;
+        const prepMid1 =
+          examId === 'term_1'
+            ? prepExams?.term1Mid1 ?? null
+            : examId === 'term_2'
+            ? prepExams?.term2Mid1 ?? null
+            : examId === 'term_annual'
+            ? prepExams?.annualMid1 ?? null
+            : null;
+        const prepMid2 =
+          examId === 'term_1'
+            ? prepExams?.term1Mid2 ?? null
+            : examId === 'term_2'
+            ? prepExams?.term2Mid2 ?? null
+            : examId === 'term_annual'
+            ? prepExams?.annualMid2 ?? null
+            : null;
+
         const teacherRemarks =
           record?.teacherRemarks ||
           (finalGpa >= 4.5
@@ -7614,6 +8506,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           totalWorkingDays,
           attendanceDays,
           absenceDays,
+          hasAttendanceRecorded,
+          prepMid1,
+          prepMid2,
           teacherRemarks,
           isPassed: !hasFailed,
         };
@@ -8040,6 +8935,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       feeHeads,
       feeInvoices,
       feeReceipts,
+      finalMeritSlips,
+      markEntrySubmissions,
     };
 
     const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
@@ -8061,7 +8958,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (data.schoolInfo) setSchoolInfo(data.schoolInfo);
-      if (Array.isArray(data.classes)) setClasses(data.classes);
+      if (Array.isArray(data.classes)) setClasses(normalizeSchoolClassesSubjects(data.classes));
       if (Array.isArray(data.students)) setStudents(data.students);
       if (data.examRecords) setExamRecords(data.examRecords);
       if (Array.isArray(data.syllabi)) setSyllabi(data.syllabi);
@@ -8075,6 +8972,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (Array.isArray(data.feeHeads)) setFeeHeads(data.feeHeads);
       if (Array.isArray(data.feeInvoices)) setFeeInvoices(data.feeInvoices);
       if (Array.isArray(data.feeReceipts)) setFeeReceipts(data.feeReceipts);
+      if (data.finalMeritSlips && typeof data.finalMeritSlips === 'object') {
+        setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, data.finalMeritSlips));
+      }
+      if (data.markEntrySubmissions && typeof data.markEntrySubmissions === 'object') {
+        setMarkEntrySubmissions((prev) =>
+          mergeMarkEntrySubmissionsMap(prev, data.markEntrySubmissions)
+        );
+      }
 
       return { success: true, message: 'ডাটাবেস সফলভাবে রিস্টোর করা হয়েছে!' };
     } catch (e: any) {
@@ -8456,6 +9361,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setFeeHeads(DEFAULT_FEE_HEADS);
     setFeeInvoices(INITIAL_FEE_INVOICES);
     setFeeReceipts(INITIAL_PAYMENT_RECEIPTS);
+    setFinalMeritSlips({});
   };
 
   return (
@@ -8627,6 +9533,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateStudentDevelopmentScales,
         toggleStudentTargetFlag,
         applyStudentTrackingUpdateFromServer,
+        finalMeritSlips,
+        applyFinalMeritSlipsFromServer,
+        saveFinalMeritSlip,
+        saveBatchFinalMeritSlips,
+        saveBatchTermAttendance,
+        bulkToggleGuardianCommentForClass,
+        submitGuardianFinalMeritComment,
+        markEntrySubmissions,
+        upsertMarkSubmissionsFromServer,
+        submitMarkEntryForApproval,
+        reviewMarkEntrySubmissions,
         dismissStaffConfirmation,
         applyScannerDelegationFromServer,
         updateGateScannerDelegation,

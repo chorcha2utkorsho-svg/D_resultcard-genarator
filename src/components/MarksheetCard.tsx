@@ -44,14 +44,16 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
     <div
       id={`marksheet-card-${result.student.id}`}
       className={`marksheet-page bg-white text-black font-sans box-border ${
-        isPrintMode ? 'p-6 mx-auto w-full' : 'p-6 sm:p-8 rounded-lg shadow-md border border-slate-300 max-w-4xl mx-auto my-4'
+        isPrintMode
+          ? 'p-4 mx-auto w-full'
+          : 'p-5 sm:p-6 rounded-lg shadow-md border border-slate-300 max-w-4xl mx-auto my-3'
       }`}
       style={{
         width: '100%',
         maxWidth: '820px',
         backgroundColor: '#ffffff',
         color: '#000000',
-        minHeight: '1050px',
+        minHeight: isPrintMode ? undefined : '920px',
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
@@ -60,7 +62,7 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
     >
       <div>
         {!isPrintMode && onDownloadPdf && (
-          <div className="no-print flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+          <div className="no-print flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-200">
             <span className="text-xs font-bold text-slate-500">
               অফিসিয়াল একাডেমিক প্রোগ্রেস রিপোর্ট
             </span>
@@ -80,40 +82,40 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
         )}
 
         {/* HEADER SECTION - BALANCED WITH SCHOOL LOGO ON LEFT & STUDENT PHOTO ON RIGHT */}
-        <div className="flex items-center justify-between pb-2">
+        <div className="flex items-center justify-between pb-1 print:pb-0.5">
           {/* Logo on the left */}
           <div className="flex-shrink-0 mr-3">
-            <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={105} />
+            <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={78} />
           </div>
 
           {/* School Name and Info in center */}
-          <div className="flex-grow text-center px-2">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-black mb-1 font-serif">
+          <div className="flex-grow text-center px-2 leading-tight">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-black mb-0.5 font-serif">
               {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
             </h1>
-            <p className="text-sm sm:text-base font-medium text-black">
+            <p className="text-xs sm:text-sm font-medium text-black">
               {schoolInfo.address || 'দক্ষিণগাঁও, গণি মার্কেট, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
             </p>
-            <p className="text-sm font-semibold text-black mt-0.5">
+            <p className="text-xs sm:text-sm font-semibold text-black">
               {schoolInfo.established || 'স্থাপিত:২০১৮'}
             </p>
-            <p className="text-sm font-medium text-black">
+            <p className="text-xs sm:text-sm font-medium text-black">
               মোবাইল নম্বর: {toBengaliNumber(schoolInfo.phone || '০১৩১৩১৫৯৪৫৯')}
             </p>
-            <p className="text-sm text-black">
+            <p className="text-xs text-black">
               ই-মেইল:-{schoolInfo.email || 'contact.dlikonmodelacademy@gmail.com'}
             </p>
           </div>
 
-          {/* Student Confident Passport Photo on the Right */}
+          {/* Student Passport Photo on the Right */}
           <div className="flex-shrink-0 ml-3 flex flex-col items-center">
             <div
               onClick={() => onPhotoUpload && fileInputRef.current?.click()}
               title={onPhotoUpload ? 'ছবি পরিবর্তন বা আপলোড করতে ক্লিক করুন' : undefined}
-              className={`w-[85px] h-[105px] border-2 border-black bg-slate-50 flex items-center justify-center overflow-hidden relative shadow-xs ${
+              className={`w-[72px] h-[86px] border-2 border-black bg-slate-50 flex items-center justify-center overflow-hidden relative shadow-xs ${
                 onPhotoUpload ? 'cursor-pointer hover:border-indigo-600' : ''
               }`}
-              style={{ width: '85px', height: '105px', boxSizing: 'border-box' }}
+              style={{ width: '72px', height: '86px', boxSizing: 'border-box' }}
             >
               {student.avatarUrl ? (
                 <img
@@ -123,8 +125,8 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                 />
               ) : (
                 <div className="text-center p-1 text-slate-400 flex flex-col items-center justify-center">
-                  <User className="w-8 h-8 mx-auto mb-1 text-slate-400" />
-                  <span className="text-[10px] font-bold block text-slate-600 leading-tight">ছবি নেই</span>
+                  <User className="w-7 h-7 mx-auto mb-0.5 text-slate-400" />
+                  <span className="text-[9px] font-bold block text-slate-600 leading-tight">ছবি নেই</span>
                   {onPhotoUpload && (
                     <span className="no-print text-[8px] text-indigo-600 underline mt-0.5">আপলোড</span>
                   )}
@@ -140,7 +142,7 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                 </div>
               )}
             </div>
-            <span className="text-[10px] font-bold text-black mt-1 font-serif">শিক্ষার্থীর ছবি</span>
+            <span className="text-[9px] font-bold text-black mt-0.5 font-serif">শিক্ষার্থীর ছবি</span>
 
             {onPhotoUpload && (
               <input
@@ -156,121 +158,121 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
         </div>
 
         {/* DOUBLE BORDER LINE */}
-        <div className="w-full my-2">
+        <div className="w-full my-1">
           <div className="h-[2px] bg-black w-full"></div>
           <div className="h-[1px] bg-black w-full mt-[2px]"></div>
         </div>
 
         {/* EXAM TITLE, STUDENT INFO & GRADING SCALE ROW */}
-        <div className="flex flex-col sm:flex-row justify-between items-start my-4 gap-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start my-1.5 print:my-1 gap-3">
           {/* Left Side: Exam and Student Details */}
-          <div className="space-y-1.5 pt-1">
-            <h2 className="text-xl sm:text-2xl font-bold text-black font-serif">
+          <div className="space-y-1 pt-0.5">
+            <h2 className="text-lg sm:text-xl font-bold text-black font-serif">
               {result.examTitle}- {toBengaliNumber(result.academicYear)} ইং
             </h2>
-            <div className="text-base sm:text-lg font-bold text-black pt-1">
+            <div className="text-sm sm:text-base font-bold text-black">
               <span>নাম: {student.nameBn}</span>
-              <span className="ml-4">রোল:- {toBengaliRoll(student.roll)}</span>
-              {student.section && <span className="ml-3">({student.section} শাখা)</span>}
+              <span className="ml-3">রোল:- {toBengaliRoll(student.roll)}</span>
+              {student.section && <span className="ml-2">({student.section} শাখা)</span>}
             </div>
-            <div className="text-base sm:text-lg font-bold text-black">
+            <div className="text-sm sm:text-base font-bold text-black">
               শ্রেণি: {classNameTitle || 'চতুর্থ'}।
             </div>
           </div>
 
-          {/* Right Side: Exact Grading Scale Table from Image */}
+          {/* Right Side: Compact Grading Scale Table */}
           <div className="self-end sm:self-auto flex-shrink-0">
             <table
-              className="text-xs text-center border-collapse border border-black"
-              style={{ width: '190px' }}
+              className="text-[10.5px] text-center border-collapse border border-black"
+              style={{ width: '176px' }}
             >
               <thead>
                 <tr className="bg-slate-50 font-bold border-b border-black">
-                  <th className="border-r border-black py-0.5 px-1 font-semibold text-[11px]">Number</th>
-                  <th className="border-r border-black py-0.5 px-1 font-semibold text-[11px]">Point</th>
-                  <th className="py-0.5 px-1 font-semibold text-[11px]">GPA</th>
+                  <th className="border-r border-black py-0.5 px-1 font-semibold">Number</th>
+                  <th className="border-r border-black py-0.5 px-1 font-semibold">Point</th>
+                  <th className="py-0.5 px-1 font-semibold">GPA</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-black text-[11px] leading-tight">
+              <tbody className="divide-y divide-black text-[10px] leading-tight tabular-nums">
                 <tr>
-                  <td className="border-r border-black py-0.5">80-100</td>
-                  <td className="border-r border-black py-0.5">5.00</td>
-                  <td className="py-0.5 font-bold">A+</td>
+                  <td className="border-r border-black py-[1px]">80-100</td>
+                  <td className="border-r border-black py-[1px]">5.00</td>
+                  <td className="py-[1px] font-bold">A+</td>
                 </tr>
                 <tr>
-                  <td className="border-r border-black py-0.5">70-79</td>
-                  <td className="border-r border-black py-0.5">4.00</td>
-                  <td className="py-0.5 font-bold">A</td>
+                  <td className="border-r border-black py-[1px]">70-79</td>
+                  <td className="border-r border-black py-[1px]">4.00</td>
+                  <td className="py-[1px] font-bold">A</td>
                 </tr>
                 <tr>
-                  <td className="border-r border-black py-0.5">60-69</td>
-                  <td className="border-r border-black py-0.5">3.50</td>
-                  <td className="py-0.5 font-bold">A-</td>
+                  <td className="border-r border-black py-[1px]">60-69</td>
+                  <td className="border-r border-black py-[1px]">3.50</td>
+                  <td className="py-[1px] font-bold">A-</td>
                 </tr>
                 <tr>
-                  <td className="border-r border-black py-0.5">50-59</td>
-                  <td className="border-r border-black py-0.5">3.00</td>
-                  <td className="py-0.5 font-bold">B</td>
+                  <td className="border-r border-black py-[1px]">50-59</td>
+                  <td className="border-r border-black py-[1px]">3.00</td>
+                  <td className="py-[1px] font-bold">B</td>
                 </tr>
                 <tr>
-                  <td className="border-r border-black py-0.5">40-49</td>
-                  <td className="border-r border-black py-0.5">2.00</td>
-                  <td className="py-0.5 font-bold">C</td>
+                  <td className="border-r border-black py-[1px]">40-49</td>
+                  <td className="border-r border-black py-[1px]">2.00</td>
+                  <td className="py-[1px] font-bold">C</td>
                 </tr>
                 <tr>
-                  <td className="border-r border-black py-0.5">33-40</td>
-                  <td className="border-r border-black py-0.5">1.00</td>
-                  <td className="py-0.5 font-bold">D</td>
+                  <td className="border-r border-black py-[1px]">33-40</td>
+                  <td className="border-r border-black py-[1px]">1.00</td>
+                  <td className="py-[1px] font-bold">D</td>
                 </tr>
                 <tr>
-                  <td className="border-r border-black py-0.5">0-32</td>
-                  <td className="border-r border-black py-0.5">0.00</td>
-                  <td className="py-0.5 font-bold">F</td>
+                  <td className="border-r border-black py-[1px]">0-32</td>
+                  <td className="border-r border-black py-[1px]">0.00</td>
+                  <td className="py-[1px] font-bold">F</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        {/* MAIN SUBJECT MARKS TABLE - EXACT COLUMNS FROM ATTACHMENT */}
-        <div className="w-full my-3 overflow-x-auto">
+        {/* MAIN SUBJECT MARKS TABLE */}
+        <div className="w-full my-1.5 print:my-1 overflow-x-auto">
           <table
-            className="w-full text-sm border-collapse border border-black text-center"
+            className="w-full text-xs sm:text-[13px] border-collapse border border-black text-center tabular-nums"
             style={{ border: '1.5px solid black' }}
           >
             <thead>
-              <tr className="border-b border-black font-bold text-xs sm:text-sm bg-slate-50">
-                <th className="border-r border-black py-2 px-2 text-left w-[30%]">বিষয়</th>
-                <th className="border-r border-black py-2 px-1 w-[11%]">মোট নম্বর</th>
-                <th className="border-r border-black py-2 px-1 w-[11%]">প্রাপ্ত নম্বর</th>
-                <th className="border-r border-black py-2 px-1 w-[12%]">প্রাপ্ত নম্বরের ৮০%</th>
-                <th className="border-r border-black py-2 px-1 w-[12%]">মাসিক পরীক্ষার ২০%</th>
-                <th className="border-r border-black py-2 px-1 w-[12%] font-bold">মোট প্রাপ্ত নম্বর</th>
-                <th className="py-2 px-1 w-[12%]">শ্রেণি সর্বোচ্চ</th>
+              <tr className="border-b border-black font-bold text-[11px] sm:text-xs bg-slate-50">
+                <th className="border-r border-black py-1 px-2 text-left w-[30%]">বিষয়</th>
+                <th className="border-r border-black py-1 px-1 w-[11%]">মোট নম্বর</th>
+                <th className="border-r border-black py-1 px-1 w-[11%]">প্রাপ্ত নম্বর</th>
+                <th className="border-r border-black py-1 px-1 w-[12%]">প্রাপ্ত নম্বরের ৮০%</th>
+                <th className="border-r border-black py-1 px-1 w-[12%]">মাসিক পরীক্ষার ২০%</th>
+                <th className="border-r border-black py-1 px-1 w-[12%] font-bold">মোট প্রাপ্ত নম্বর</th>
+                <th className="py-1 px-1 w-[12%]">শ্রেণি সর্বোচ্চ</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-black text-xs sm:text-sm">
+            <tbody className="divide-y divide-black text-xs sm:text-[13px]">
               {subjectRows.map((row) => (
                 <tr key={row.subject.id} className="hover:bg-slate-50/50">
-                  <td className="border-r border-black py-1.5 px-2 text-left font-medium">
+                  <td className="border-r border-black py-0.5 print:py-[3px] px-2 text-left font-medium">
                     {row.subject.nameBn}
                   </td>
-                  <td className="border-r border-black py-1.5 px-1 font-medium">
+                  <td className="border-r border-black py-0.5 print:py-[3px] px-1 font-medium">
                     {toBengaliNumber(row.fullMarks)}
                   </td>
-                  <td className="border-r border-black py-1.5 px-1">
+                  <td className="border-r border-black py-0.5 print:py-[3px] px-1">
                     {row.obtainedMarks !== null ? toBengaliNumber(row.obtainedMarks) : ''}
                   </td>
-                  <td className="border-r border-black py-1.5 px-1">
+                  <td className="border-r border-black py-0.5 print:py-[3px] px-1">
                     {row.marks80 !== null ? toBengaliNumber(row.marks80) : ''}
                   </td>
-                  <td className="border-r border-black py-1.5 px-1">
+                  <td className="border-r border-black py-0.5 print:py-[3px] px-1">
                     {row.monthly20 !== null ? toBengaliNumber(row.monthly20) : ''}
                   </td>
-                  <td className="border-r border-black py-1.5 px-1 font-bold">
+                  <td className="border-r border-black py-0.5 print:py-[3px] px-1 font-bold">
                     {row.totalObtained !== null ? toBengaliNumber(row.totalObtained) : ''}
                   </td>
-                  <td className="py-1.5 px-1 font-medium">
+                  <td className="py-0.5 print:py-[3px] px-1 font-medium">
                     {row.classHighest !== null ? toBengaliNumber(row.classHighest) : ''}
                   </td>
                 </tr>
@@ -278,84 +280,107 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
 
               {/* TOTAL MARKS SUMMARY ROW */}
               <tr className="border-t-2 border-black font-bold bg-slate-50/70">
-                <td className="border-r border-black py-2 px-2 text-left">মোট নম্বর</td>
-                <td className="border-r border-black py-2 px-1">
+                <td className="border-r border-black py-1 px-2 text-left">মোট নম্বর</td>
+                <td className="border-r border-black py-1 px-1">
                   {toBengaliNumber(totalFullMarks)}
                 </td>
-                <td className="border-r border-black py-2 px-1"></td>
-                <td className="border-r border-black py-2 px-1"></td>
-                <td className="border-r border-black py-2 px-1"></td>
-                <td className="border-r border-black py-2 px-1 text-base">
+                <td className="border-r border-black py-1 px-1"></td>
+                <td className="border-r border-black py-1 px-1"></td>
+                <td className="border-r border-black py-1 px-1"></td>
+                <td className="border-r border-black py-1 px-1 text-sm sm:text-base">
                   {grandTotalObtained > 0 ? toBengaliNumber(grandTotalObtained) : ''}
                 </td>
-                <td className="py-2 px-1"></td>
+                <td className="py-1 px-1"></td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        {/* BOTTOM SUMMARY TABLE - EXACT 3 ROWS FROM IMAGE */}
-        <div className="w-full my-4">
+        {/* BOTTOM SUMMARY TABLE */}
+        <div className="w-full my-2">
           <table
-            className="w-full text-xs sm:text-sm border-collapse border border-black"
+            className="w-full text-xs sm:text-[13px] border-collapse border border-black tabular-nums"
             style={{ border: '1.5px solid black' }}
           >
             <tbody>
-              {/* Row 1: Working Days, Attendance, Absence */}
+              {/* Row 1: Working Days, Attendance, Absence (Real data only, never hardcoded demo) */}
               <tr className="border-b border-black">
-                <td className="border-r border-black py-2 px-2 font-bold w-[18%] bg-slate-50/50">
+                <td className="border-r border-black py-1.5 px-2 font-bold w-[18%] bg-slate-50/50">
                   মোট কার্য দিবস
                 </td>
-                <td className="border-r border-black py-2 px-2 text-center w-[15%] font-medium">
-                  {toBengaliNumber(result.totalWorkingDays)}
+                <td className="border-r border-black py-1.5 px-2 text-center w-[15%] font-medium">
+                  {result.totalWorkingDays > 0 ? toBengaliNumber(result.totalWorkingDays) : '—'}
                 </td>
-                <td className="border-r border-black py-2 px-2 font-bold w-[18%] bg-slate-50/50">
+                <td className="border-r border-black py-1.5 px-2 font-bold w-[18%] bg-slate-50/50">
                   উপস্থিতি
                 </td>
-                <td className="border-r border-black py-2 px-2 text-center w-[15%] font-medium">
-                  {toBengaliNumber(result.attendanceDays)}
-                  {result.totalWorkingDays > 0 && (
-                    <span className="text-[10px] text-slate-600 block sm:inline font-mono font-bold sm:ml-1">
-                      ({toBengaliNumber(parseFloat(((result.attendanceDays / result.totalWorkingDays) * 100).toFixed(1)))}%)
-                    </span>
+                <td className="border-r border-black py-1.5 px-2 text-center w-[15%] font-medium">
+                  {result.totalWorkingDays > 0 ? (
+                    <>
+                      {toBengaliNumber(result.attendanceDays)}
+                      <span className="text-[10px] text-slate-600 block sm:inline font-mono font-bold sm:ml-1">
+                        ({toBengaliNumber(parseFloat(((result.attendanceDays / result.totalWorkingDays) * 100).toFixed(1)))}%)
+                      </span>
+                    </>
+                  ) : (
+                    '—'
                   )}
                 </td>
-                <td className="border-r border-black py-2 px-2 font-bold w-[18%] bg-slate-50/50">
+                <td className="border-r border-black py-1.5 px-2 font-bold w-[18%] bg-slate-50/50">
                   অনুপস্থিতি
                 </td>
-                <td className="py-2 px-2 text-center w-[16%] font-medium">
-                  {toBengaliNumber(result.absenceDays)}
+                <td className="py-1.5 px-2 text-center w-[16%] font-medium">
+                  {result.totalWorkingDays > 0 ? toBengaliNumber(result.absenceDays) : '—'}
                 </td>
               </tr>
 
               {/* Row 2: Total Marks, GPA, Merit */}
               <tr className="border-b border-black">
-                <td className="border-r border-black py-2 px-2 font-bold bg-slate-50/50">
+                <td className="border-r border-black py-1.5 px-2 font-bold bg-slate-50/50">
                   মোট নম্বর
                 </td>
-                <td className="border-r border-black py-2 px-2 text-center font-bold">
+                <td className="border-r border-black py-1.5 px-2 text-center font-bold">
                   {grandTotalObtained > 0 ? toBengaliNumber(grandTotalObtained) : ''}
                 </td>
-                <td className="border-r border-black py-2 px-2 font-bold bg-slate-50/50">
+                <td className="border-r border-black py-1.5 px-2 font-bold bg-slate-50/50">
                   জিপি এ
                 </td>
-                <td className="border-r border-black py-2 px-2 text-center font-bold text-sm sm:text-base">
+                <td className="border-r border-black py-1.5 px-2 text-center font-bold text-sm">
                   {toBengaliNumber(gpa.toFixed(2))} ({result.overallGrade})
                 </td>
-                <td className="border-r border-black py-2 px-2 font-bold bg-slate-50/50">
+                <td className="border-r border-black py-1.5 px-2 font-bold bg-slate-50/50">
                   মেধাক্রম
                 </td>
-                <td className="py-2 px-2 text-center font-bold text-sm sm:text-base">
+                <td className="py-1.5 px-2 text-center font-bold text-sm">
                   {meritPositionBn}
                 </td>
               </tr>
 
+              {/* Optional Row: Preparatory / Midterm Combined Exams (when entered) */}
+              {((result.prepMid1 !== null && result.prepMid1 !== undefined) ||
+                (result.prepMid2 !== null && result.prepMid2 !== undefined)) && (
+                <tr className="border-b border-black">
+                  <td className="border-r border-black py-1 px-2 font-bold bg-slate-50/50">
+                    পূর্ব-প্রস্তুতি
+                  </td>
+                  <td colSpan={5} className="py-1 px-2 text-left font-medium text-xs">
+                    <span>
+                      ১ম মিডটার্ম: <strong>{result.prepMid1 !== null && result.prepMid1 !== undefined ? toBengaliNumber(result.prepMid1) : '—'}</strong>
+                    </span>
+                    <span className="mx-3 text-slate-400">|</span>
+                    <span>
+                      ২য় মিডটার্ম: <strong>{result.prepMid2 !== null && result.prepMid2 !== undefined ? toBengaliNumber(result.prepMid2) : '—'}</strong>
+                    </span>
+                  </td>
+                </tr>
+              )}
+
               {/* Row 3: Teacher's Remarks (Full Width) */}
               <tr>
-                <td className="border-r border-black py-2.5 px-2 font-bold bg-slate-50/50 align-top whitespace-nowrap">
+                <td className="border-r border-black py-1.5 px-2 font-bold bg-slate-50/50 align-top whitespace-nowrap">
                   শিক্ষকের মন্তব্য:
                 </td>
-                <td colSpan={5} className="py-2.5 px-3 text-left font-serif text-sm">
+                <td colSpan={5} className="py-1.5 px-3 text-left font-serif text-xs sm:text-[13px]">
                   {result.teacherRemarks || 'নিয়মিত ক্লাসে উপস্থিত থাকবে এবং লেখাপড়ায় অধিক যত্নবান হতে হবে।'}
                 </td>
               </tr>
@@ -364,33 +389,33 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM SIGNATURES SECTION - 3 COLUMNS EXACTLY LIKE ATTACHMENT */}
-      <div className="w-full pt-16 pb-4 mt-8">
-        <div className="flex justify-between items-end text-xs sm:text-sm font-bold text-black text-center px-4">
+      {/* BOTTOM SIGNATURES SECTION - COMPACT TO ALWAYS STAY ON PAGE 1 IN A4 PRINT */}
+      <div className="w-full pt-6 pb-1 mt-2 break-inside-avoid">
+        <div className="flex justify-between items-end text-xs font-bold text-black text-center px-3">
           {/* Class Teacher Signature */}
           <div className="w-1/3 flex flex-col items-center">
-            <div className="w-36 border-b border-dotted border-black mb-1"></div>
+            <div className="w-32 border-b border-dotted border-black mb-1"></div>
             <span>শ্রেণি শিক্ষকের স্বাক্ষর</span>
           </div>
 
           {/* Principal Signature */}
           <div className="w-1/3 flex flex-col items-center relative">
             {schoolInfo.principalSignatureUrl ? (
-              <div className="absolute -top-12 h-14 flex items-center justify-center pointer-events-none">
+              <div className="absolute -top-9 h-10 flex items-center justify-center pointer-events-none">
                 <img
                   src={schoolInfo.principalSignatureUrl}
                   alt="Principal Signature"
-                  className="max-h-12 object-contain"
+                  className="max-h-9 object-contain"
                 />
               </div>
             ) : null}
-            <div className="w-36 border-b border-dotted border-black mb-1"></div>
+            <div className="w-32 border-b border-dotted border-black mb-1"></div>
             <span>প্রধান শিক্ষকের স্বাক্ষর</span>
           </div>
 
           {/* Guardian Signature */}
           <div className="w-1/3 flex flex-col items-center">
-            <div className="w-36 border-b border-dotted border-black mb-1"></div>
+            <div className="w-32 border-b border-dotted border-black mb-1"></div>
             <span>অভিভাবকের স্বাক্ষর</span>
           </div>
         </div>

@@ -101,7 +101,7 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
   const [reportYear, setReportYear] = useState<string>(() => toBengaliNumber(Number(todayStr.slice(0, 4)) || 2026));
 
   // Progress card sync state
-  const [customWorkingDays, setCustomWorkingDays] = useState<number>(120);
+  const [customWorkingDays, setCustomWorkingDays] = useState<string>('');
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
 
   // Absent SMS modal state
@@ -287,8 +287,18 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
   // Sync Attendance to Progress Cards
   const handleSyncToProgressCards = () => {
-    const res = syncAttendanceToExamRecords(selectedClassId, selectedExamId, selectedYear, customWorkingDays);
-    setSyncFeedback(`সফলভাবে ${toBengaliNumber(res.updatedCount)} জন শিক্ষার্থীর প্রোগ্রেস কার্ডে হাজিরা ও কর্মদিবস হালনাগাদ করা হয়েছে!`);
+    const parsedWd = customWorkingDays.trim() ? Math.max(1, parseInt(customWorkingDays, 10) || 0) : undefined;
+    const res = syncAttendanceToExamRecords(
+      selectedClassId,
+      selectedExamId,
+      selectedYear,
+      parsedWd && parsedWd > 0 ? parsedWd : undefined
+    );
+    setSyncFeedback(
+      res.updatedCount > 0
+        ? `সফলভাবে ${toBengaliNumber(res.updatedCount)} জন শিক্ষার্থীর প্রোগ্রেস কার্ডে হাজিরা ও কর্মদিবস হালনাগাদ করা হয়েছে!`
+        : 'দৈনিক হাজিরার রেকর্ড বা টার্ম কার্যদিবস না থাকায় কোনো রেকর্ড আপডেট হয়নি।'
+    );
     setTimeout(() => {
       setSyncFeedback(null);
     }, 4500);
@@ -1156,9 +1166,11 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                   <span className="text-[11px] text-indigo-200 block">টার্ম কার্যদিবস নির্ধারণ:</span>
                   <input
                     type="number"
+                    min="1"
+                    placeholder="স্বয়ংক্রিয়"
                     value={customWorkingDays}
-                    onChange={(e) => setCustomWorkingDays(Math.max(1, parseInt(e.target.value, 10) || 120))}
-                    className="w-20 bg-white text-slate-900 font-bold px-2 py-1 rounded text-sm focus:outline-none"
+                    onChange={(e) => setCustomWorkingDays(e.target.value)}
+                    className="w-24 bg-white text-slate-900 font-bold px-2 py-1 rounded text-sm focus:outline-none"
                   />
                 </div>
 
@@ -1219,7 +1231,7 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                 <tbody className="divide-y divide-slate-100">
                   {currentStudents.map((std) => {
                     const metrics = calculateStudentAttendanceMetrics(std.id, selectedClassId, selectedYear);
-                    const pct = metrics.totalWorkingDays > 0 ? metrics.percentage : 95;
+                    const pct = metrics.totalWorkingDays > 0 ? metrics.percentage : 0;
                     const isHigh = pct >= 90;
                     const isModerate = pct >= 75 && pct < 90;
                     const isLow = pct < 75;
@@ -1250,6 +1262,21 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                       suggestedRemark = 'অনুপস্থিতির হার বেশি। ক্লাসে নিয়মিত না হলে পড়াশোনায় পিছিয়ে পড়বে।';
                     }
 
+                    const customWd = typeof customWorkingDays === 'number' && customWorkingDays > 0 ? customWorkingDays : 0;
+                    const displayWd = metrics.totalWorkingDays > 0 ? metrics.totalWorkingDays : customWd;
+                    const displayPresent =
+                      metrics.totalWorkingDays > 0
+                        ? metrics.presentDays
+                        : customWd > 0
+                        ? Math.round((customWd * pct) / 100)
+                        : 0;
+                    const displayAbsent =
+                      metrics.totalWorkingDays > 0
+                        ? metrics.absentDays
+                        : customWd > 0
+                        ? customWd - Math.round((customWd * pct) / 100)
+                        : 0;
+
                     return (
                       <tr key={std.id} className="hover:bg-slate-50 transition">
                         {/* Roll */}
@@ -1267,27 +1294,17 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
                         {/* Working Days */}
                         <td className="py-3 px-4 text-center font-bold text-slate-700">
-                          {toBengaliNumber(metrics.totalWorkingDays > 0 ? metrics.totalWorkingDays : customWorkingDays)} দিন
+                          {displayWd > 0 ? `${toBengaliNumber(displayWd)} দিন` : '—'}
                         </td>
 
                         {/* Present Days */}
                         <td className="py-3 px-4 text-center font-bold text-emerald-700">
-                          {toBengaliNumber(
-                            metrics.totalWorkingDays > 0
-                              ? metrics.presentDays
-                              : Math.round((customWorkingDays * pct) / 100)
-                          )}{' '}
-                          দিন
+                          {displayWd > 0 ? `${toBengaliNumber(displayPresent)} দিন` : '—'}
                         </td>
 
                         {/* Absent Days */}
                         <td className="py-3 px-4 text-center font-bold text-rose-700">
-                          {toBengaliNumber(
-                            metrics.totalWorkingDays > 0
-                              ? metrics.absentDays
-                              : customWorkingDays - Math.round((customWorkingDays * pct) / 100)
-                          )}{' '}
-                          দিন
+                          {displayWd > 0 ? `${toBengaliNumber(displayAbsent)} দিন` : '—'}
                         </td>
 
                         {/* Progress Bar & Percentage */}
@@ -1301,16 +1318,20 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                             ></div>
                           </div>
                           <span className="text-xs font-mono font-black text-slate-800">
-                            {toBengaliNumber(pct)}%
+                            {metrics.totalWorkingDays > 0 ? `${toBengaliNumber(pct)}%` : '—'}
                           </span>
                         </td>
 
                         {/* Rating */}
                         <td className="py-3 px-4 text-center">
                           <span
-                            className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${ratingBadge}`}
+                            className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${
+                              metrics.totalWorkingDays > 0
+                                ? ratingBadge
+                                : 'bg-slate-50 text-slate-500 border-slate-200'
+                            }`}
                           >
-                            {ratingText}
+                            {metrics.totalWorkingDays > 0 ? ratingText : 'রেকর্ড নেই'}
                           </span>
                         </td>
 

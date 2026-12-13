@@ -9,6 +9,7 @@ import { CategoryStaffDashboardView } from './components/CategoryStaffDashboardV
 import { StaffManagementView } from './components/StaffManagementView';
 import { MarkEntryView } from './components/MarkEntryView';
 import { ResultsView } from './components/ResultsView';
+import { FinalMeritSlipView } from './components/FinalMeritSlipView';
 import { TabulationSheet } from './components/TabulationSheet';
 import { StudentManagement } from './components/StudentManagement';
 import { BulkStudentRegistration } from './components/BulkStudentRegistration';
@@ -1628,6 +1629,7 @@ function MainContent() {
             {currentTab === 'marks_entry' && (
               <MarkEntryView onNavigate={(tab) => setCurrentTab(tab)} />
             )}
+            {currentTab === 'final_merit_slip' && <FinalMeritSlipView />}
             {currentTab === 'employee_scanner' && (() => {
               const empCategory = resolveStaffCategoryKey(
                 {
@@ -1867,7 +1869,10 @@ function MainContent() {
             {currentTab === 'marks_entry' && (
               <MarkEntryView onNavigate={(tab) => setCurrentTab(tab)} />
             )}
-            {currentTab === 'results' && <ResultsView />}
+            {currentTab === 'results' && <ResultsView isPrincipal={isEffectivePrincipal} />}
+            {currentTab === 'final_merit_slip' && (
+              <FinalMeritSlipView isPrincipal={isEffectivePrincipal} />
+            )}
             {currentTab === 'admit_card' && <AdmitCardView />}
             {currentTab === 'seat_plan' && <SeatPlanView />}
             {currentTab === 'party_badge' && <ClassPartyBadgeView />}
@@ -1882,7 +1887,10 @@ function MainContent() {
               <DigitalSecurityGatepassView initialTab="guardian_portal" />
             )}
             {currentTab === 'tabulation' && (
-              <TabulationSheet onNavigate={(tab) => setCurrentTab(tab)} />
+              <TabulationSheet
+                isPrincipal={isEffectivePrincipal}
+                onNavigate={(tab) => setCurrentTab(tab)}
+              />
             )}
             {currentTab === 'fees' && (
               <StudentFeesView onNavigateToTab={(tab) => setCurrentTab(tab)} />

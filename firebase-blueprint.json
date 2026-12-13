@@ -1040,6 +1040,121 @@
       },
       "required": ["id", "accountId", "role", "deviceUid", "lastSeenAt", "createdAt", "updatedAt"]
     },
+    "FinalMeritSlip": {
+      "title": "FinalMeritSlip",
+      "description": "Individual final merit rank, promotion summary, teacher comments, and guardian comment permission/feedback state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "sem1TotalOverride": {
+          "type": "number"
+        },
+        "sem2TotalOverride": {
+          "type": "number"
+        },
+        "sem3TotalOverride": {
+          "type": "number"
+        },
+        "meritPositionOverride": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "nextClassNameBn": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "nextRollOverride": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "teacherComment": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "teacherCommentUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "teacherCommentUpdatedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "guardianCommentEnabled": {
+          "type": "boolean"
+        },
+        "guardianCommentEnabledAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "guardianCommentEnabledBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "guardianComment": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "guardianCommentAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "guardianCommentBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "issueDateBn": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guardianUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guardianUids": {
+          "type": "array",
+          "description": "Bounded list (max 10) of verified guardian UIDs authorized when enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "studentId", "classId", "academicYear", "guardianCommentEnabled", "ownerUid", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -1104,6 +1219,10 @@
     "/schools/{schoolId}/libraryMaterials/{materialId}": {
       "schema": { "$ref": "#/entities/LibraryMaterial" },
       "description": "Stores categorized digital library PDFs, ebooks, and learning material metadata."
+    },
+    "/schools/{schoolId}/finalMeritSlips/{slipId}": {
+      "schema": { "$ref": "#/entities/FinalMeritSlip" },
+      "description": "Stores individual final merit ranks, promotion rolls, teacher feedback, and guardian-enabled comment records."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

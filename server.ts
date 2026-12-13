@@ -42,6 +42,17 @@ import {
   normalizeAndComputeSubjectMark,
   parseSyncTimestampMs,
 } from './src/utils/examRecordsMerge.ts';
+import { normalizeSchoolClassesSubjects } from './src/utils/classSubjectsNormalize.ts';
+import {
+  mergeFinalMeritSlip,
+  mergeFinalMeritSlipsMap,
+} from './src/utils/finalMeritSlip.ts';
+import {
+  buildMarkSubmissionId,
+  computeLiveSubjectMarkStats,
+  mergeMarkEntrySubmission,
+  mergeMarkEntrySubmissionsMap,
+} from './src/utils/markApproval.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -295,14 +306,25 @@ function normalizeServerDb(db: any): any {
     !Array.isArray(db.studentDevelopmentProfiles)
       ? db.studentDevelopmentProfiles
       : {};
+  const finalMeritSlips =
+    db.finalMeritSlips &&
+    typeof db.finalMeritSlips === 'object' &&
+    !Array.isArray(db.finalMeritSlips)
+      ? db.finalMeritSlips
+      : {};
+  const classes = Array.isArray(db.classes)
+    ? normalizeSchoolClassesSubjects(db.classes)
+    : db.classes;
   return {
     ...db,
     schoolInfo,
+    ...(classes !== undefined ? { classes } : {}),
     ...(students !== undefined ? { students } : {}),
     staffAccounts,
     studentDailyTrackers,
     studentTrackingEvents,
     studentDevelopmentProfiles,
+    finalMeritSlips,
     ...(signupInvites !== undefined ? { signupInvites } : {}),
     ...(devicePresence !== undefined ? { devicePresence } : {}),
   };
@@ -984,14 +1006,53 @@ async function startServer() {
 
   const broadcastMarksUpdatedEvent = (
     records: Record<string, any>,
-    meta?: { updatedBy?: string; senderClientId?: string }
+    meta?: { updatedBy?: string; senderClientId?: string; markEntrySubmissions?: Record<string, any> }
   ) => {
     if (!records || typeof records !== 'object' || Object.keys(records).length === 0) return;
     const serialized = JSON.stringify({
       type: 'marks:updated',
       records,
+      ...(meta?.markEntrySubmissions && Object.keys(meta.markEntrySubmissions).length > 0
+        ? { markEntrySubmissions: meta.markEntrySubmissions }
+        : {}),
       updatedBy: meta?.updatedBy || 'শিক্ষক',
       senderClientId: meta?.senderClientId || '',
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    for (const client of gatepassWsClients) {
+      if (client.ws.readyState === WebSocket.OPEN && (client.role === 'official' || client.role === 'employee')) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (sseClient.role === 'official' || sseClient.role === 'employee') {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
+  const broadcastMarkSubmissionsUpdatedEvent = (
+    submissions: Record<string, any>,
+    action: 'submitted' | 'approved' | 'disapproved' | 'updated',
+    meta?: { updatedBy?: string }
+  ) => {
+    if (!submissions || typeof submissions !== 'object' || Object.keys(submissions).length === 0) return;
+    const serialized = JSON.stringify({
+      type: 'mark_submissions:updated',
+      action,
+      submissions,
+      updatedBy: meta?.updatedBy || 'অধ্যক্ষ',
       serverTime: Date.now(),
       serverInstanceId: SERVER_INSTANCE_ID,
     });
@@ -1051,6 +1112,52 @@ async function startServer() {
         sseClient.role === 'official' ||
         sseClient.role === 'employee' ||
         (sseClient.role === 'student' && (!update.studentId || sseClient.studentId === update.studentId))
+      ) {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
+  const broadcastFinalMeritUpdatedEvent = (slipsMap: Record<string, any>, updatedBy?: string) => {
+    const serialized = JSON.stringify({
+      type: 'final_merit:updated',
+      slips: slipsMap,
+      updatedBy,
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+    const targetedStudentIds = new Set(
+      Object.values(slipsMap)
+        .map((s: any) => s?.studentId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    );
+
+    for (const client of gatepassWsClients) {
+      if (
+        client.ws.readyState === WebSocket.OPEN &&
+        (client.role === 'official' ||
+          client.role === 'employee' ||
+          (client.role === 'student' && client.studentId && targetedStudentIds.has(client.studentId)))
+      ) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (
+        sseClient.role === 'official' ||
+        sseClient.role === 'employee' ||
+        (sseClient.role === 'student' &&
+          sseClient.studentId &&
+          targetedStudentIds.has(sseClient.studentId))
       ) {
         try {
           sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
@@ -1696,13 +1803,71 @@ async function startServer() {
           : mergeExamRecordsMaps(existingExamRecords, incomingExamRecords)
         : existingExamRecords;
 
+      const existingFinalMeritSlips: Record<string, any> =
+        memoryDb?.finalMeritSlips &&
+        typeof memoryDb.finalMeritSlips === 'object' &&
+        !Array.isArray(memoryDb.finalMeritSlips)
+          ? memoryDb.finalMeritSlips
+          : {};
+      const incomingFinalMeritSlips: Record<string, any> | null =
+        incoming.finalMeritSlips &&
+        typeof incoming.finalMeritSlips === 'object' &&
+        !Array.isArray(incoming.finalMeritSlips)
+          ? incoming.finalMeritSlips
+          : null;
+      const mergedFinalMeritSlips = incomingFinalMeritSlips
+        ? mergeFinalMeritSlipsMap(existingFinalMeritSlips, incomingFinalMeritSlips)
+        : existingFinalMeritSlips;
+
+      // Protect mark entry Principal approvals from client-side spoofing via /api/school-data
+      const existingMarkEntrySubmissions: Record<string, any> =
+        memoryDb?.markEntrySubmissions &&
+        typeof memoryDb.markEntrySubmissions === 'object' &&
+        !Array.isArray(memoryDb.markEntrySubmissions)
+          ? memoryDb.markEntrySubmissions
+          : {};
+      const incomingMarkEntrySubmissionsRaw: Record<string, any> | null =
+        incoming.markEntrySubmissions &&
+        typeof incoming.markEntrySubmissions === 'object' &&
+        !Array.isArray(incoming.markEntrySubmissions)
+          ? incoming.markEntrySubmissions
+          : null;
+      const sanitizedIncomingSubmissions: Record<string, any> = {};
+      if (incomingMarkEntrySubmissionsRaw) {
+        for (const [subKey, subVal] of Object.entries(incomingMarkEntrySubmissionsRaw)) {
+          if (!subKey || !subVal || typeof subVal !== 'object') continue;
+          const prevSub = existingMarkEntrySubmissions[subKey];
+          if (prevSub) {
+            sanitizedIncomingSubmissions[subKey] = prevSub;
+          } else {
+            sanitizedIncomingSubmissions[subKey] = {
+              ...(subVal as any),
+              status: 'pending_approval',
+              principalDecisionAt: undefined,
+              principalNameBn: undefined,
+              principalStaffCode: undefined,
+            };
+          }
+        }
+      }
+      const mergedMarkEntrySubmissions = incomingMarkEntrySubmissionsRaw
+        ? mergeMarkEntrySubmissionsMap(existingMarkEntrySubmissions, sanitizedIncomingSubmissions)
+        : existingMarkEntrySubmissions;
+
+      const normalizedIncomingClasses = Array.isArray(incoming.classes)
+        ? normalizeSchoolClassesSubjects(incoming.classes)
+        : incoming.classes;
+
       const payload = {
         ...incoming,
+        ...(Array.isArray(normalizedIncomingClasses) ? { classes: normalizedIncomingClasses } : {}),
         ...(Array.isArray(reconciledCalendarEvents) ? { calendarEvents: reconciledCalendarEvents } : {}),
         schoolInfo: resolvedSchoolInfo,
         students: normalizedIncomingStudents,
         studentPhotoRegistry: updatedPhotoRegistry,
         examRecords: mergedExamRecords,
+        finalMeritSlips: mergedFinalMeritSlips,
+        markEntrySubmissions: mergedMarkEntrySubmissions,
         securityLogs: mergedSecurityLogs,
         scannerAuditLogs: incoming.isExplicitClearScannerAudit
           ? []
@@ -1731,6 +1896,19 @@ async function startServer() {
 
       const saved = saveDatabaseToFile(payload);
       if (saved) {
+        // Push any changed examRecords merged during full-DB sync so other devices update immediately
+        if (incomingExamRecords && !incoming.isExplicitClearExamRecords) {
+          const diffExamRecords: Record<string, any> = {};
+          for (const [recId, mergedRec] of Object.entries(mergedExamRecords)) {
+            if (JSON.stringify(existingExamRecords[recId]) !== JSON.stringify(mergedRec)) {
+              diffExamRecords[recId] = mergedRec;
+            }
+          }
+          if (Object.keys(diffExamRecords).length > 0) {
+            broadcastMarksUpdatedEvent(diffExamRecords, { updatedBy: 'ক্লাউড সিঙ্ক' });
+          }
+        }
+
         // Also push any brand-new security scan logs merged during general DB sync
         const existingLogIds = new Set(serverLogs.map((l: any) => l?.id).filter(Boolean));
         const newlyMergedLogs = (payload.securityLogs || []).filter(
@@ -5421,8 +5599,6 @@ async function startServer() {
           classId,
           section,
           marks: {},
-          workingDays: 120,
-          attendance: 110,
           teacherRemarks: '',
         };
 
@@ -5462,8 +5638,8 @@ async function startServer() {
           }
         }
 
-        let nextWorkingDays = prevRec.workingDays ?? 120;
-        let nextAttendance = prevRec.attendance ?? 110;
+        let nextWorkingDays = prevRec.workingDays;
+        let nextAttendance = prevRec.attendance;
         let nextRemarks = prevRec.teacherRemarks ?? '';
         let nextMetaUpdatedAt = prevRec.metaUpdatedAt;
 
@@ -5496,8 +5672,8 @@ async function startServer() {
           classId,
           section: section || prevRec.section || '',
           marks: nextMarks,
-          workingDays: nextWorkingDays,
-          attendance: nextAttendance,
+          ...(nextWorkingDays !== undefined ? { workingDays: nextWorkingDays } : {}),
+          ...(nextAttendance !== undefined ? { attendance: nextAttendance } : {}),
           teacherRemarks: nextRemarks,
           ...(nextMetaUpdatedAt ? { metaUpdatedAt: nextMetaUpdatedAt } : {}),
           updatedAt: nowIso,
@@ -5519,10 +5695,80 @@ async function startServer() {
         });
       }
 
+      // Automatically track live subject mark-entry submissions for Principal approval & Admin visibility
+      const existingSubmissions: Record<string, any> =
+        memoryDb?.markEntrySubmissions &&
+        typeof memoryDb.markEntrySubmissions === 'object' &&
+        !Array.isArray(memoryDb.markEntrySubmissions)
+          ? { ...memoryDb.markEntrySubmissions }
+          : {};
+      const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const examTermsList: any[] = Array.isArray(memoryDb?.examTerms) ? memoryDb.examTerms : [];
+      const touchedGroupMap = new Map<
+        string,
+        { examId: string; academicYear: string; classId: string; section: string; subjectId: string }
+      >();
+      for (const item of updatesRaw) {
+        if (!item || typeof item !== 'object') continue;
+        const examId = typeof item.examId === 'string' ? item.examId.trim() : '';
+        const academicYear = typeof item.academicYear === 'string' ? item.academicYear.trim() : '';
+        const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
+        const section = typeof item.section === 'string' ? item.section.trim() : '';
+        const subjectId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
+        if (!examId || !academicYear || !classId || !subjectId) continue;
+        const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+        if (!touchedGroupMap.has(subKey)) {
+          touchedGroupMap.set(subKey, { examId, academicYear, classId, section, subjectId });
+        }
+      }
+
+      const changedSubmissions: Record<string, any> = {};
+      for (const [subKey, grp] of touchedGroupMap.entries()) {
+        const clsObj = classesList.find((c: any) => c && c.id === grp.classId);
+        const subObj = Array.isArray(clsObj?.defaultSubjects)
+          ? clsObj.defaultSubjects.find((s: any) => s && s.id === grp.subjectId)
+          : null;
+        const termObj = examTermsList.find((t: any) => t && t.id === grp.examId);
+        const liveStats = computeLiveSubjectMarkStats({
+          students: studentsList,
+          examRecords: currentExamRecords,
+          examId: grp.examId,
+          academicYear: grp.academicYear,
+          classId: grp.classId,
+          section: grp.section,
+          subjectId: grp.subjectId,
+        });
+        const prevSub = existingSubmissions[subKey];
+        const nextSubmission = mergeMarkEntrySubmission(prevSub, {
+          id: subKey,
+          examId: grp.examId,
+          academicYear: grp.academicYear,
+          classId: grp.classId,
+          section: grp.section,
+          subjectId: grp.subjectId,
+          subjectNameBn: subObj?.nameBn || prevSub?.subjectNameBn || grp.subjectId,
+          classNameBn: clsObj?.nameBn || prevSub?.classNameBn || grp.classId,
+          examNameBn: termObj?.nameBn || prevSub?.examNameBn || grp.examId,
+          teacherStaffId: authCheck.accountId,
+          teacherStaffCode: actor?.staffCode || prevSub?.teacherStaffCode || '',
+          teacherNameBn: updatedBy,
+          enteredCount: liveStats.enteredCount,
+          totalStudents: liveStats.totalStudents,
+          // Any mark modification resets approval back to pending_approval so unverified marks cannot be printed
+          status: 'pending_approval',
+          submittedAt: prevSub?.submittedAt || nowIso,
+          updatedAt: nowIso,
+          ...(prevSub?.teacherNote ? { teacherNote: prevSub.teacherNote } : {}),
+        });
+        existingSubmissions[subKey] = nextSubmission;
+        changedSubmissions[subKey] = nextSubmission;
+      }
+
       const savedOk = saveDatabaseToFile(
         {
           ...(memoryDb || {}),
           examRecords: currentExamRecords,
+          markEntrySubmissions: existingSubmissions,
           _lastUpdated: nowIso,
         },
         { skipBackup: true }
@@ -5538,20 +5784,311 @@ async function startServer() {
       broadcastMarksUpdatedEvent(changedRecords, {
         updatedBy,
         senderClientId,
+        markEntrySubmissions: changedSubmissions,
       });
 
       return res.json({
         success: true,
         savedCount: appliedCount || Object.keys(changedRecords).length,
         records: changedRecords,
+        markEntrySubmissions: changedSubmissions,
         updatedBy,
         serverTime: Date.now(),
         serverInstanceId: SERVER_INSTANCE_ID,
       });
     } catch (err: any) {
+      console.error('[Marks Save API] Error:', err);
       return res.status(500).json({
         success: false,
-        message: err?.message || 'Mark save server error',
+        message: err?.message || 'সার্ভারে নম্বর সংরক্ষণ করতে ত্রুটি হয়েছে।',
+      });
+    }
+  });
+
+  // Explicit Teacher Mark-Entry Submission for Principal Approval
+  app.post('/api/marks/submission/submit', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'STAFF_AUTH_REQUIRED',
+          message: authCheck.message,
+        });
+      }
+
+      const actor = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      const actorName = actor?.nameBn || (authCheck.role === 'official' ? 'অফিসিয়াল' : 'শিক্ষক');
+
+      const examId = String(req.body?.examId || '').trim();
+      const academicYear = String(req.body?.academicYear || '').trim();
+      const classId = String(req.body?.classId || '').trim();
+      const section = String(req.body?.section || '').trim();
+      const subjectId = String(req.body?.subjectId || '').trim();
+      const teacherNote =
+        typeof req.body?.teacherNote === 'string' && req.body.teacherNote.trim()
+          ? req.body.teacherNote.trim().slice(0, 400)
+          : undefined;
+
+      if (!examId || !academicYear || !classId || !subjectId) {
+        return res.status(400).json({
+          success: false,
+          message: 'পরীক্ষা, শিক্ষাবর্ষ, শ্রেণি ও বিষয় নির্বাচন আবশ্যক।',
+        });
+      }
+
+      const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+      const existingSubmissions: Record<string, any> =
+        memoryDb?.markEntrySubmissions &&
+        typeof memoryDb.markEntrySubmissions === 'object' &&
+        !Array.isArray(memoryDb.markEntrySubmissions)
+          ? { ...memoryDb.markEntrySubmissions }
+          : {};
+      const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const examTermsList: any[] = Array.isArray(memoryDb?.examTerms) ? memoryDb.examTerms : [];
+      const currentExamRecords: Record<string, any> =
+        memoryDb?.examRecords && typeof memoryDb.examRecords === 'object' ? memoryDb.examRecords : {};
+
+      const clsObj = classesList.find((c: any) => c && c.id === classId);
+      const subObj = Array.isArray(clsObj?.defaultSubjects)
+        ? clsObj.defaultSubjects.find((s: any) => s && s.id === subjectId)
+        : null;
+      const termObj = examTermsList.find((t: any) => t && t.id === examId);
+
+      const liveStats = computeLiveSubjectMarkStats({
+        students: studentsList,
+        examRecords: currentExamRecords,
+        examId,
+        academicYear,
+        classId,
+        section,
+        subjectId,
+      });
+
+      const nowIso = new Date().toISOString();
+      const prevSub = existingSubmissions[subKey];
+      const nextSub = mergeMarkEntrySubmission(prevSub, {
+        id: subKey,
+        examId,
+        academicYear,
+        classId,
+        section,
+        subjectId,
+        subjectNameBn: subObj?.nameBn || prevSub?.subjectNameBn || subjectId,
+        classNameBn: clsObj?.nameBn || prevSub?.classNameBn || classId,
+        examNameBn: termObj?.nameBn || prevSub?.examNameBn || examId,
+        teacherStaffId: authCheck.accountId,
+        teacherStaffCode: actor?.staffCode || prevSub?.teacherStaffCode || '',
+        teacherNameBn: actorName,
+        enteredCount: liveStats.enteredCount,
+        totalStudents: liveStats.totalStudents,
+        status: 'pending_approval',
+        submittedAt: nowIso,
+        updatedAt: nowIso,
+        ...(teacherNote ? { teacherNote } : {}),
+      });
+
+      existingSubmissions[subKey] = nextSub;
+      const savedOk = saveDatabaseToFile({
+        ...(memoryDb || {}),
+        markEntrySubmissions: existingSubmissions,
+        _lastUpdated: nowIso,
+      });
+
+      if (!savedOk) {
+        return res.status(500).json({ success: false, message: 'সার্ভারে সংরক্ষণ ব্যর্থ হয়েছে।' });
+      }
+
+      const delta = { [subKey]: nextSub };
+      broadcastMarkSubmissionsUpdatedEvent(delta, 'submitted', { updatedBy: actorName });
+
+      return res.json({
+        success: true,
+        submission: nextSub,
+        markEntrySubmissions: delta,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      console.error('[Marks Submission Submit Error]', err);
+      return res.status(500).json({ success: false, message: err?.message || 'সার্ভার ত্রুটি।' });
+    }
+  });
+
+  // Exclusive Principal Review (Approve / Disapprove) for Teacher Mark Entries
+  app.post('/api/marks/submission/review', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'STAFF_AUTH_REQUIRED',
+          message: authCheck.message,
+        });
+      }
+
+      const callerAccount = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      if (!callerAccount || !isPrincipalAccount(callerAccount)) {
+        return res.status(403).json({
+          success: false,
+          code: 'PRINCIPAL_ONLY',
+          message:
+            '⛔ নিরাপত্তা নীতি: কেবল অধ্যক্ষ (প্রিন্সিপাল) মহোদয় শিক্ষকদের মার্ক এন্ট্রি অনুমোদন (Approve) বা প্রত্যাখ্যান (Disapprove) করতে পারেন।',
+        });
+      }
+
+      const status = req.body?.status;
+      if (status !== 'approved' && status !== 'disapproved') {
+        return res.status(400).json({
+          success: false,
+          message: 'বৈধ সিদ্ধান্ত (approved বা disapproved) নির্বাচন করুন।',
+        });
+      }
+
+      const principalComment =
+        typeof req.body?.principalComment === 'string' && req.body.principalComment.trim()
+          ? req.body.principalComment.trim().slice(0, 500)
+          : undefined;
+
+      const itemsToReview: Array<{
+        submissionId?: string;
+        examId?: string;
+        academicYear?: string;
+        classId?: string;
+        section?: string;
+        subjectId?: string;
+      }> = Array.isArray(req.body?.items) && req.body.items.length > 0
+        ? req.body.items
+        : [
+            {
+              submissionId: req.body?.submissionId,
+              examId: req.body?.examId,
+              academicYear: req.body?.academicYear,
+              classId: req.body?.classId,
+              section: req.body?.section,
+              subjectId: req.body?.subjectId,
+            },
+          ];
+
+      const existingSubmissions: Record<string, any> =
+        memoryDb?.markEntrySubmissions &&
+        typeof memoryDb.markEntrySubmissions === 'object' &&
+        !Array.isArray(memoryDb.markEntrySubmissions)
+          ? { ...memoryDb.markEntrySubmissions }
+          : {};
+      const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const examTermsList: any[] = Array.isArray(memoryDb?.examTerms) ? memoryDb.examTerms : [];
+      const currentExamRecords: Record<string, any> =
+        memoryDb?.examRecords && typeof memoryDb.examRecords === 'object' ? memoryDb.examRecords : {};
+
+      const nowIso = new Date().toISOString();
+      const principalNameBn = `${callerAccount.nameBn || 'অধ্যক্ষ'} (প্রিন্সিপাল)`;
+      const updatedMap: Record<string, any> = {};
+
+      for (const rawItem of itemsToReview) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const explicitId = typeof rawItem.submissionId === 'string' ? rawItem.submissionId.trim() : '';
+        const existing = explicitId ? existingSubmissions[explicitId] : undefined;
+
+        const examId = String(rawItem.examId || existing?.examId || '').trim();
+        const academicYear = String(rawItem.academicYear || existing?.academicYear || '').trim();
+        const classId = String(rawItem.classId || existing?.classId || '').trim();
+        const section = String(rawItem.section ?? existing?.section ?? '').trim();
+        const subjectId = String(rawItem.subjectId || existing?.subjectId || '').trim();
+
+        const targetId =
+          explicitId ||
+          (examId && academicYear && classId && subjectId
+            ? buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId })
+            : '');
+
+        if (!targetId) continue;
+
+        const baseRec = existing || {
+          id: targetId,
+          examId,
+          academicYear,
+          classId,
+          section,
+          subjectId,
+          teacherStaffId: '',
+          teacherNameBn: 'শিক্ষক',
+          submittedAt: nowIso,
+        };
+
+        const clsObj = classesList.find((c: any) => c && c.id === baseRec.classId);
+        const subObj = Array.isArray(clsObj?.defaultSubjects)
+          ? clsObj.defaultSubjects.find((s: any) => s && s.id === baseRec.subjectId)
+          : null;
+        const termObj = examTermsList.find((t: any) => t && t.id === baseRec.examId);
+        const liveStats = computeLiveSubjectMarkStats({
+          students: studentsList,
+          examRecords: currentExamRecords,
+          examId: baseRec.examId,
+          academicYear: baseRec.academicYear,
+          classId: baseRec.classId,
+          section: baseRec.section,
+          subjectId: baseRec.subjectId,
+        });
+
+        const reviewedSub = {
+          ...baseRec,
+          subjectNameBn: baseRec.subjectNameBn || subObj?.nameBn || baseRec.subjectId,
+          classNameBn: baseRec.classNameBn || clsObj?.nameBn || baseRec.classId,
+          examNameBn: baseRec.examNameBn || termObj?.nameBn || baseRec.examId,
+          teacherNameBn: baseRec.teacherNameBn || liveStats.lastUpdatedBy || 'শিক্ষক',
+          enteredCount: liveStats.enteredCount,
+          totalStudents: liveStats.totalStudents,
+          status,
+          principalDecisionAt: nowIso,
+          principalNameBn,
+          principalStaffCode: callerAccount.staffCode || '',
+          ...(principalComment ? { principalComment } : { principalComment: undefined }),
+          updatedAt: nowIso,
+        };
+
+        existingSubmissions[targetId] = reviewedSub;
+        updatedMap[targetId] = reviewedSub;
+      }
+
+      if (Object.keys(updatedMap).length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'অনুমোদনের জন্য কোনো বৈধ মার্ক এন্ট্রি রেকর্ড পাওয়া যায়নি।',
+        });
+      }
+
+      const savedOk = saveDatabaseToFile({
+        ...(memoryDb || {}),
+        markEntrySubmissions: existingSubmissions,
+        _lastUpdated: nowIso,
+      });
+
+      if (!savedOk) {
+        return res.status(500).json({ success: false, message: 'সার্ভারে সিদ্ধান্ত সংরক্ষণ ব্যর্থ হয়েছে।' });
+      }
+
+      broadcastMarkSubmissionsUpdatedEvent(updatedMap, status, {
+        updatedBy: principalNameBn,
+      });
+
+      return res.json({
+        success: true,
+        status,
+        markEntrySubmissions: updatedMap,
+        reviewedCount: Object.keys(updatedMap).length,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      console.error('[Marks Submission Review Error]', err);
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'অনুমোদন প্রক্রিয়ায় সার্ভার ত্রুটি হয়েছে।',
       });
     }
   });
@@ -5656,6 +6193,86 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Student tracking action error' });
+    }
+  });
+
+  // POST Persist Final Merit & Promotion Slips immediately & broadcast live across Teacher / Official / Guardian portals
+  app.post('/api/final-merit-slips/save', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const { slips, actorRole, updatedBy } = req.body || {};
+      const list: any[] = Array.isArray(slips)
+        ? slips
+        : slips && typeof slips === 'object'
+        ? Object.values(slips)
+        : [];
+      if (list.length === 0) {
+        return res.status(400).json({ success: false, message: 'No final merit slips provided' });
+      }
+
+      const existingSlips: Record<string, any> =
+        memoryDb?.finalMeritSlips &&
+        typeof memoryDb.finalMeritSlips === 'object' &&
+        !Array.isArray(memoryDb.finalMeritSlips)
+          ? { ...memoryDb.finalMeritSlips }
+          : {};
+
+      const nowIso = new Date().toISOString();
+      const updatedMap: Record<string, any> = {};
+
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || !item.id || !item.studentId) continue;
+        const prev = existingSlips[item.id];
+        if (actorRole === 'guardian') {
+          if (!prev || !prev.guardianCommentEnabled) continue;
+          const cleanGuardianComment = String(item.guardianComment || '').trim().slice(0, 600);
+          if (!cleanGuardianComment) continue;
+          const nextItem = mergeFinalMeritSlip(prev, {
+            ...prev,
+            guardianComment: cleanGuardianComment,
+            guardianCommentAt: item.guardianCommentAt || nowIso,
+            guardianCommentBy: String(item.guardianCommentBy || updatedBy || 'অভিভাবক').slice(0, 160),
+            updatedAt: nowIso,
+          });
+          existingSlips[item.id] = nextItem;
+          updatedMap[item.id] = nextItem;
+        } else {
+          const nextItem = mergeFinalMeritSlip(prev, {
+            ...item,
+            updatedBy: String(item.updatedBy || updatedBy || 'শিক্ষক').slice(0, 160),
+            updatedAt: item.updatedAt || nowIso,
+          });
+          existingSlips[item.id] = nextItem;
+          updatedMap[item.id] = nextItem;
+        }
+      }
+
+      if (Object.keys(updatedMap).length === 0) {
+        return res.status(403).json({
+          success: false,
+          message:
+            actorRole === 'guardian'
+              ? 'অভিভাবকের মন্তব্যের ঘর এখনো সক্রিয় করা হয়নি।'
+              : 'বৈধ তথ্য পাওয়া যায়নি।',
+        });
+      }
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        finalMeritSlips: existingSlips,
+        _lastUpdated: nowIso,
+      });
+
+      broadcastFinalMeritUpdatedEvent(updatedMap, updatedBy);
+
+      return res.json({
+        success: true,
+        savedCount: Object.keys(updatedMap).length,
+        slips: updatedMap,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Final merit save error' });
     }
   });
 

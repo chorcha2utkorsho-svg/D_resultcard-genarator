@@ -40,6 +40,7 @@ import {
   StaffCategoryKey,
   StaffLeaveRequest,
   Student,
+  StudentFinalMeritSlip,
 } from '../types';
 import { normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
 
@@ -2669,5 +2670,310 @@ export function subscribeCloudGuardianSubscribersForAdmin(
   return () => {
     cancelled = true;
     innerUnsub();
+  };
+}
+
+export async function upsertFinalMeritSlipInFirestore(
+  slip: StudentFinalMeritSlip,
+  student: Student | undefined,
+  user: User,
+  schoolInfo: SchoolInfo
+): Promise<void> {
+  if (!user.emailVerified || !slip?.id || !slip?.studentId || isFirestoreWriteQuotaExhausted()) {
+    return;
+  }
+  const cleanId = safeId(slip.id);
+  const cleanStudentId = safeId(slip.studentId);
+  const path = `schools/${DEFAULT_SCHOOL_ID}/finalMeritSlips/${cleanId}`;
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'finalMeritSlips', cleanId);
+
+  const uidSet = new Set<string>();
+  const addValidUid = (raw: unknown) => {
+    if (typeof raw === 'string' && raw.trim()) {
+      const cleaned = safeId(raw.trim());
+      if (cleaned) uidSet.add(cleaned);
+    }
+  };
+  if (student?.guardianUid) addValidUid(student.guardianUid);
+
+  try {
+    const stuSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId));
+    if (stuSnap.exists()) {
+      const stuData = stuSnap.data();
+      addValidUid(stuData?.guardianUid);
+      if (Array.isArray(stuData?.guardianUids)) {
+        for (const g of stuData.guardianUids) addValidUid(g);
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  if (uidSet.size === 0) {
+    try {
+      const subSnap = await getDocs(
+        query(
+          collection(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers'),
+          where('studentId', '==', cleanStudentId),
+          limit(10)
+        )
+      );
+      subSnap.docs.forEach((d) => addValidUid(d.data()?.guardianUid));
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  const boundedGuardianUids = Array.from(uidSet).slice(0, 10);
+
+  let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+  try {
+    existingSnap = await getDoc(ref);
+  } catch {
+    existingSnap = null;
+  }
+
+  const existingData = existingSnap?.exists() ? (existingSnap.data() as Record<string, any>) : undefined;
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(safeId(user.uid));
+
+  const payload: Record<string, any> = {
+    id: cleanId,
+    studentId: cleanStudentId,
+    classId: clampStr(slip.classId || student?.classId || 'class_1', 64),
+    academicYear: clampStr(slip.academicYear || '২০২৬', 24),
+    guardianCommentEnabled: Boolean(slip.guardianCommentEnabled),
+    ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : schoolOwnerUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (slip.section || student?.section) {
+    payload.section = clampStr(slip.section || student?.section || '', 32);
+  }
+  if (typeof slip.sem1TotalOverride === 'number' && Number.isFinite(slip.sem1TotalOverride)) {
+    payload.sem1TotalOverride = slip.sem1TotalOverride;
+  }
+  if (typeof slip.sem2TotalOverride === 'number' && Number.isFinite(slip.sem2TotalOverride)) {
+    payload.sem2TotalOverride = slip.sem2TotalOverride;
+  }
+  if (typeof slip.sem3TotalOverride === 'number' && Number.isFinite(slip.sem3TotalOverride)) {
+    payload.sem3TotalOverride = slip.sem3TotalOverride;
+  }
+  if (slip.prepExams && typeof slip.prepExams === 'object') {
+    payload.prepExams = slip.prepExams;
+  }
+  if (slip.meritPositionOverride) {
+    payload.meritPositionOverride = clampStr(slip.meritPositionOverride, 32);
+  }
+  if (slip.nextClassNameBn) {
+    payload.nextClassNameBn = clampStr(slip.nextClassNameBn, 80);
+  }
+  if (slip.nextRollOverride) {
+    payload.nextRollOverride = clampStr(slip.nextRollOverride, 32);
+  }
+  if (slip.teacherComment !== undefined) {
+    payload.teacherComment = clampStr(slip.teacherComment, 600);
+  }
+  if (slip.teacherCommentUpdatedAt) {
+    payload.teacherCommentUpdatedAt = clampStr(slip.teacherCommentUpdatedAt, 64);
+  }
+  if (slip.teacherCommentUpdatedBy) {
+    payload.teacherCommentUpdatedBy = clampStr(slip.teacherCommentUpdatedBy, 160);
+  }
+  if (slip.guardianCommentEnabledAt) {
+    payload.guardianCommentEnabledAt = clampStr(slip.guardianCommentEnabledAt, 64);
+  }
+  if (slip.guardianCommentEnabledBy) {
+    payload.guardianCommentEnabledBy = clampStr(slip.guardianCommentEnabledBy, 160);
+  }
+  if (slip.guardianComment !== undefined) {
+    payload.guardianComment = clampStr(slip.guardianComment, 600);
+  }
+  if (slip.guardianCommentAt) {
+    payload.guardianCommentAt = clampStr(slip.guardianCommentAt, 64);
+  }
+  if (slip.guardianCommentBy) {
+    payload.guardianCommentBy = clampStr(slip.guardianCommentBy, 160);
+  }
+  if (slip.issueDateBn) {
+    payload.issueDateBn = clampStr(slip.issueDateBn, 64);
+  }
+  if (slip.updatedBy) {
+    payload.updatedBy = clampStr(slip.updatedBy, 160);
+  }
+  if (boundedGuardianUids.length > 0) {
+    payload.guardianUid = boundedGuardianUids[0];
+    payload.guardianUids = boundedGuardianUids;
+  } else if (existingData?.guardianUid) {
+    payload.guardianUid = safeId(existingData.guardianUid);
+    if (Array.isArray(existingData.guardianUids) && existingData.guardianUids.length > 0) {
+      payload.guardianUids = existingData.guardianUids.slice(0, 10);
+    }
+  }
+
+  try {
+    if (existingSnap?.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+        await ensureSchoolDocument(user, schoolInfo).catch(() => {});
+      }
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, existingSnap?.exists() ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function updateGuardianMeritCommentInFirestore(
+  slipId: string,
+  guardianComment: string,
+  guardianCommentBy: string,
+  user: User
+): Promise<void> {
+  if (!user.emailVerified || !slipId || isFirestoreWriteQuotaExhausted()) return;
+  const cleanId = safeId(slipId);
+  const path = `schools/${DEFAULT_SCHOOL_ID}/finalMeritSlips/${cleanId}`;
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'finalMeritSlips', cleanId);
+
+  try {
+    await updateDoc(ref, {
+      guardianComment: clampStr(guardianComment, 600),
+      guardianCommentBy: clampStr(guardianCommentBy || 'অভিভাবক', 160),
+      guardianCommentAt: new Date().toISOString().slice(0, 64),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeCloudFinalMeritSlips(
+  user: User,
+  onSlips: (slips: StudentFinalMeritSlip[], isInitialSnapshot: boolean) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user.emailVerified) {
+    return () => {};
+  }
+  const path = `schools/${DEFAULT_SCHOOL_ID}/finalMeritSlips`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'finalMeritSlips');
+
+  const reportSnapshotError = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrappedErr: any) {
+      onError?.(wrappedErr instanceof Error ? wrappedErr : new Error(String(error)));
+    }
+  };
+
+  const mapDoc = (d: any): StudentFinalMeritSlip => {
+    const data = d.data();
+    const updatedAtIso =
+      data.updatedAt && typeof data.updatedAt.toDate === 'function'
+        ? data.updatedAt.toDate().toISOString()
+        : new Date().toISOString();
+    return {
+      id: data.id || d.id,
+      studentId: data.studentId || '',
+      classId: data.classId || '',
+      section: typeof data.section === 'string' ? data.section : undefined,
+      academicYear: data.academicYear || '২০২৬',
+      sem1TotalOverride: typeof data.sem1TotalOverride === 'number' ? data.sem1TotalOverride : null,
+      sem2TotalOverride: typeof data.sem2TotalOverride === 'number' ? data.sem2TotalOverride : null,
+      sem3TotalOverride: typeof data.sem3TotalOverride === 'number' ? data.sem3TotalOverride : null,
+      ...(data.prepExams && typeof data.prepExams === 'object' ? { prepExams: data.prepExams } : {}),
+      meritPositionOverride: typeof data.meritPositionOverride === 'string' ? data.meritPositionOverride : undefined,
+      nextClassNameBn: typeof data.nextClassNameBn === 'string' ? data.nextClassNameBn : undefined,
+      nextRollOverride: typeof data.nextRollOverride === 'string' ? data.nextRollOverride : undefined,
+      teacherComment: typeof data.teacherComment === 'string' ? data.teacherComment : '',
+      teacherCommentUpdatedAt: typeof data.teacherCommentUpdatedAt === 'string' ? data.teacherCommentUpdatedAt : undefined,
+      teacherCommentUpdatedBy: typeof data.teacherCommentUpdatedBy === 'string' ? data.teacherCommentUpdatedBy : undefined,
+      guardianCommentEnabled: Boolean(data.guardianCommentEnabled),
+      guardianCommentEnabledAt: typeof data.guardianCommentEnabledAt === 'string' ? data.guardianCommentEnabledAt : undefined,
+      guardianCommentEnabledBy: typeof data.guardianCommentEnabledBy === 'string' ? data.guardianCommentEnabledBy : undefined,
+      guardianComment: typeof data.guardianComment === 'string' ? data.guardianComment : '',
+      guardianCommentAt: typeof data.guardianCommentAt === 'string' ? data.guardianCommentAt : undefined,
+      guardianCommentBy: typeof data.guardianCommentBy === 'string' ? data.guardianCommentBy : undefined,
+      issueDateBn: typeof data.issueDateBn === 'string' ? data.issueDateBn : undefined,
+      updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+      updatedAt: updatedAtIso,
+    };
+  };
+
+  const isAdminUser = user.email === BOOTSTRAP_ADMIN_EMAIL;
+  if (isAdminUser) {
+    let isFirst = true;
+    return onSnapshot(
+      query(colRef, limit(500)),
+      (snapshot) => {
+        const list = snapshot.docs.map(mapDoc);
+        onSlips(list, isFirst);
+        isFirst = false;
+      },
+      reportSnapshotError
+    );
+  }
+
+  const uid = safeId(user.uid);
+  const ownerMap = new Map<string, StudentFinalMeritSlip>();
+  const guardianMap = new Map<string, StudentFinalMeritSlip>();
+  const guardianArrayMap = new Map<string, StudentFinalMeritSlip>();
+  let isFirst = true;
+
+  const emitMerged = () => {
+    const merged = new Map<string, StudentFinalMeritSlip>();
+    for (const [k, v] of ownerMap.entries()) merged.set(k, v);
+    for (const [k, v] of guardianMap.entries()) merged.set(k, v);
+    for (const [k, v] of guardianArrayMap.entries()) merged.set(k, v);
+    onSlips(Array.from(merged.values()), isFirst);
+    isFirst = false;
+  };
+
+  const unsubOwner = onSnapshot(
+    query(colRef, where('ownerUid', '==', uid), limit(500)),
+    (snapshot) => {
+      ownerMap.clear();
+      for (const d of snapshot.docs) {
+        const slip = mapDoc(d);
+        ownerMap.set(slip.id, slip);
+      }
+      emitMerged();
+    },
+    reportSnapshotError
+  );
+
+  const unsubGuardian = onSnapshot(
+    query(colRef, where('guardianUid', '==', uid), limit(500)),
+    (snapshot) => {
+      guardianMap.clear();
+      for (const d of snapshot.docs) {
+        const slip = mapDoc(d);
+        guardianMap.set(slip.id, slip);
+      }
+      emitMerged();
+    },
+    reportSnapshotError
+  );
+
+  const unsubGuardianArray = onSnapshot(
+    query(colRef, where('guardianUids', 'array-contains', uid), limit(500)),
+    (snapshot) => {
+      guardianArrayMap.clear();
+      for (const d of snapshot.docs) {
+        const slip = mapDoc(d);
+        guardianArrayMap.set(slip.id, slip);
+      }
+      emitMerged();
+    },
+    reportSnapshotError
+  );
+
+  return () => {
+    unsubOwner();
+    unsubGuardian();
+    unsubGuardianArray();
   };
 }

@@ -49,7 +49,7 @@ export const DEFAULT_CLASSES: SchoolClass[] = [
       { id: 'sub_play_bn', nameBn: 'বাংলা', classId: 'class_play', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_play_en', nameBn: 'ইংরেজী', classId: 'class_play', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_play_math', nameBn: 'গণিত', classId: 'class_play', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_play_gk', nameBn: 'সাধারণ জ্ঞান ও মৌখিক', classId: 'class_play', fullMarks: 50, hasMonthlyExam: true },
+      { id: 'sub_play_gk', nameBn: 'আরবি', classId: 'class_play', fullMarks: 50, hasMonthlyExam: true },
     ],
   },
   {
@@ -101,7 +101,7 @@ export const DEFAULT_CLASSES: SchoolClass[] = [
       { id: 'sub_2_en', nameBn: 'ইংরেজী', classId: 'class_2', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_2_math', nameBn: 'গণিত', classId: 'class_2', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_2_rel', nameBn: 'ধর্ম ও নৈতিক শিক্ষা', classId: 'class_2', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_2_gk', nameBn: 'সাধারণ জ্ঞান ও অঙ্কন', classId: 'class_2', fullMarks: 50, hasMonthlyExam: true },
+      { id: 'sub_2_gk', nameBn: 'সাধারণ জ্ঞান', classId: 'class_2', fullMarks: 50, hasMonthlyExam: true },
     ],
   },
   {

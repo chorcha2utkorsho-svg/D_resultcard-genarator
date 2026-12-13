@@ -54,6 +54,19 @@
     padding: 0 !important;
   }
 
+  /* When printing subject mark verification sheet, hide #root and show only the portal */
+  body.printing-mark-verification #root {
+    display: none !important;
+  }
+
+  body.printing-mark-verification .mark-verification-print-portal {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
   /* Universal print suppression for file upload inputs and buttons */
   input[type="file"],
   input[type="file"]::file-selector-button {
@@ -84,21 +97,52 @@
     padding: 0 !important;
   }
 
+  #batch-pdf-offscreen-container {
+    display: none !important;
+  }
+
   .marksheet-page {
     page-break-after: always !important;
     break-after: page !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
     margin: 0 auto !important;
-    padding: 4mm !important;
+    padding: 2.5mm 4mm !important;
     box-shadow: none !important;
     border: none !important;
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 275mm !important;
+    height: auto !important;
+    max-height: 278mm !important;
+    min-height: 264mm !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
   }
 
   .marksheet-page:last-child {
     page-break-after: avoid !important;
     break-after: avoid !important;
+  }
+
+  .final-merit-slip-page {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin: 0 auto !important;
+    padding: 6mm 8mm !important;
+    box-shadow: none !important;
+    border: 1.5px solid #000000 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 270mm !important;
+    max-height: 274mm !important;
+    min-height: 0 !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 
   /* Table borders in print */

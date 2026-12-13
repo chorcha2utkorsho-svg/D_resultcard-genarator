@@ -232,6 +232,8 @@ export function useGatepassRealtime({
     recordRealtimeStaffAttendance,
     applyStudentTrackingUpdateFromServer,
     applyScannerDelegationFromServer,
+    applyFinalMeritSlipsFromServer,
+    upsertMarkSubmissionsFromServer,
   } = useSchool();
   const [liveRingingAlert, setLiveRingingAlert] = useState<{
     log: SecurityGatepassLog;
@@ -575,6 +577,10 @@ export function useGatepassRealtime({
   recordRealtimeStaffAttendanceRef.current = recordRealtimeStaffAttendance;
   const applyStudentTrackingUpdateFromServerRef = useRef(applyStudentTrackingUpdateFromServer);
   applyStudentTrackingUpdateFromServerRef.current = applyStudentTrackingUpdateFromServer;
+  const applyFinalMeritSlipsFromServerRef = useRef(applyFinalMeritSlipsFromServer);
+  applyFinalMeritSlipsFromServerRef.current = applyFinalMeritSlipsFromServer;
+  const upsertMarkSubmissionsFromServerRef = useRef(upsertMarkSubmissionsFromServer);
+  upsertMarkSubmissionsFromServerRef.current = upsertMarkSubmissionsFromServer;
 
   // Pre-warm Bengali voice MP3 cache so incoming alerts play instantaneously (0ms fetch delay)
   useEffect(() => {
@@ -850,6 +856,25 @@ export function useGatepassRealtime({
           updatedBy: rawPayload.updatedBy,
           senderClientId: rawPayload.senderClientId,
         });
+        if (rawPayload.markEntrySubmissions && typeof rawPayload.markEntrySubmissions === 'object') {
+          upsertMarkSubmissionsFromServerRef.current(rawPayload.markEntrySubmissions, {
+            suppressAutoPush: true,
+          });
+        }
+        return;
+      }
+
+      if (
+        rawPayload.type === 'mark_submissions:updated' &&
+        rawPayload.submissions &&
+        typeof rawPayload.submissions === 'object'
+      ) {
+        setLastSignalType(`mark_submissions:updated (${rawPayload.action || 'updated'})`);
+        setLastSignalAt(clientNow);
+        setLastSignalTransport(viaTransport);
+        upsertMarkSubmissionsFromServerRef.current(rawPayload.submissions, {
+          suppressAutoPush: true,
+        });
         return;
       }
 
@@ -863,6 +888,18 @@ export function useGatepassRealtime({
           profile: rawPayload.profile || null,
           handwritingAssessment: rawPayload.handwritingAssessment || null,
         });
+        return;
+      }
+
+      if (rawPayload.type === 'final_merit:updated') {
+        setLastSignalType('final_merit:updated');
+        setLastSignalAt(clientNow);
+        setLastSignalTransport(viaTransport);
+        if (rawPayload.slips && typeof rawPayload.slips === 'object') {
+          applyFinalMeritSlipsFromServerRef.current(rawPayload.slips, {
+            suppressAutoPush: true,
+          });
+        }
         return;
       }
 

@@ -429,6 +429,54 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFinalMeritSlip(data) {
+      return data.keys().hasAll([
+          'id', 'studentId', 'classId', 'academicYear',
+          'guardianCommentEnabled', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'classId', 'section', 'academicYear',
+          'sem1TotalOverride', 'sem2TotalOverride', 'sem3TotalOverride',
+          'meritPositionOverride', 'nextClassNameBn', 'nextRollOverride',
+          'teacherComment', 'teacherCommentUpdatedAt', 'teacherCommentUpdatedBy',
+          'guardianCommentEnabled', 'guardianCommentEnabledAt', 'guardianCommentEnabledBy',
+          'guardianComment', 'guardianCommentAt', 'guardianCommentBy',
+          'issueDateBn', 'updatedBy', 'ownerUid', 'guardianUid', 'guardianUids',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64 &&
+        (!('section' in data) || (data.section is string && data.section.size() <= 32)) &&
+        data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 24 &&
+        (!('sem1TotalOverride' in data) || (data.sem1TotalOverride is number && data.sem1TotalOverride >= 0 && data.sem1TotalOverride <= 10000)) &&
+        (!('sem2TotalOverride' in data) || (data.sem2TotalOverride is number && data.sem2TotalOverride >= 0 && data.sem2TotalOverride <= 10000)) &&
+        (!('sem3TotalOverride' in data) || (data.sem3TotalOverride is number && data.sem3TotalOverride >= 0 && data.sem3TotalOverride <= 10000)) &&
+        (!('meritPositionOverride' in data) || (data.meritPositionOverride is string && data.meritPositionOverride.size() <= 32)) &&
+        (!('nextClassNameBn' in data) || (data.nextClassNameBn is string && data.nextClassNameBn.size() <= 80)) &&
+        (!('nextRollOverride' in data) || (data.nextRollOverride is string && data.nextRollOverride.size() <= 32)) &&
+        (!('teacherComment' in data) || (data.teacherComment is string && data.teacherComment.size() <= 600)) &&
+        (!('teacherCommentUpdatedAt' in data) || (data.teacherCommentUpdatedAt is string && data.teacherCommentUpdatedAt.size() <= 64)) &&
+        (!('teacherCommentUpdatedBy' in data) || (data.teacherCommentUpdatedBy is string && data.teacherCommentUpdatedBy.size() <= 160)) &&
+        data.guardianCommentEnabled is bool &&
+        (!('guardianCommentEnabledAt' in data) || (data.guardianCommentEnabledAt is string && data.guardianCommentEnabledAt.size() <= 64)) &&
+        (!('guardianCommentEnabledBy' in data) || (data.guardianCommentEnabledBy is string && data.guardianCommentEnabledBy.size() <= 160)) &&
+        (!('guardianComment' in data) || (data.guardianComment is string && data.guardianComment.size() <= 600)) &&
+        (!('guardianCommentAt' in data) || (data.guardianCommentAt is string && data.guardianCommentAt.size() <= 64)) &&
+        (!('guardianCommentBy' in data) || (data.guardianCommentBy is string && data.guardianCommentBy.size() <= 160)) &&
+        (!('issueDateBn' in data) || (data.issueDateBn is string && data.issueDateBn.size() <= 64)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
+        isValidId(data.ownerUid) &&
+        (!('guardianUid' in data) || (data.guardianUid is string && data.guardianUid.size() <= 128)) &&
+        (!('guardianUids' in data) || (
+          data.guardianUids is list &&
+          data.guardianUids.size() <= 10 &&
+          (data.guardianUids.size() == 0 || (data.guardianUids[0] is string && data.guardianUids[0].size() <= 128))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isBootstrappedAdmin();
@@ -845,6 +893,56 @@ service cloud.firestore {
             ])
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(materialId);
+      }
+
+      match /finalMeritSlips/{slipId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(slipId) &&
+          (isAdmin() ||
+            (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+              get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
+            (resource != null && (existing().ownerUid == request.auth.uid || existing().guardianUid == request.auth.uid ||
+              ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids))));
+        allow list: if isBootstrappedAdmin() ||
+          (isSignedIn() && (
+            resource.data.ownerUid == request.auth.uid ||
+            resource.data.guardianUid == request.auth.uid ||
+            request.auth.uid in resource.data.guardianUids
+          ));
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(slipId) &&
+          isValidFinalMeritSlip(incoming()) &&
+          incoming().id == slipId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(slipId) &&
+          isValidFinalMeritSlip(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().studentId == existing().studentId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'classId', 'section', 'academicYear',
+              'sem1TotalOverride', 'sem2TotalOverride', 'sem3TotalOverride',
+              'meritPositionOverride', 'nextClassNameBn', 'nextRollOverride',
+              'teacherComment', 'teacherCommentUpdatedAt', 'teacherCommentUpdatedBy',
+              'guardianCommentEnabled', 'guardianCommentEnabledAt', 'guardianCommentEnabledBy',
+              'guardianComment', 'guardianCommentAt', 'guardianCommentBy',
+              'issueDateBn', 'updatedBy', 'guardianUid', 'guardianUids', 'updatedAt'
+            ])
+          ) || (
+            (existing().guardianUid == request.auth.uid ||
+              ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids)) &&
+            existing().guardianCommentEnabled == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'guardianComment', 'guardianCommentBy', 'guardianCommentAt', 'updatedAt'
+            ])
+          ));
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(slipId);
       }
     }
   }

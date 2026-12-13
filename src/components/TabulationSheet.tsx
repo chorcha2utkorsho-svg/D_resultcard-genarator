@@ -1,20 +1,39 @@
-import React, { useState } from 'react';
-import { Printer, Download, TableProperties, Award, FileSpreadsheet, Check, Loader2, BookMarked } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Printer,
+  Download,
+  TableProperties,
+  Award,
+  FileSpreadsheet,
+  Check,
+  Loader2,
+  BookMarked,
+  Lock,
+  ShieldCheck,
+} from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useSchool } from '../context/SchoolContext';
 import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { SchoolLogo } from './SchoolLogo';
 import { exportElementToPDF } from '../utils/pdfExport';
+import { evaluateClassExamApprovalForPrint } from '../utils/markApproval';
 
 interface TabulationSheetProps {
   onNavigate?: (tab: string) => void;
+  isPrincipal?: boolean;
 }
 
-export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) => {
+export const TabulationSheet: React.FC<TabulationSheetProps> = ({
+  onNavigate,
+  isPrincipal = false,
+}) => {
   const {
     schoolInfo,
     classes,
+    students,
     examTerms,
+    examRecords,
+    markEntrySubmissions,
     selectedYear,
     setSelectedYear,
     selectedExamId,
@@ -40,11 +59,41 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) 
 
   const examTerm = examTerms.find((e) => e.id === selectedExamId);
 
+  const approvalSummary = useMemo(
+    () =>
+      evaluateClassExamApprovalForPrint({
+        classes,
+        students,
+        examTerms,
+        examRecords,
+        markEntrySubmissions,
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        section: selectedSection,
+      }),
+    [
+      classes,
+      students,
+      examTerms,
+      examRecords,
+      markEntrySubmissions,
+      selectedExamId,
+      selectedYear,
+      selectedClassId,
+      selectedSection,
+    ]
+  );
+
+  const canPrintOrExport = Boolean(isPrincipal || approvalSummary.isApprovedForPrint);
+
   const handlePrint = () => {
+    if (!canPrintOrExport) return;
     window.print();
   };
 
   const handleExportPDF = async () => {
+    if (!canPrintOrExport) return;
     const element = document.getElementById('tabulation-sheet-printable');
     if (!element) return;
 
@@ -74,6 +123,7 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) 
   };
 
   const handleExportExcel = () => {
+    if (!canPrintOrExport) return;
     const passedCount = classResults.filter((r) => r.isPassed).length;
     const failedCount = classResults.length - passedCount;
     const passRate = classResults.length > 0 ? ((passedCount / classResults.length) * 100).toFixed(1) : '0';
@@ -210,6 +260,7 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) 
   };
 
   const handleExportCSV = () => {
+    if (!canPrintOrExport) return;
     let csv = `রোলা,নাম,শাখা,`;
     subjects.forEach((s) => {
       csv += `"${s.nameBn} (${s.fullMarks})",`;
@@ -251,20 +302,35 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) 
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleExportPDF}
-              disabled={isExportingPdf || classResults.length === 0}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border border-indigo-600 bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition disabled:opacity-50"
-              title="ট্যাবুল্যাশন শিট হাই-কোয়ালিটি PDF ফরম্যাটে ডাউনলোড করুন"
+              disabled={!canPrintOrExport || isExportingPdf || classResults.length === 0}
+              className={`inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border shadow-xs transition ${
+                canPrintOrExport
+                  ? 'border-indigo-600 bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50'
+                  : 'border-slate-300 bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
+              title={
+                canPrintOrExport
+                  ? 'ট্যাবুল্যাশন শিট হাই-কোয়ালিটি PDF ফরম্যাটে ডাউনলোড করুন'
+                  : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত পিডিএফ ডাউনলোড লক করা আছে'
+              }
             >
               {isExportingPdf ? (
                 <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-              ) : (
+              ) : canPrintOrExport ? (
                 <Download className="w-4 h-4 mr-1.5" />
+              ) : (
+                <Lock className="w-4 h-4 mr-1.5" />
               )}
               PDF ডাউনলোড
             </button>
             <button
               onClick={handleExportExcel}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition"
+              disabled={!canPrintOrExport}
+              className={`inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border shadow-xs transition ${
+                canPrintOrExport
+                  ? 'border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'border-slate-300 bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
               title="মাইক্রোসফট এক্সেল (.xlsx) ফরম্যাটে ডাউনলোড করুন"
             >
               <FileSpreadsheet className="w-4 h-4 mr-1.5" />
@@ -272,7 +338,12 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) 
             </button>
             <button
               onClick={handleExportCSV}
-              className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 shadow-xs transition"
+              disabled={!canPrintOrExport}
+              className={`inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border shadow-xs transition ${
+                canPrintOrExport
+                  ? 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                  : 'border-slate-300 bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
               title="সাধারণ CSV ফরম্যাটে ডাউনলোড করুন"
             >
               <Download className="w-4 h-4 mr-1.5 text-slate-600" />
@@ -290,11 +361,53 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({ onNavigate }) 
             )}
             <button
               onClick={handlePrint}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white shadow-xs transition"
+              disabled={!canPrintOrExport}
+              className={`inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition ${
+                canPrintOrExport
+                  ? 'bg-slate-800 hover:bg-slate-900 text-white'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
             >
-              <Printer className="w-4 h-4 mr-1.5" />
+              {canPrintOrExport ? (
+                <Printer className="w-4 h-4 mr-1.5" />
+              ) : (
+                <Lock className="w-4 h-4 mr-1.5" />
+              )}
               প্রিন্ট করুন
             </button>
+          </div>
+        </div>
+
+        {/* Principal Approval Lock Banner */}
+        <div
+          className={`mb-4 p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            approvalSummary.isApprovedForPrint
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : isPrincipal
+              ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            {approvalSummary.isApprovedForPrint ? (
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            ) : (
+              <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            )}
+            <div>
+              <div className="font-bold">
+                {approvalSummary.isApprovedForPrint
+                  ? 'অধ্যক্ষ মহোদয় কর্তৃক অনুমোদিত — ট্যাবুল্যাশন প্রিন্ট ও এক্সপোর্ট সচল'
+                  : isPrincipal
+                  ? 'অধ্যক্ষ প্রিভিউ মোড — আপনি সরাসরি প্রিন্ট/PDF ডাউনলোড করতে পারবেন'
+                  : 'অধ্যক্ষ মহোদয়ের অনুমোদন প্রয়োজন — অনুমোদনের আগে ট্যাবুল্যাশন প্রিন্ট/PDF/Excel লক করা আছে'}
+              </div>
+              <div className="mt-0.5">{approvalSummary.statusMessageBn}</div>
+            </div>
+          </div>
+          <div className="text-[11px] font-bold tabular-nums shrink-0">
+            অনুমোদিত বিষয়: {toBengaliNumber(approvalSummary.approvedCount)}/
+            {toBengaliNumber(approvalSummary.totalSubjects)}
           </div>
         </div>
 

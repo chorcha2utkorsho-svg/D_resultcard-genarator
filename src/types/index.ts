@@ -428,6 +428,9 @@ export interface CalculatedStudentResult {
   totalWorkingDays: number;
   attendanceDays: number;
   absenceDays: number;
+  hasAttendanceRecorded?: boolean;
+  prepMid1?: number | null;
+  prepMid2?: number | null;
   teacherRemarks: string;
   isPassed: boolean;
 }
@@ -1146,5 +1149,94 @@ export interface StudentDevelopmentProfile {
   teacherGoalNoteBn?: string;
   updatedBy?: string;
   updatedAt: string;
+}
+
+// ==================== FINAL MERIT & PROMOTION SLIP (চূড়ান্ত মেধাক্রম পত্র) ====================
+
+export interface PrepExamMarks {
+  term1Mid1?: number | null;
+  term1Mid2?: number | null;
+  term2Mid1?: number | null;
+  term2Mid2?: number | null;
+  annualMid1?: number | null;
+  annualMid2?: number | null;
+  updatedAt?: string;
+}
+
+export interface StudentFinalMeritSlip {
+  id: string; // `${studentId}_${academicYear}`
+  studentId: string;
+  classId: string;
+  section?: string;
+  academicYear: string;
+  sem1TotalOverride?: number | null;
+  sem2TotalOverride?: number | null;
+  sem3TotalOverride?: number | null;
+  prepExams?: PrepExamMarks;
+  meritPositionOverride?: string;
+  nextClassNameBn?: string;
+  nextRollOverride?: string;
+  teacherComment?: string;
+  teacherCommentUpdatedAt?: string;
+  teacherCommentUpdatedBy?: string;
+  guardianCommentEnabled: boolean;
+  guardianCommentEnabledAt?: string;
+  guardianCommentEnabledBy?: string;
+  guardianComment?: string;
+  guardianCommentAt?: string;
+  guardianCommentBy?: string;
+  issueDateBn?: string;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface FinalMeritStudentSummary {
+  student: Student;
+  slip: StudentFinalMeritSlip | null;
+  sem1Auto: number | null;
+  sem2Auto: number | null;
+  sem3Auto: number | null;
+  sem1Value: number | null;
+  sem2Value: number | null;
+  sem3Value: number | null;
+  grandTotal: number | null;
+  autoMeritPosition: number | null;
+  autoMeritPositionBn: string;
+  meritPositionDisplay: string;
+  nextClassDisplay: string;
+  autoNextRollBn: string;
+  nextRollDisplay: string;
+  teacherComment: string;
+  guardianCommentEnabled: boolean;
+  guardianComment: string;
+}
+
+// ==================== MARK ENTRY LIVE TRACKING & PRINCIPAL APPROVAL ====================
+
+export type MarkEntrySubmissionStatus = 'pending_approval' | 'approved' | 'disapproved';
+
+export interface MarkEntrySubmission {
+  id: string; // `${examId}__${academicYear}__${classId}__${section || 'all'}__${subjectId}`
+  examId: string;
+  academicYear: string;
+  classId: string;
+  section: string;
+  subjectId: string;
+  subjectNameBn?: string;
+  classNameBn?: string;
+  examNameBn?: string;
+  teacherStaffId: string;
+  teacherStaffCode?: string;
+  teacherNameBn: string;
+  enteredCount: number;
+  totalStudents: number;
+  status: MarkEntrySubmissionStatus;
+  submittedAt: string;
+  updatedAt: string;
+  teacherNote?: string;
+  principalDecisionAt?: string;
+  principalNameBn?: string;
+  principalStaffCode?: string;
+  principalComment?: string;
 }
 

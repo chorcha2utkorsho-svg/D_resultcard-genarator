@@ -30,6 +30,7 @@ import {
   ArrowDownRight,
   Printer,
   Sparkles,
+  Lock,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { toBengaliNumber, toBengaliOrdinal, toBengaliRoll } from '../utils/bengali';
@@ -37,6 +38,7 @@ import { CalculatedStudentResult, SchoolClass } from '../types';
 
 interface ResultAnalyticsViewProps {
   onBackToCards?: () => void;
+  canPrint?: boolean;
 }
 
 // Color palettes for Recharts
@@ -52,7 +54,10 @@ const GRADE_COLORS: Record<string, string> = {
 
 const PIE_COLORS = ['#10b981', '#f43f5e']; // Passed (Emerald), Failed (Rose)
 
-export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBackToCards }) => {
+export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
+  onBackToCards,
+  canPrint = true,
+}) => {
   const {
     schoolInfo,
     classes,
@@ -292,10 +297,26 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({ onBack
               </button>
             )}
             <button
-              onClick={() => window.print()}
-              className="px-4 py-2 bg-white text-indigo-950 hover:bg-indigo-50 text-xs font-bold rounded-xl shadow-md transition flex items-center"
+              onClick={() => {
+                if (canPrint) window.print();
+              }}
+              disabled={!canPrint}
+              className={`px-4 py-2 text-xs font-bold rounded-xl shadow-md transition flex items-center ${
+                canPrint
+                  ? 'bg-white text-indigo-950 hover:bg-indigo-50 cursor-pointer'
+                  : 'bg-slate-300 text-slate-600 cursor-not-allowed'
+              }`}
+              title={
+                canPrint
+                  ? 'চার্ট ও রিপোর্ট প্রিন্ট'
+                  : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত প্রিন্ট লক করা আছে'
+              }
             >
-              <Printer className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+              {canPrint ? (
+                <Printer className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 mr-1.5 text-slate-600" />
+              )}
               চার্ট ও রিপোর্ট প্রিন্ট
             </button>
           </div>

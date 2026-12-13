@@ -165,6 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'subjects', label: 'বিষয় ব্যবস্থাপনা', icon: BookMarked },
     { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
     { id: 'results', label: 'রেজাল্ট ও কার্ড', icon: Printer },
+    { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'admit_card', label: 'এডমিট কার্ড', icon: FileBadge },
     { id: 'seat_plan', label: 'আসন বিন্যাস', icon: LayoutGrid },
     { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
@@ -228,6 +229,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             : []),
           { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
           { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
+          { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
           { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
           { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
           { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
@@ -250,6 +252,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const teacherQuickNavItems = [
     { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
     { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
+    { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
     { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
     { id: 'notes', label: 'ক্লাস নোট', icon: FileText },

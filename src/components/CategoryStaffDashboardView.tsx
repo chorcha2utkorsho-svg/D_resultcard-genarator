@@ -77,6 +77,9 @@ import { StaffIDCardSlip } from './StaffIDCardSlip';
 import { StaffCertificateModal } from './StaffCertificateModal';
 import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
+import { TeacherTermPrepAndAttendancePanel } from './TeacherTermPrepAndAttendancePanel';
+import { TeacherMeritCommentsControlCard } from './TeacherMeritCommentsControlCard';
+import { MARK_SUBMISSION_STATUS_META } from '../utils/markApproval';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
@@ -309,6 +312,13 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         iconClass: 'bg-emerald-800 text-white',
       },
       {
+        id: 'final_merit_slip',
+        title: 'চূড়ান্ত মেধাক্রম ও প্রমোশন পত্র',
+        desc: 'শিক্ষার্থীর ৩ সেমিস্টার নম্বর, মেধাক্রম, মন্তব্য ও অভিভাবক মন্তব্য সক্রিয় করে প্রিন্ট করুন',
+        icon: Award,
+        iconClass: 'bg-indigo-800 text-amber-300',
+      },
+      {
         id: 'digital_library',
         title: 'ডিজিটাল লাইব্রেরি ও ই-বুক',
         desc: 'পিডিএফ, লেকচার শিট ও নোট আপলোড',
@@ -468,6 +478,8 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     cancelStaffLeave,
     addStaffActivity,
     deleteStaffActivity,
+    markEntrySubmissions,
+    selectedYear,
   } = useSchool();
 
   const [showMyProfileModal, setShowMyProfileModal] = useState(false);
@@ -639,6 +651,21 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
       pendingCount: mine.filter((r) => r.status === 'pending').length,
     };
   }, [staffRequisitions, staffProfile.id]);
+
+  const myMarkSubmissions = useMemo(() => {
+    const allSubs = Object.values(markEntrySubmissions || {}).filter(
+      (s) => s && (!s.academicYear || s.academicYear === selectedYear)
+    );
+    const mine = allSubs.filter(
+      (s) =>
+        s.teacherStaffId === staffProfile.id ||
+        (staffProfile.staffCode && s.teacherStaffCode === staffProfile.staffCode) ||
+        (staffProfile.nameBn && s.teacherNameBn === staffProfile.nameBn)
+    );
+    return mine.sort(
+      (a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0)
+    );
+  }, [markEntrySubmissions, selectedYear, staffProfile.id, staffProfile.staffCode, staffProfile.nameBn]);
   const myApprovedLeavesCount = useMemo(
     () => myLeaves.filter((l) => l.status === 'approved').length,
     [myLeaves]
@@ -910,17 +937,30 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                   <span>আমার আইডি কার্ড</span>
                 </button>
                 {(categoryKey === 'teacher' || isDualTeacher) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const el = document.getElementById('teacher-student-development-hub');
-                      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-xs font-bold text-slate-950 transition cursor-pointer shadow-xs"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-emerald-950" />
-                    <span>ক্লাস হাজিরা, জাদুর কাগজ ও পাঠ মূল্যায়ন</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById('teacher-student-development-hub');
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-xs font-bold text-slate-950 transition cursor-pointer shadow-xs"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-emerald-950" />
+                      <span>ক্লাস হাজিরা, জাদুর কাগজ ও পাঠ মূল্যায়ন</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById('teacher-term-prep-attendance-panel');
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                      <CalendarCheck className="w-3.5 h-3.5 text-amber-300" />
+                      <span>টার্ম নম্বর, মিডটার্ম ও উপস্থিতি</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -1098,6 +1138,89 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           assignedClassIds={assignedClassIds}
           isDualRole={isDualTeacher}
         />
+      )}
+
+      {/* 1B-2. PAST TERM TOTALS, 6 PREPARATORY MIDTERMS & REAL RESULT-CARD ATTENDANCE INPUT */}
+      {(categoryKey === 'teacher' || isDualTeacher) && (
+        <TeacherTermPrepAndAttendancePanel
+          assignedClassIds={assignedClassIds}
+          staffDisplayName={staffProfile.nameBn}
+        />
+      )}
+
+      {/* 1C. FINAL MERIT SLIP: TEACHER COMMENTS & GUARDIAN COMMENT PERMISSION CONTROL */}
+      {(categoryKey === 'teacher' || isDualTeacher) && (
+        <TeacherMeritCommentsControlCard
+          assignedClassIds={assignedClassIds}
+          staffDisplayName={staffProfile.nameBn}
+          onNavigateToPrint={() => onNavigate('final_merit_slip')}
+        />
+      )}
+
+      {/* 1D. TEACHER LIVE MARK-ENTRY SUBMISSION & PRINCIPAL FEEDBACK CARD */}
+      {(categoryKey === 'teacher' || isDualTeacher) && (
+        <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+            <div>
+              <h3 className="text-sm sm:text-base font-serif font-bold text-[#0F1E3D] flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-indigo-700" />
+                <span>আমার মার্ক এন্ট্রি ও অধ্যক্ষ অনুমোদন অবস্থা</span>
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                আপনার এন্ট্রিকৃত বিষয়গুলোর অনুমোদন অবস্থা এবং অধ্যক্ষ মহোদয়ের মন্তব্য বা নির্দেশনা এখানে লাইভ দেখা যাবে।
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('marks_entry')}
+              className="px-3 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#172B54] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>মার্ক এন্ট্রিতে যান</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {myMarkSubmissions.length === 0 ? (
+            <div className="text-xs text-slate-500 py-2">
+              এই শিক্ষাবর্ষে এখনো আপনার কোনো বিষয়ের মার্ক এন্ট্রি জমা হয়নি। &quot;মার্ক এন্ট্রি ও হাজিরা&quot; থেকে নম্বর এন্ট্রি শুরু করুন।
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {myMarkSubmissions.slice(0, 8).map((sub) => {
+                const meta = MARK_SUBMISSION_STATUS_META[sub.status];
+                return (
+                  <div
+                    key={sub.id}
+                    className={`rounded-xl border p-3 space-y-1.5 text-xs ${meta.borderClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-bold text-slate-900">
+                        {sub.classNameBn}
+                        {sub.section && sub.section !== 'all' ? ` (${sub.section})` : ''} •{' '}
+                        {sub.subjectNameBn}
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[11px] font-bold whitespace-nowrap ${meta.badgeClass}`}
+                      >
+                        {meta.shortBn}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 tabular-nums">
+                      {sub.examNameBn} · সম্পন্ন: {toBengaliNumber(sub.enteredCount)}/
+                      {toBengaliNumber(sub.totalStudents)} জন
+                    </div>
+                    {sub.principalComment && (
+                      <div className="text-[11px] text-slate-800 bg-white border border-slate-200 rounded-md p-2">
+                        <span className="font-bold text-[#0F1E3D]">অধ্যক্ষের নির্দেশনা:</span>{' '}
+                        {sub.principalComment}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* 2. Month Filter & 5-KPI Personal Summary Strip */}

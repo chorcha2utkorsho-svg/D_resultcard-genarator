@@ -18,6 +18,8 @@ import {
   Download,
   Loader2,
   AlertCircle,
+  Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -34,15 +36,23 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import { MarksheetCard } from './MarksheetCard';
 import { ResultAnalyticsView } from './ResultAnalyticsView';
+import { FinalMeritSlipView } from './FinalMeritSlipView';
 import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { generateResultSMS, isValidBDMobile } from '../utils/smsHelper';
 import { exportElementToPDF, exportMultipleElementsToPDF } from '../utils/pdfExport';
+import { evaluateClassExamApprovalForPrint } from '../utils/markApproval';
 
-export const ResultsView: React.FC = () => {
+interface ResultsViewProps {
+  isPrincipal?: boolean;
+}
+
+export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false }) => {
   const {
     schoolInfo,
     classes,
     examTerms,
+    examRecords,
+    markEntrySubmissions,
     selectedYear,
     setSelectedYear,
     selectedExamId,
@@ -67,7 +77,7 @@ export const ResultsView: React.FC = () => {
     }, 4000);
   };
 
-  const [viewMode, setViewMode] = useState<'single' | 'batch' | 'analytics'>('single');
+  const [viewMode, setViewMode] = useState<'single' | 'batch' | 'analytics' | 'merit_slip'>('single');
   const [selectedStudentIndex, setSelectedStudentIndex] = useState<number>(0);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
   const [smsFeedback, setSmsFeedback] = useState<string | null>(null);
@@ -95,12 +105,41 @@ export const ResultsView: React.FC = () => {
     }
   }, [selectedClassId, selectedSection, selectedExamId, selectedYear, classResults.length]);
 
+  const approvalSummary = useMemo(
+    () =>
+      evaluateClassExamApprovalForPrint({
+        classes,
+        students,
+        examTerms,
+        examRecords,
+        markEntrySubmissions,
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        section: selectedSection,
+      }),
+    [
+      classes,
+      students,
+      examTerms,
+      examRecords,
+      markEntrySubmissions,
+      selectedExamId,
+      selectedYear,
+      selectedClassId,
+      selectedSection,
+    ]
+  );
+
+  const canPrintOrDownload = Boolean(isPrincipal || approvalSummary.isApprovedForPrint);
+
   const handlePrint = () => {
+    if (!canPrintOrDownload) return;
     window.print();
   };
 
   const handleDownloadSinglePDF = async (targetResult = activeResult) => {
-    if (!targetResult) return;
+    if (!targetResult || !canPrintOrDownload) return;
     setIsDownloadingPdf(true);
     setPdfProgress({
       current: 1,
@@ -141,6 +180,7 @@ export const ResultsView: React.FC = () => {
   };
 
   const handleDownloadBatchPDF = async () => {
+    if (!canPrintOrDownload) return;
     const selectedResults = classResults.filter((r) => selectedBatchIds.includes(r.student.id));
     if (selectedResults.length === 0) {
       setSmsFeedback('অনুগ্রহ করে অন্তত একজন শিক্ষার্থী নির্বাচন করুন!');
@@ -355,6 +395,17 @@ export const ResultsView: React.FC = () => {
                   <BarChart2 className="w-3.5 h-3.5 mr-1 text-emerald-400" />
                   চার্ট ও অ্যানালিটিক্স
                 </button>
+                <button
+                  onClick={() => setViewMode('merit_slip')}
+                  className={`inline-flex items-center px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                    viewMode === 'merit_slip'
+                      ? 'bg-amber-600 shadow text-white'
+                      : 'text-amber-800 hover:text-amber-950 hover:bg-amber-50'
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5 mr-1" />
+                  চূড়ান্ত মেধাক্রম পত্র
+                </button>
               </div>
 
               {/* Action Buttons: PDF and Print */}
@@ -362,23 +413,47 @@ export const ResultsView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => handleDownloadSinglePDF()}
-                    disabled={isDownloadingPdf || !activeResult}
-                    className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition disabled:opacity-50"
-                    title="এই শিক্ষার্থীর প্রোগ্রেস কার্ডটি উচ্চমানের PDF ফরম্যাটে ডাউনলোড করুন"
+                    disabled={!canPrintOrDownload || isDownloadingPdf || !activeResult}
+                    className={`inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold shadow-sm transition ${
+                      canPrintOrDownload
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
+                    title={
+                      canPrintOrDownload
+                        ? 'এই শিক্ষার্থীর প্রোগ্রেস কার্ডটি উচ্চমানের PDF ফরম্যাটে ডাউনলোড করুন'
+                        : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত পিডিএফ ডাউনলোড লক করা আছে'
+                    }
                   >
                     {isDownloadingPdf ? (
                       <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                    ) : (
+                    ) : canPrintOrDownload ? (
                       <Download className="w-4 h-4 mr-1.5" />
+                    ) : (
+                      <Lock className="w-4 h-4 mr-1.5" />
                     )}
                     পিডিএফ ডাউনলোড (PDF)
                   </button>
 
                   <button
                     onClick={handlePrint}
-                    className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition"
+                    disabled={!canPrintOrDownload}
+                    className={`inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold shadow-sm transition ${
+                      canPrintOrDownload
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
+                    title={
+                      canPrintOrDownload
+                        ? 'প্রিন্ট করুন'
+                        : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত প্রিন্ট লক করা আছে'
+                    }
                   >
-                    <Printer className="w-4 h-4 mr-1.5" />
+                    {canPrintOrDownload ? (
+                      <Printer className="w-4 h-4 mr-1.5" />
+                    ) : (
+                      <Lock className="w-4 h-4 mr-1.5" />
+                    )}
                     প্রিন্ট করুন
                   </button>
                 </div>
@@ -386,39 +461,108 @@ export const ResultsView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={handleDownloadBatchPDF}
-                    disabled={isDownloadingPdf || selectedBatchIds.length === 0}
-                    className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition disabled:opacity-50"
-                    title="নির্বাচিত সকল শিক্ষার্থীর রেজাল্ট কার্ড একটি সমন্বিত মাল্টি-পেজ PDF হিসেবে ডাউনলোড করুন"
+                    disabled={!canPrintOrDownload || isDownloadingPdf || selectedBatchIds.length === 0}
+                    className={`inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold shadow-sm transition ${
+                      canPrintOrDownload
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
+                    title={
+                      canPrintOrDownload
+                        ? 'নির্বাচিত সকল শিক্ষার্থীর রেজাল্ট কার্ড একটি সমন্বিত মাল্টি-পেজ PDF হিসেবে ডাউনলোড করুন'
+                        : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত পিডিএফ ডাউনলোড লক করা আছে'
+                    }
                   >
                     {isDownloadingPdf ? (
                       <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                    ) : (
+                    ) : canPrintOrDownload ? (
                       <Download className="w-4 h-4 mr-1.5" />
+                    ) : (
+                      <Lock className="w-4 h-4 mr-1.5" />
                     )}
                     সকল কার্ড এক ফাইলে PDF
                   </button>
 
                   <button
                     onClick={handlePrint}
-                    className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition"
+                    disabled={!canPrintOrDownload}
+                    className={`inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold shadow-sm transition ${
+                      canPrintOrDownload
+                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
                   >
-                    <Printer className="w-4 h-4 mr-1.5" />
+                    {canPrintOrDownload ? (
+                      <Printer className="w-4 h-4 mr-1.5" />
+                    ) : (
+                      <Lock className="w-4 h-4 mr-1.5" />
+                    )}
                     নির্বাচিত সকল কার্ড প্রিন্ট করুন
                   </button>
                 </div>
-              ) : (
+              ) : viewMode === 'merit_slip' ? null : (
                 <button
                   onClick={handlePrint}
-                  className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition"
+                  disabled={!canPrintOrDownload}
+                  className={`inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold shadow-sm transition ${
+                    canPrintOrDownload
+                      ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  }`}
                 >
-                  <Printer className="w-4 h-4 mr-1.5" />
+                  {canPrintOrDownload ? (
+                    <Printer className="w-4 h-4 mr-1.5" />
+                  ) : (
+                    <Lock className="w-4 h-4 mr-1.5" />
+                  )}
                   অ্যানালিটিক্স প্রিন্ট
                 </button>
               )}
             </div>
           </div>
 
+          {/* Principal Approval Gate Status Banner */}
+          {viewMode !== 'merit_slip' && (
+            <div
+              className={`mb-4 p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                approvalSummary.isApprovedForPrint
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : isPrincipal
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {approvalSummary.isApprovedForPrint ? (
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <div className="font-bold">
+                    {approvalSummary.isApprovedForPrint
+                      ? 'অধ্যক্ষ মহোদয় কর্তৃক অনুমোদিত — প্রিন্ট ও পিডিএফ ডাউনলোড সচল'
+                      : isPrincipal
+                      ? 'অধ্যক্ষ প্রিভিউ মোড — আপনি প্রিন্ট/PDF করতে পারবেন (অন্য ড্যাশবোর্ডে এখনো লক করা)'
+                      : 'অধ্যক্ষ মহোদয়ের অনুমোদন প্রয়োজন — অনুমোদনের আগে প্রিন্ট ও PDF লক করা আছে'}
+                  </div>
+                  <div className="mt-0.5">{approvalSummary.statusMessageBn}</div>
+                  {approvalSummary.latestPrincipalComment && (
+                    <div className="mt-1 text-[11px] font-semibold text-slate-800">
+                      সর্বশেষ অধ্যক্ষের নির্দেশনা: {approvalSummary.latestPrincipalComment}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="text-[11px] font-bold tabular-nums shrink-0">
+                অনুমোদিত বিষয়: {toBengaliNumber(approvalSummary.approvedCount)}/
+                {toBengaliNumber(approvalSummary.totalSubjects)}
+              </div>
+            </div>
+          )}
+
           {/* Filter Row */}
+          {viewMode !== 'merit_slip' && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">পরীক্ষা</label>
@@ -476,8 +620,11 @@ export const ResultsView: React.FC = () => {
               </select>
             </div>
           </div>
+          )}
         </div>
 
+        {viewMode !== 'merit_slip' && (
+          <>
         {/* Quick Result Stats Banner */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3">
@@ -702,23 +849,43 @@ export const ResultsView: React.FC = () => {
 
                 <button
                   onClick={handleDownloadBatchPDF}
-                  disabled={isDownloadingPdf || selectedBatchIds.length === 0}
-                  className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-sm inline-flex items-center transition disabled:opacity-50"
-                  title="নির্বাচিত শিক্ষার্থীদের সকল কার্ড সমন্বিত PDF হিসেবে ডাউনলোড করুন"
+                  disabled={!canPrintOrDownload || isDownloadingPdf || selectedBatchIds.length === 0}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm inline-flex items-center transition ${
+                    canPrintOrDownload
+                      ? 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50'
+                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  }`}
+                  title={
+                    canPrintOrDownload
+                      ? 'নির্বাচিত শিক্ষার্থীদের সকল কার্ড সমন্বিত PDF হিসেবে ডাউনলোড করুন'
+                      : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত পিডিএফ ডাউনলোড লক করা আছে'
+                  }
                 >
                   {isDownloadingPdf ? (
                     <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-                  ) : (
+                  ) : canPrintOrDownload ? (
                     <Download className="w-3.5 h-3.5 mr-1" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 mr-1" />
                   )}
                   সকলের PDF ডাউনলোড
                 </button>
 
                 <button
                   onClick={handlePrint}
-                  className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-sm"
+                  disabled={!canPrintOrDownload}
+                  className={`px-4 py-1.5 rounded-lg text-xs font-bold shadow-sm inline-flex items-center ${
+                    canPrintOrDownload
+                      ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  }`}
                 >
-                  <Printer className="w-3.5 h-3.5 inline mr-1" /> এখনই প্রিন্ট দিন
+                  {canPrintOrDownload ? (
+                    <Printer className="w-3.5 h-3.5 inline mr-1" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 inline mr-1" />
+                  )}
+                  এখনই প্রিন্ট দিন
                 </button>
               </div>
             </div>
@@ -750,11 +917,18 @@ export const ResultsView: React.FC = () => {
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
 
-      {/* VIEW CONTENT: ANALYTICS OR RESULT CARDS */}
-      {viewMode === 'analytics' ? (
-        <ResultAnalyticsView onBackToCards={() => setViewMode('single')} />
+      {/* VIEW CONTENT: FINAL MERIT SLIP, ANALYTICS OR RESULT CARDS */}
+      {viewMode === 'merit_slip' ? (
+        <FinalMeritSlipView isPrincipal={isPrincipal} />
+      ) : viewMode === 'analytics' ? (
+        <ResultAnalyticsView
+          canPrint={canPrintOrDownload}
+          onBackToCards={() => setViewMode('single')}
+        />
       ) : (
         <>
           {/* Non-print Multi-Exam Student Performance Trend Graph (Single Student View) */}
@@ -1154,7 +1328,9 @@ export const ResultsView: React.FC = () => {
                   schoolInfo={schoolInfo}
                   classNameTitle={currentClass.nameBn}
                   isPrintMode={false}
-                  onDownloadPdf={() => handleDownloadSinglePDF(activeResult)}
+                  onDownloadPdf={
+                    canPrintOrDownload ? () => handleDownloadSinglePDF(activeResult) : undefined
+                  }
                   isExportingPdf={isDownloadingPdf}
                   onPhotoUpload={handleStudentPhotoUpload}
                 />
@@ -1221,6 +1397,7 @@ export const ResultsView: React.FC = () => {
       {/* Offscreen Container to guarantee all cards are rendered for Batch PDF */}
       <div
         id="batch-pdf-offscreen-container"
+        className="no-print"
         aria-hidden="true"
         style={{
           position: 'absolute',

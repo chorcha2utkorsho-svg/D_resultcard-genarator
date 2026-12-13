@@ -63,6 +63,7 @@ import {
 } from '../utils/staffDesignations';
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
+import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { StaffCertificateModal } from './StaffCertificateModal';
 import { CERTIFICATE_TITLES } from '../utils/staffCertificate';
 import {
@@ -81,6 +82,7 @@ interface OfficialExecutiveDashboardProps {
 type FocusSection =
   | 'all'
   | 'approvals'
+  | 'mark_approvals'
   | 'classroom_tracking'
   | 'development'
   | 'staff'
@@ -881,6 +883,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
           id: 'approvals',
           label: `প্রিন্সিপাল অনুমোদন (${toBengaliNumber(totalPendingApprovals)})`,
         },
+        { id: 'mark_approvals', label: 'মার্ক এন্ট্রি অনুমোদন' },
         { id: 'classroom_tracking', label: 'জাদুর কাগজ ও পাঠ মূল্যায়ন' },
         { id: 'staff', label: 'স্টাফ উপস্থিতি ও সেলারি লজিক' },
         { id: 'finance', label: 'ফি আদায় ও ক্ষতি প্রতিরোধ' },
@@ -895,6 +898,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
       ]
     : [
         { id: 'all', label: 'সকল বিশ্লেষণ একসাথে' },
+        { id: 'mark_approvals', label: 'শিক্ষক মার্ক এন্ট্রি ও অনুমোদন' },
         {
           id: 'development',
           label: isEntrepreneur ? 'প্রতিষ্ঠান উন্নয়ন ও প্রস্তাব' : 'রিকুইজিশন ও উন্নয়ন প্রস্তাব',
@@ -1611,6 +1615,17 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             );
           })()}
         </section>
+      )}
+
+      {/* 1B-2. LIVE TEACHER MARK-ENTRY PROGRESS & PRINCIPAL EXCLUSIVE APPROVAL BOARD */}
+      {(activeSection === 'all' ||
+        activeSection === 'mark_approvals' ||
+        (isPrincipal && activeSection === 'approvals')) && (
+        <MarkApprovalProgressSection
+          isPrincipal={isPrincipal}
+          reviewerNameBn={session.displayName}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* 1C. EDUCATION ENTREPRENEUR / VP INSTITUTIONAL DEVELOPMENT & PROPOSAL HUB (Non-Principal Only) */}

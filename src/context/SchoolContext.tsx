@@ -148,7 +148,12 @@ import {
   upsertFinalMeritSlipInFirestore,
   updateGuardianMeritCommentInFirestore,
   subscribeCloudFinalMeritSlips,
+  upsertExamRecordsInFirestore,
+  subscribeCloudExamRecords,
+  upsertMarkSubmissionsInFirestore,
+  subscribeCloudMarkEntrySubmissions,
 } from '../services/firestoreSyncService';
+import { parseJsonApiResponse } from '../utils/apiResponse';
 import {
   getLocalSignupInvites,
   mergeSignupInviteLists,
@@ -316,13 +321,14 @@ interface SchoolContextType {
   deleteMultipleStudents: (studentIds: string[]) => number;
   examRecords: Record<string, StudentExamRecord>;
   marksSyncStatus: 'idle' | 'pending' | 'syncing' | 'synced' | 'error';
+  marksSyncFailureKind: 'auth_redirect' | 'auth_token' | 'static_no_cloud' | 'network' | 'server' | null;
   pendingMarksCount: number;
   marksSyncError: string | null;
   lastMarksSyncedAt: string | null;
   lastRemoteMarksUpdate: { at: number; updatedBy?: string; recordIds: string[] } | null;
   flushPendingMarksSync: (
     explicitUpdates?: PendingMarkDelta[]
-  ) => Promise<{ ok: boolean; savedCount: number; message?: string }>;
+  ) => Promise<{ ok: boolean; savedCount: number; message?: string; failureKind?: string }>;
   upsertExamRecordsFromServer: (
     recordsMap: Record<string, StudentExamRecord>,
     options?: {
@@ -493,7 +499,7 @@ interface SchoolContextType {
       workingDays?: number;
       attendance?: number;
     }>;
-  }) => Promise<number>;
+  }) => Promise<{ savedCount: number; synced: boolean; message?: string }>;
   // Academic Calendar Module
   calendarEvents: AcademicCalendarEvent[];
   addCalendarEvent: (event: Omit<AcademicCalendarEvent, 'id'>) => AcademicCalendarEvent;
@@ -1383,6 +1389,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [marksSyncStatus, setMarksSyncStatus] = useState<
     'idle' | 'pending' | 'syncing' | 'synced' | 'error'
   >(() => (pendingMarksQueueRef.current.size > 0 ? 'pending' : 'idle'));
+  const [marksSyncFailureKind, setMarksSyncFailureKind] = useState<
+    'auth_redirect' | 'auth_token' | 'static_no_cloud' | 'network' | 'server' | null
+  >(null);
   const [pendingMarksCount, setPendingMarksCount] = useState<number>(
     () => pendingMarksQueueRef.current.size
   );
@@ -3082,6 +3091,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         const res = await fetch('/api/marks/submission/submit', {
           method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
           headers: getStaffOrOfficialAuthHeaders(),
           body: JSON.stringify({
             examId: params.examId,
@@ -3092,21 +3103,106 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             teacherNote: params.teacherNote || '',
           }),
         });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json?.success) {
+        const parsed = await parseJsonApiResponse<any>(res);
+
+        if (parsed.ok && parsed.data?.success) {
+          const submissionsDelta = parsed.data.markEntrySubmissions;
+          if (submissionsDelta && typeof submissionsDelta === 'object') {
+            upsertMarkSubmissionsFromServer(submissionsDelta, { suppressAutoPush: true });
+            broadcastMarkSubmissionsLocally(submissionsDelta, 'submitted');
+            if (cloudUserRef.current?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+              void upsertMarkSubmissionsInFirestore(
+                Object.values(submissionsDelta) as MarkEntrySubmission[],
+                cloudUserRef.current,
+                latestStateRef.current.schoolInfo
+              ).catch(() => {});
+            }
+          }
           return {
-            ok: false,
-            message: json?.message || 'অধ্যক্ষের অনুমোদনের জন্য জমা দেওয়া যায়নি।',
+            ok: true,
+            message: 'মার্ক এন্ট্রি অধ্যক্ষ মহোদয়ের পর্যবেক্ষণ ও অনুমোদনের জন্য জমা দেওয়া হয়েছে।',
+            submission: parsed.data.submission,
           };
         }
-        if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
-          upsertMarkSubmissionsFromServer(json.markEntrySubmissions, { suppressAutoPush: true });
-          broadcastMarkSubmissionsLocally(json.markEntrySubmissions, 'submitted');
+
+        // Static SPA host fallback via verified Cloud Firestore
+        if (
+          parsed.staticHostNoBackend &&
+          cloudUserRef.current?.emailVerified &&
+          !isFirestoreWriteQuotaExhausted()
+        ) {
+          const stateSnap = latestStateRef.current;
+          const nowIso = new Date().toISOString();
+          const actorName = getActiveActorDisplayName();
+          const subKey = buildMarkSubmissionId({
+            examId: params.examId,
+            academicYear: params.academicYear,
+            classId: params.classId,
+            section: params.section || '',
+            subjectId: params.subjectId,
+          });
+          const clsObj = stateSnap.classes.find((c) => c.id === params.classId);
+          const subObj = clsObj?.defaultSubjects.find((s) => s.id === params.subjectId);
+          const termObj = examTerms.find((t) => t.id === params.examId);
+          const classStudents = stateSnap.students.filter(
+            (s) =>
+              s.classId === params.classId &&
+              (!params.section || params.section === 'all' || s.section === params.section)
+          );
+          let enteredCount = 0;
+          for (const stu of classStudents) {
+            const rec = stateSnap.examRecords[`${stu.id}_${params.examId}_${params.academicYear}`];
+            const m = rec?.marks?.[params.subjectId];
+            if (m && (m.examMarks !== null || m.monthlyMarks20 !== null)) {
+              enteredCount++;
+            }
+          }
+          const prevSub = stateSnap.markEntrySubmissions[subKey];
+          const nextSub = mergeMarkEntrySubmission(prevSub, {
+            id: subKey,
+            examId: params.examId,
+            academicYear: params.academicYear,
+            classId: params.classId,
+            section: params.section || '',
+            subjectId: params.subjectId,
+            subjectNameBn: subObj?.nameBn || prevSub?.subjectNameBn || params.subjectId,
+            classNameBn: clsObj?.nameBn || prevSub?.classNameBn || params.classId,
+            examNameBn: termObj?.nameBn || prevSub?.examNameBn || params.examId,
+            teacherStaffId: prevSub?.teacherStaffId || 'cloud_teacher',
+            teacherNameBn: actorName,
+            enteredCount,
+            totalStudents: classStudents.length,
+            status: 'pending_approval',
+            submittedAt: nowIso,
+            updatedAt: nowIso,
+            ...(params.teacherNote ? { teacherNote: params.teacherNote } : {}),
+          });
+          await upsertMarkSubmissionsInFirestore([nextSub], cloudUserRef.current, stateSnap.schoolInfo);
+          const delta = { [subKey]: nextSub };
+          upsertMarkSubmissionsFromServer(delta, { suppressAutoPush: true });
+          broadcastMarkSubmissionsLocally(delta, 'submitted');
+          return {
+            ok: true,
+            message: 'মার্ক এন্ট্রি ক্লাউডে অধ্যক্ষ মহোদয়ের অনুমোদনের জন্য জমা হয়েছে।',
+            submission: nextSub,
+          };
+        }
+
+        if (parsed.authRedirected) {
+          return {
+            ok: false,
+            message: 'ব্রাউজার সেশন নবায়ন প্রয়োজন — পেজটি একবার রিলোড করে পুনরায় জমা দিন।',
+          };
+        }
+        if (parsed.status === 401) {
+          return {
+            ok: false,
+            message: 'সেশন যাচাই হয়নি — অনুগ্রহ করে এক বার লগআউট করে পুনরায় সাইন ইন করুন।',
+          };
         }
         return {
-          ok: true,
-          message: 'মার্ক এন্ট্রি অধ্যক্ষ মহোদয়ের পর্যবেক্ষণ ও অনুমোদনের জন্য জমা দেওয়া হয়েছে।',
-          submission: json.submission,
+          ok: false,
+          message: parsed.data?.message || parsed.error || 'অধ্যক্ষের অনুমোদনের জন্য জমা দেওয়া যায়নি।',
         };
       } catch (err: any) {
         return {
@@ -3115,7 +3211,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       }
     },
-    [upsertMarkSubmissionsFromServer, broadcastMarkSubmissionsLocally]
+    [upsertMarkSubmissionsFromServer, broadcastMarkSubmissionsLocally, examTerms]
   );
 
   const reviewMarkEntrySubmissions = useCallback(
@@ -3139,6 +3235,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const res = await fetch('/api/marks/submission/review', {
           method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
           headers: getOfficialAuthHeaders(),
           body: JSON.stringify({
             status: params.status,
@@ -3146,28 +3244,96 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             items: params.items,
           }),
         });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json?.success) {
+        const parsed = await parseJsonApiResponse<any>(res);
+        if (parsed.ok && parsed.data?.success) {
+          const reviewedSubs = parsed.data.markEntrySubmissions;
+          if (reviewedSubs && typeof reviewedSubs === 'object') {
+            upsertMarkSubmissionsFromServer(reviewedSubs, { suppressAutoPush: true });
+            broadcastMarkSubmissionsLocally(
+              reviewedSubs,
+              params.status === 'approved' ? 'approved' : 'disapproved'
+            );
+            if (cloudUserRef.current?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+              void upsertMarkSubmissionsInFirestore(
+                Object.values(reviewedSubs) as MarkEntrySubmission[],
+                cloudUserRef.current,
+                latestStateRef.current.schoolInfo
+              ).catch(() => {});
+            }
+          }
           return {
-            ok: false,
-            message: json?.message || 'সিদ্ধান্ত সংরক্ষণ করা যায়নি।',
+            ok: true,
+            message:
+              params.status === 'approved'
+                ? 'মার্ক এন্ট্রি সফলভাবে অনুমোদিত (Approved) হয়েছে!'
+                : 'মার্ক এন্ট্রি সংশোধনের জন্য ফেরত (Disapproved) পাঠানো হয়েছে।',
+            updatedCount: parsed.data.updatedCount,
+            submissions: reviewedSubs,
           };
         }
-        if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
-          upsertMarkSubmissionsFromServer(json.markEntrySubmissions, { suppressAutoPush: true });
-          broadcastMarkSubmissionsLocally(
-            json.markEntrySubmissions,
-            params.status === 'approved' ? 'approved' : 'disapproved'
-          );
+
+        if (
+          parsed.staticHostNoBackend &&
+          cloudUserRef.current?.emailVerified &&
+          !isFirestoreWriteQuotaExhausted()
+        ) {
+          const stateSnap = latestStateRef.current;
+          const nowIso = new Date().toISOString();
+          const principalNameBn = getActiveActorDisplayName();
+          const updatedMap: Record<string, MarkEntrySubmission> = {};
+          for (const item of params.items) {
+            const subId =
+              item.submissionId ||
+              (item.examId && item.academicYear && item.classId && item.subjectId
+                ? buildMarkSubmissionId({
+                    examId: item.examId,
+                    academicYear: item.academicYear,
+                    classId: item.classId,
+                    section: item.section || '',
+                    subjectId: item.subjectId,
+                  })
+                : '');
+            if (!subId) continue;
+            const existing = stateSnap.markEntrySubmissions[subId];
+            if (!existing) continue;
+            updatedMap[subId] = {
+              ...existing,
+              status: params.status,
+              principalDecisionAt: nowIso,
+              principalNameBn,
+              ...(params.principalComment ? { principalComment: params.principalComment } : {}),
+              updatedAt: nowIso,
+            };
+          }
+          const updatedList = Object.values(updatedMap);
+          if (updatedList.length > 0) {
+            await upsertMarkSubmissionsInFirestore(updatedList, cloudUserRef.current, stateSnap.schoolInfo);
+            upsertMarkSubmissionsFromServer(updatedMap, { suppressAutoPush: true });
+            broadcastMarkSubmissionsLocally(
+              updatedMap,
+              params.status === 'approved' ? 'approved' : 'disapproved'
+            );
+            return {
+              ok: true,
+              message:
+                params.status === 'approved'
+                  ? 'মার্ক এন্ট্রি ক্লাউডে অনুমোদিত (Approved) হয়েছে!'
+                  : 'মার্ক এন্ট্রি সংশোধনের জন্য ফেরত (Disapproved) পাঠানো হয়েছে।',
+              updatedCount: updatedList.length,
+              submissions: updatedMap,
+            };
+          }
+        }
+
+        if (parsed.authRedirected) {
+          return {
+            ok: false,
+            message: 'ব্রাউজার সেশন নবায়ন প্রয়োজন — পেজটি একবার রিলোড করে আবার চেষ্টা করুন।',
+          };
         }
         return {
-          ok: true,
-          message:
-            params.status === 'approved'
-              ? 'মার্ক এন্ট্রি সফলভাবে অনুমোদিত (Approved) হয়েছে!'
-              : 'মার্ক এন্ট্রি সংশোধনের জন্য ফেরত (Disapproved) পাঠানো হয়েছে।',
-          updatedCount: json.updatedCount,
-          submissions: json.markEntrySubmissions,
+          ok: false,
+          message: parsed.data?.message || parsed.error || 'সিদ্ধান্ত সংরক্ষণ করা যায়নি।',
         };
       } catch (err: any) {
         return {
@@ -4707,6 +4873,29 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       () => {}
     );
 
+    const unsubExamRecords = subscribeCloudExamRecords(
+      cloudUser,
+      (recordsMap) => {
+        if (cancelled || Object.keys(recordsMap).length === 0) return;
+        suppressNextAutoPushRef.current = true;
+        setExamRecords((prev) => {
+          const merged = mergeExamRecordsMaps(prev, recordsMap);
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+      },
+      () => {}
+    );
+
+    const unsubMarkSubmissions = subscribeCloudMarkEntrySubmissions(
+      cloudUser,
+      (subsMap) => {
+        if (cancelled || Object.keys(subsMap).length === 0) return;
+        suppressNextAutoPushRef.current = true;
+        setMarkEntrySubmissions((prev) => mergeMarkEntrySubmissionsMap(prev, subsMap));
+      },
+      () => {}
+    );
+
     // Immediate catch-up pull in case scans occurred while offline or waking from sleep
     pullLatestCloudSecurityLogs(cloudUser)
       .then((logs) => {
@@ -4851,6 +5040,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubPresenceCloud();
       unsubGuardianSubsCloud();
       unsubFinalMeritSlips();
+      unsubExamRecords();
+      unsubMarkSubmissions();
     };
   }, [
     cloudUser,
@@ -5197,10 +5388,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const chunk = items.slice(i, i + CHUNK_SIZE);
       const res = await fetch('/api/students/batch-photos', {
         method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items: chunk }),
       });
-      if (!res.ok) {
+      const parsedChunk = await parseJsonApiResponse<any>(res);
+      if (!parsedChunk.ok) {
         return false;
       }
       for (const ch of chunk) {
@@ -5235,10 +5429,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (serialized.length <= 900_000) {
         const res = await fetch('/api/school-data', {
           method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: serialized,
         });
-        coreOk = res.ok;
+        const parsedRes = await parseJsonApiResponse<any>(res);
+        coreOk = parsedRes.ok && Boolean(parsedRes.data?.success);
         if (coreOk) {
           for (const s of payload.students) {
             if (s.avatarUrl || s.fatherAvatarUrl || s.motherAvatarUrl || s.parentsCoupleAvatarUrl) {
@@ -5263,10 +5460,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
         const coreRes = await fetch('/api/school-data', {
           method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(lightweightPayload),
         });
-        coreOk = coreRes.ok;
+        const parsedCore = await parseJsonApiResponse<any>(coreRes);
+        coreOk = parsedCore.ok && Boolean(parsedCore.data?.success);
         if (coreOk && dirtyPhotoStudents.length > 0) {
           photosSynced = await pushPhotosInChunks(dirtyPhotoStudents);
         }
@@ -5311,9 +5511,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       try {
         setIsServerSyncing(true);
-        const res = await fetch('/api/school-data', { cache: 'no-store' });
-        if (res.ok) {
-          const json = await res.json();
+        const res = await fetch('/api/school-data', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        const parsedFetch = await parseJsonApiResponse<any>(res);
+        if (parsedFetch.ok && parsedFetch.data) {
+          const json = parsedFetch.data;
           if (json.exists && json.data) {
             const db = json.data;
             const localPhotosMissingOnServer: Student[] = [];
@@ -7084,7 +7288,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const flushPendingMarksSync = useCallback(
     async (
       explicitUpdates?: PendingMarkDelta[]
-    ): Promise<{ ok: boolean; savedCount: number; message?: string }> => {
+    ): Promise<{ ok: boolean; savedCount: number; message?: string; failureKind?: string }> => {
       if (explicitUpdates && explicitUpdates.length > 0) {
         enqueueDeltasIntoRef(explicitUpdates);
       }
@@ -7092,7 +7296,30 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         clearTimeout(marksFlushTimerRef.current);
         marksFlushTimerRef.current = null;
       }
+
+      // Prune any invalid/corrupt queued deltas so they can never wedge valid entries
+      let prunedInvalid = false;
+      for (const [k, item] of pendingMarksQueueRef.current.entries()) {
+        const hasValidIds = Boolean(
+          item &&
+            item.studentId &&
+            item.examId &&
+            item.academicYear &&
+            item.classId &&
+            ((item.subjectId && item.markData) || item.meta)
+        );
+        if (!hasValidIds) {
+          pendingMarksQueueRef.current.delete(k);
+          prunedInvalid = true;
+        }
+      }
+      if (prunedInvalid) {
+        persistPendingMarksQueue();
+      }
+
       if (pendingMarksQueueRef.current.size === 0) {
+        setMarksSyncFailureKind(null);
+        setMarksSyncError(null);
         return { ok: true, savedCount: 0 };
       }
       if (marksFlushPromiseRef.current) {
@@ -7102,19 +7329,128 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
+      const buildExamRecordsFromBatch = (batch: PendingMarkDelta[]): StudentExamRecord[] => {
+        const snapRecords = latestStateRef.current.examRecords || {};
+        const snapClasses = latestStateRef.current.classes || [];
+        const byRecordId = new Map<string, StudentExamRecord>();
+        for (const delta of batch) {
+          if (!delta.recordId || !delta.studentId || !delta.examId || !delta.academicYear || !delta.classId) {
+            continue;
+          }
+          const existing = byRecordId.get(delta.recordId) || snapRecords[delta.recordId];
+          if (existing) {
+            byRecordId.set(delta.recordId, existing);
+            continue;
+          }
+          const clsObj = snapClasses.find((c) => c.id === delta.classId);
+          const subObj = delta.subjectId
+            ? clsObj?.defaultSubjects.find((s) => s.id === delta.subjectId) || null
+            : null;
+          const marksMap: Record<string, StudentSubjectMark> = {};
+          if (delta.subjectId && delta.markData) {
+            marksMap[delta.subjectId] = normalizeAndComputeSubjectMark({
+              subjectId: delta.subjectId,
+              examMarks: delta.markData.examMarks ?? null,
+              monthlyMarks20: delta.markData.monthlyMarks20 ?? null,
+              subject: subObj,
+              updatedAt: delta.markData.updatedAt,
+              updatedBy: getActiveActorDisplayName(),
+            });
+          }
+          byRecordId.set(delta.recordId, {
+            id: delta.recordId,
+            studentId: delta.studentId,
+            examId: delta.examId,
+            academicYear: delta.academicYear,
+            classId: delta.classId,
+            section: delta.section || '',
+            marks: marksMap,
+            ...(delta.meta?.workingDays !== undefined ? { workingDays: delta.meta.workingDays } : {}),
+            ...(delta.meta?.attendance !== undefined ? { attendance: delta.meta.attendance } : {}),
+            teacherRemarks: delta.meta?.teacherRemarks || '',
+            ...(delta.meta?.metaUpdatedAt ? { metaUpdatedAt: delta.meta.metaUpdatedAt } : {}),
+            updatedAt: new Date().toISOString(),
+            updatedBy: getActiveActorDisplayName(),
+          });
+        }
+        return Array.from(byRecordId.values());
+      };
+
+      const siblingPreOrigin =
+        typeof window !== 'undefined' && window.location.origin.includes('://ais-dev-')
+          ? window.location.origin.replace('://ais-dev-', '://ais-pre-')
+          : null;
+
+      const mirrorBatchToPreOrigin = async (batch: PendingMarkDelta[]) => {
+        if (!siblingPreOrigin || batch.length === 0) return;
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const tId = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+        try {
+          await fetch(`${siblingPreOrigin}/api/marks/save`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: getStaffOrOfficialAuthHeaders(),
+            body: JSON.stringify({
+              updates: batch,
+              senderClientId: clientInstanceIdRef.current,
+            }),
+            signal: ctrl?.signal,
+          });
+        } catch {
+          // Non-fatal mirror to sibling origin
+        } finally {
+          if (tId) clearTimeout(tId);
+        }
+      };
+
+      const postBatchWithRetry = async (batch: PendingMarkDelta[]) => {
+        const headers = getStaffOrOfficialAuthHeaders();
+        const body = JSON.stringify({
+          updates: batch,
+          senderClientId: clientInstanceIdRef.current,
+        });
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await fetch('/api/marks/save', {
+              method: 'POST',
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers,
+              body,
+            });
+            const parsed = await parseJsonApiResponse<any>(res);
+            if (!parsed.ok && [502, 503, 504].includes(parsed.status) && attempt === 0) {
+              await new Promise((r) => setTimeout(r, 500));
+              continue;
+            }
+            return parsed;
+          } catch (fetchErr) {
+            if (attempt === 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+              await new Promise((r) => setTimeout(r, 500));
+              continue;
+            }
+            throw fetchErr;
+          }
+        }
+        throw new Error('সার্ভার থেকে উত্তর পাওয়া যায়নি।');
+      };
+
       const runFlush = async (): Promise<{
         ok: boolean;
         savedCount: number;
         message?: string;
+        failureKind?: string;
       }> => {
         isFlushingMarksRef.current = true;
         setMarksSyncStatus('syncing');
         setMarksSyncError(null);
+        setMarksSyncFailureKind(null);
         let totalSaved = 0;
 
         try {
           while (pendingMarksQueueRef.current.size > 0) {
-            const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 250);
+            const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 200);
             const sentTimestamps = new Map<
               string,
               { markUpdatedAt?: string; metaUpdatedAt?: string }
@@ -7126,41 +7462,94 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               });
             }
 
-            const res = await fetch('/api/marks/save', {
-              method: 'POST',
-              headers: getStaffOrOfficialAuthHeaders(),
-              body: JSON.stringify({
-                updates: batch,
-                senderClientId: clientInstanceIdRef.current,
-              }),
-            });
+            const clearProcessedBatch = () => {
+              for (const item of batch) {
+                const latestInQueue = pendingMarksQueueRef.current.get(item.key);
+                const sentMeta = sentTimestamps.get(item.key);
+                if (!latestInQueue) continue;
+                const sameMarkTs =
+                  (latestInQueue.markData?.updatedAt || '') === (sentMeta?.markUpdatedAt || '');
+                const sameMetaTs =
+                  (latestInQueue.meta?.metaUpdatedAt || '') === (sentMeta?.metaUpdatedAt || '');
+                if (sameMarkTs && sameMetaTs) {
+                  pendingMarksQueueRef.current.delete(item.key);
+                }
+              }
+              persistPendingMarksQueue();
+            };
 
-            const json = await res.json().catch(() => ({}));
-            if (!res.ok || !json?.success) {
+            const parsed = await postBatchWithRetry(batch);
+
+            if (!parsed.ok || !parsed.data?.success) {
+              const cloudUserActive = cloudUserRef.current;
+              const recordsToCloud = buildExamRecordsFromBatch(batch);
+
+              if (parsed.staticHostNoBackend) {
+                if (cloudUserActive?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+                  try {
+                    const fsRes = await upsertExamRecordsInFirestore(
+                      recordsToCloud,
+                      cloudUserActive,
+                      latestStateRef.current.schoolInfo
+                    );
+                    if (fsRes.ok) {
+                      clearProcessedBatch();
+                      totalSaved += batch.length;
+                      continue;
+                    }
+                  } catch {
+                    // Fall through to honest cloud error message below
+                  }
+                }
+                const errMsg =
+                  'এই হোস্টিংয়ে কেন্দ্রীয় সার্ভার চালু নেই — উপরে Google ক্লাউড সিঙ্ক যুক্ত করুন অথবা মূল অ্যাপ লিংক ব্যবহার করুন।';
+                setMarksSyncFailureKind('static_no_cloud');
+                setMarksSyncStatus('error');
+                setMarksSyncError(errMsg);
+                return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'static_no_cloud' };
+              }
+
+              // Still back up safely to Cloud Firestore if connected while Express session refreshes
+              if (cloudUserActive?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+                void upsertExamRecordsInFirestore(
+                  recordsToCloud,
+                  cloudUserActive,
+                  latestStateRef.current.schoolInfo
+                ).catch(() => {});
+              }
+
+              if (parsed.authRedirected) {
+                const errMsg =
+                  'ব্রাউজার সেশন নবায়ন প্রয়োজন — "সেশন রিফ্রেশ ও সিঙ্ক" বাটনে চাপুন বা পেজ রিলোড দিন।';
+                setMarksSyncFailureKind('auth_redirect');
+                setMarksSyncStatus('error');
+                setMarksSyncError(errMsg);
+                return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'auth_redirect' };
+              }
+
+              if (parsed.status === 401) {
+                const errMsg =
+                  parsed.data?.message ||
+                  'লগইন সেশন যাচাই হয়নি — অনুগ্রহ করে এক বার লগআউট করে পুনরায় সাইন ইন করে আবার সেভ করুন।';
+                setMarksSyncFailureKind('auth_token');
+                setMarksSyncStatus('error');
+                setMarksSyncError(errMsg);
+                return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'auth_token' };
+              }
+
               const errMsg =
-                res.status === 401
-                  ? 'সেশন যাচাই হয়নি — অনুগ্রহ করে পুনরায় সাইন ইন করে আবার সেভ করুন।'
-                  : json?.message || 'সার্ভারে নম্বর পাঠানো যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।';
+                parsed.data?.message ||
+                parsed.error ||
+                'সার্ভারে নম্বর পাঠানো যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।';
+              setMarksSyncFailureKind('server');
               setMarksSyncStatus('error');
               setMarksSyncError(errMsg);
-              return { ok: false, savedCount: totalSaved, message: errMsg };
+              return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'server' };
             }
 
-            // Remove items whose timestamps haven't changed while in flight
-            for (const item of batch) {
-              const latestInQueue = pendingMarksQueueRef.current.get(item.key);
-              const sentMeta = sentTimestamps.get(item.key);
-              if (!latestInQueue) continue;
-              const sameMarkTs =
-                (latestInQueue.markData?.updatedAt || '') === (sentMeta?.markUpdatedAt || '');
-              const sameMetaTs =
-                (latestInQueue.meta?.metaUpdatedAt || '') === (sentMeta?.metaUpdatedAt || '');
-              if (sameMarkTs && sameMetaTs) {
-                pendingMarksQueueRef.current.delete(item.key);
-              }
-            }
-            persistPendingMarksQueue();
+            clearProcessedBatch();
 
+            const json = parsed.data;
             if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
               upsertMarkSubmissionsFromServer(json.markEntrySubmissions, { suppressAutoPush: true });
             }
@@ -7185,6 +7574,30 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             }
 
+            // Mirror cleanly to sibling ais-pre origin & Cloud Firestore (non-blocking)
+            if (siblingPreOrigin) {
+              void mirrorBatchToPreOrigin(batch);
+            }
+            const cloudUserActive = cloudUserRef.current;
+            if (cloudUserActive?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+              const savedRecList =
+                json.records && typeof json.records === 'object'
+                  ? (Object.values(json.records) as StudentExamRecord[])
+                  : buildExamRecordsFromBatch(batch);
+              void upsertExamRecordsInFirestore(
+                savedRecList,
+                cloudUserActive,
+                latestStateRef.current.schoolInfo
+              ).catch(() => {});
+              if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
+                void upsertMarkSubmissionsInFirestore(
+                  Object.values(json.markEntrySubmissions) as MarkEntrySubmission[],
+                  cloudUserActive,
+                  latestStateRef.current.schoolInfo
+                ).catch(() => {});
+              }
+            }
+
             totalSaved += Number(json.savedCount) || batch.length;
           }
 
@@ -7195,17 +7608,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               second: '2-digit',
             })
           );
+          setMarksSyncFailureKind(null);
           setMarksSyncError(null);
           setMarksSyncStatus('synced');
           return { ok: true, savedCount: totalSaved };
         } catch (err: any) {
-          const offlineMsg =
-            typeof navigator !== 'undefined' && navigator.onLine === false
-              ? 'ইন্টারনেট বিচ্ছিন্ন — নম্বর ফোনে জমা আছে, সংযোগ ফিরলেই অটো সিঙ্ক হবে।'
-              : err?.message || 'সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।';
+          const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          const offlineMsg = isOffline
+            ? 'ইন্টারনেট বিচ্ছিন্ন — নম্বর ফোনে জমা আছে, সংযোগ ফিরলেই অটো সিঙ্ক হবে।'
+            : err?.message || 'সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।';
+          setMarksSyncFailureKind('network');
           setMarksSyncStatus('error');
           setMarksSyncError(offlineMsg);
-          return { ok: false, savedCount: totalSaved, message: offlineMsg };
+          return { ok: false, savedCount: totalSaved, message: offlineMsg, failureKind: 'network' };
         } finally {
           isFlushingMarksRef.current = false;
           marksFlushPromiseRef.current = null;
@@ -7216,7 +7631,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       marksFlushPromiseRef.current = p;
       return p;
     },
-    [enqueueDeltasIntoRef, persistPendingMarksQueue, upsertExamRecordsFromServer]
+    [
+      enqueueDeltasIntoRef,
+      persistPendingMarksQueue,
+      upsertExamRecordsFromServer,
+      upsertMarkSubmissionsFromServer,
+    ]
   );
 
   const enqueueMarkDeltaAndScheduleSync = useCallback(
@@ -7224,6 +7644,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!deltas || deltas.length === 0) return;
       enqueueDeltasIntoRef(deltas);
       setMarksSyncStatus('pending');
+      setMarksSyncFailureKind(null);
       setMarksSyncError(null);
       if (marksFlushTimerRef.current) {
         clearTimeout(marksFlushTimerRef.current);
@@ -7256,10 +7677,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     const handlePageExit = () => {
       if (pendingMarksQueueRef.current.size === 0) return;
-      const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 250);
+      const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 200);
       try {
         void fetch('/api/marks/save', {
           method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
           headers: getStaffOrOfficialAuthHeaders(),
           body: JSON.stringify({
             updates: batch,
@@ -7942,9 +8365,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       workingDays?: number;
       attendance?: number;
     }>;
-  }): Promise<number> => {
+  }): Promise<{ savedCount: number; synced: boolean; message?: string }> => {
     const { examId, academicYear, classId, entries } = params;
-    if (!Array.isArray(entries) || entries.length === 0) return 0;
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return { savedCount: 0, synced: true };
+    }
 
     const nowIso = new Date().toISOString();
     const actorName = getActiveActorDisplayName();
@@ -8002,10 +8427,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     if (deltas.length > 0) {
-      await flushPendingMarksSync(deltas);
+      const flushRes = await flushPendingMarksSync(deltas);
+      return {
+        savedCount: deltas.length,
+        synced: flushRes.ok,
+        message: flushRes.message,
+      };
     }
 
-    return deltas.length;
+    return { savedCount: 0, synced: true };
   };
 
   const addCalendarEvent = (eventData: Omit<AcademicCalendarEvent, 'id'>): AcademicCalendarEvent => {
@@ -9392,6 +9822,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deleteMultipleStudents,
         examRecords,
         marksSyncStatus,
+        marksSyncFailureKind,
         pendingMarksCount,
         marksSyncError,
         lastMarksSyncedAt,

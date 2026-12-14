@@ -50,6 +50,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     marksSyncStatus,
     pendingMarksCount,
     marksSyncError,
+    marksSyncFailureKind,
     lastMarksSyncedAt,
     lastRemoteMarksUpdate,
     flushPendingMarksSync,
@@ -1012,13 +1013,28 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                 <strong>সতর্কতা:</strong> {marksSyncError} (আপনার এন্ট্রিকৃত নম্বর এই ডিভাইসে নিরাপদে জমা আছে)
               </span>
             </div>
-            <button
-              type="button"
-              onClick={handleExplicitSaveAndSync}
-              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
-            >
-              এখনই পুনরায় সিঙ্ক করুন
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {marksSyncFailureKind === 'auth_redirect' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentPath = `${window.location.pathname}${window.location.search}`;
+                    window.location.assign(`/api/security/refresh-session?redirect=${encodeURIComponent(currentPath)}`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>সেশন রিফ্রেশ ও সিঙ্ক</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleExplicitSaveAndSync}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+              >
+                এখনই পুনরায় সিঙ্ক করুন
+              </button>
+            </div>
           </div>
         )}
 

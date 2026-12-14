@@ -297,17 +297,25 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
 
     setIsSaving(true);
     try {
-      const savedCount = await saveBatchTermAttendance({
+      const { savedCount, synced, message: syncErrMsg } = await saveBatchTermAttendance({
         examId,
         academicYear: selectedYear,
         classId,
         entries,
       });
       const examName = examTerms.find((t) => t.id === examId)?.nameBn || 'নির্বাচিত পরীক্ষা';
-      showNotice(
-        true,
-        `${examName}-এর ${toBengaliNumber(savedCount)} জন শিক্ষার্থীর উপস্থিতি তথ্য সংরক্ষিত ও রেজাল্ট কার্ডে সিঙ্ক হয়েছে।`
-      );
+      if (synced) {
+        showNotice(
+          true,
+          `${examName}-এর ${toBengaliNumber(savedCount)} জন শিক্ষার্থীর উপস্থিতি তথ্য সংরক্ষিত ও রেজাল্ট কার্ডে সিঙ্ক হয়েছে।`
+        );
+      } else {
+        showNotice(
+          false,
+          syncErrMsg ||
+            `${examName}-এর ${toBengaliNumber(savedCount)} জন শিক্ষার্থীর উপস্থিতি এই ডিভাইসে সংরক্ষিত হয়েছে, তবে সার্ভারে সিঙ্ক হয়নি — আবার চেষ্টা করুন।`
+        );
+      }
     } catch {
       showNotice(false, 'উপস্থিতি সংরক্ষণে ত্রুটি হয়েছে। আবার চেষ্টা করুন।');
     } finally {

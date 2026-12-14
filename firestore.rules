@@ -436,7 +436,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'studentId', 'classId', 'section', 'academicYear',
-          'sem1TotalOverride', 'sem2TotalOverride', 'sem3TotalOverride',
+          'sem1TotalOverride', 'sem2TotalOverride', 'sem3TotalOverride', 'prepExams',
           'meritPositionOverride', 'nextClassNameBn', 'nextRollOverride',
           'teacherComment', 'teacherCommentUpdatedAt', 'teacherCommentUpdatedBy',
           'guardianCommentEnabled', 'guardianCommentEnabledAt', 'guardianCommentEnabledBy',
@@ -452,6 +452,19 @@ service cloud.firestore {
         (!('sem1TotalOverride' in data) || (data.sem1TotalOverride is number && data.sem1TotalOverride >= 0 && data.sem1TotalOverride <= 10000)) &&
         (!('sem2TotalOverride' in data) || (data.sem2TotalOverride is number && data.sem2TotalOverride >= 0 && data.sem2TotalOverride <= 10000)) &&
         (!('sem3TotalOverride' in data) || (data.sem3TotalOverride is number && data.sem3TotalOverride >= 0 && data.sem3TotalOverride <= 10000)) &&
+        (!('prepExams' in data) || (
+          data.prepExams is map &&
+          data.prepExams.keys().hasOnly([
+            'term1Mid1', 'term1Mid2', 'term2Mid1', 'term2Mid2', 'annualMid1', 'annualMid2', 'updatedAt'
+          ]) &&
+          (!('term1Mid1' in data.prepExams) || data.prepExams.term1Mid1 == null || (data.prepExams.term1Mid1 is number && data.prepExams.term1Mid1 >= 0 && data.prepExams.term1Mid1 <= 10000)) &&
+          (!('term1Mid2' in data.prepExams) || data.prepExams.term1Mid2 == null || (data.prepExams.term1Mid2 is number && data.prepExams.term1Mid2 >= 0 && data.prepExams.term1Mid2 <= 10000)) &&
+          (!('term2Mid1' in data.prepExams) || data.prepExams.term2Mid1 == null || (data.prepExams.term2Mid1 is number && data.prepExams.term2Mid1 >= 0 && data.prepExams.term2Mid1 <= 10000)) &&
+          (!('term2Mid2' in data.prepExams) || data.prepExams.term2Mid2 == null || (data.prepExams.term2Mid2 is number && data.prepExams.term2Mid2 >= 0 && data.prepExams.term2Mid2 <= 10000)) &&
+          (!('annualMid1' in data.prepExams) || data.prepExams.annualMid1 == null || (data.prepExams.annualMid1 is number && data.prepExams.annualMid1 >= 0 && data.prepExams.annualMid1 <= 10000)) &&
+          (!('annualMid2' in data.prepExams) || data.prepExams.annualMid2 == null || (data.prepExams.annualMid2 is number && data.prepExams.annualMid2 >= 0 && data.prepExams.annualMid2 <= 10000)) &&
+          (!('updatedAt' in data.prepExams) || (data.prepExams.updatedAt is string && data.prepExams.updatedAt.size() <= 64))
+        )) &&
         (!('meritPositionOverride' in data) || (data.meritPositionOverride is string && data.meritPositionOverride.size() <= 32)) &&
         (!('nextClassNameBn' in data) || (data.nextClassNameBn is string && data.nextClassNameBn.size() <= 80)) &&
         (!('nextRollOverride' in data) || (data.nextRollOverride is string && data.nextRollOverride.size() <= 32)) &&
@@ -473,6 +486,77 @@ service cloud.firestore {
           data.guardianUids.size() <= 10 &&
           (data.guardianUids.size() == 0 || (data.guardianUids[0] is string && data.guardianUids[0].size() <= 128))
         )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExamRecord(data) {
+      return data.keys().hasAll([
+          'id', 'recordKey', 'studentId', 'examId', 'academicYear',
+          'classId', 'marks', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'recordKey', 'studentId', 'examId', 'academicYear', 'classId',
+          'section', 'marks', 'workingDays', 'attendance', 'teacherRemarks',
+          'updatedBy', 'metaUpdatedAt', 'clientUpdatedAt', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.recordKey is string && data.recordKey.size() >= 1 && data.recordKey.size() <= 160 &&
+        isValidId(data.studentId) &&
+        data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 64 &&
+        data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 24 &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64 &&
+        (!('section' in data) || (data.section is string && data.section.size() <= 32)) &&
+        data.marks is map && data.marks.size() <= 30 &&
+        (!('workingDays' in data) || (data.workingDays is number && data.workingDays >= 0 && data.workingDays <= 366)) &&
+        (!('attendance' in data) || (data.attendance is number && data.attendance >= 0 && data.attendance <= 366)) &&
+        (!('teacherRemarks' in data) || (data.teacherRemarks is string && data.teacherRemarks.size() <= 600)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
+        (!('metaUpdatedAt' in data) || (data.metaUpdatedAt is string && data.metaUpdatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMarkEntrySubmission(data) {
+      return data.keys().hasAll([
+          'id', 'submissionKey', 'examId', 'academicYear', 'classId', 'subjectId',
+          'teacherStaffId', 'teacherNameBn', 'enteredCount', 'totalStudents',
+          'status', 'submittedAt', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'submissionKey', 'examId', 'academicYear', 'classId', 'section',
+          'subjectId', 'subjectNameBn', 'classNameBn', 'examNameBn',
+          'teacherStaffId', 'teacherStaffCode', 'teacherNameBn',
+          'enteredCount', 'totalStudents', 'status', 'submittedAt', 'clientUpdatedAt',
+          'teacherNote', 'principalDecisionAt', 'principalNameBn', 'principalStaffCode',
+          'principalComment', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.submissionKey is string && data.submissionKey.size() >= 1 && data.submissionKey.size() <= 200 &&
+        data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 64 &&
+        data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 24 &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64 &&
+        (!('section' in data) || (data.section is string && data.section.size() <= 32)) &&
+        data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+        (!('subjectNameBn' in data) || (data.subjectNameBn is string && data.subjectNameBn.size() <= 120)) &&
+        (!('classNameBn' in data) || (data.classNameBn is string && data.classNameBn.size() <= 80)) &&
+        (!('examNameBn' in data) || (data.examNameBn is string && data.examNameBn.size() <= 120)) &&
+        data.teacherStaffId is string && data.teacherStaffId.size() <= 128 &&
+        (!('teacherStaffCode' in data) || (data.teacherStaffCode is string && data.teacherStaffCode.size() <= 64)) &&
+        data.teacherNameBn is string && data.teacherNameBn.size() >= 1 && data.teacherNameBn.size() <= 160 &&
+        data.enteredCount is number && data.enteredCount >= 0 && data.enteredCount <= 10000 &&
+        data.totalStudents is number && data.totalStudents >= 0 && data.totalStudents <= 10000 &&
+        data.status in ['pending_approval', 'approved', 'disapproved'] &&
+        data.submittedAt is string && data.submittedAt.size() >= 1 && data.submittedAt.size() <= 64 &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
+        (!('teacherNote' in data) || (data.teacherNote is string && data.teacherNote.size() <= 500)) &&
+        (!('principalDecisionAt' in data) || (data.principalDecisionAt is string && data.principalDecisionAt.size() <= 64)) &&
+        (!('principalNameBn' in data) || (data.principalNameBn is string && data.principalNameBn.size() <= 160)) &&
+        (!('principalStaffCode' in data) || (data.principalStaffCode is string && data.principalStaffCode.size() <= 64)) &&
+        (!('principalComment' in data) || (data.principalComment is string && data.principalComment.size() <= 600)) &&
+        isValidId(data.ownerUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -927,7 +1011,7 @@ service cloud.firestore {
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'classId', 'section', 'academicYear',
-              'sem1TotalOverride', 'sem2TotalOverride', 'sem3TotalOverride',
+              'sem1TotalOverride', 'sem2TotalOverride', 'sem3TotalOverride', 'prepExams',
               'meritPositionOverride', 'nextClassNameBn', 'nextRollOverride',
               'teacherComment', 'teacherCommentUpdatedAt', 'teacherCommentUpdatedBy',
               'guardianCommentEnabled', 'guardianCommentEnabledAt', 'guardianCommentEnabledBy',
@@ -943,6 +1027,76 @@ service cloud.firestore {
             ])
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(slipId);
+      }
+
+      match /examRecords/{recordId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(recordId) &&
+          (isAdmin() ||
+            (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+              get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
+            (resource != null && existing().ownerUid == request.auth.uid));
+        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(recordId) &&
+          isValidExamRecord(incoming()) &&
+          incoming().id == recordId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(recordId) &&
+          isValidExamRecord(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().studentId == existing().studentId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'recordKey', 'examId', 'academicYear', 'classId', 'section',
+              'marks', 'workingDays', 'attendance', 'teacherRemarks',
+              'updatedBy', 'metaUpdatedAt', 'clientUpdatedAt', 'updatedAt'
+            ])
+          ));
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(recordId);
+      }
+
+      match /markEntrySubmissions/{submissionId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(submissionId) &&
+          (isAdmin() ||
+            (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+              get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
+            (resource != null && existing().ownerUid == request.auth.uid));
+        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(submissionId) &&
+          isValidMarkEntrySubmission(incoming()) &&
+          incoming().id == submissionId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(submissionId) &&
+          isValidMarkEntrySubmission(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'submissionKey', 'examId', 'academicYear', 'classId', 'section',
+              'subjectId', 'subjectNameBn', 'classNameBn', 'examNameBn',
+              'teacherStaffId', 'teacherStaffCode', 'teacherNameBn',
+              'enteredCount', 'totalStudents', 'status', 'submittedAt', 'clientUpdatedAt',
+              'teacherNote', 'principalDecisionAt', 'principalNameBn', 'principalStaffCode',
+              'principalComment', 'updatedAt'
+            ])
+          ));
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(submissionId);
       }
     }
   }

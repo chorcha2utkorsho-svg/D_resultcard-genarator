@@ -12524,19 +12524,34 @@
   ],
   "devicePresence": [
     {
-      "id": "staff_ent_prince__server",
-      "accountId": "staff_ent_prince",
+      "id": "staff_principal_mitu__server",
+      "accountId": "staff_principal_mitu",
       "role": "official",
-      "portalCode": "DL-DIR-04",
-      "displayName": "প্রিন্স_আকাশমেলা",
+      "portalCode": "DL-PRN-01",
+      "displayName": "মিতু আক্তার",
       "activatedViaInvite": false,
       "pwaInstalled": false,
       "deviceLocked": false,
       "audioUnlocked": false,
-      "cloudConnected": true,
+      "cloudConnected": false,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1797165330354,
-      "updatedAtIso": "2026-12-13T12:35:30.354Z"
+      "lastSeenAt": 1797244543698,
+      "updatedAtIso": "2026-12-14T10:35:43.698Z"
+    },
+    {
+      "id": "staff_tch_mazharul__server",
+      "accountId": "staff_tch_mazharul",
+      "role": "employee",
+      "portalCode": "DL-TCH-01",
+      "displayName": "মাজহারুল",
+      "activatedViaInvite": false,
+      "pwaInstalled": false,
+      "deviceLocked": false,
+      "audioUnlocked": false,
+      "cloudConnected": false,
+      "devicePlatform": "Desktop",
+      "lastSeenAt": 1797244512997,
+      "updatedAtIso": "2026-12-14T10:35:12.997Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",
@@ -12550,7 +12565,7 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1797163973190,
+      "lastSeenAt": 1797244484621,
       "updatedAtIso": "2026-12-04T07:26:52.749Z"
     },
     {
@@ -12565,10 +12580,27 @@
       "audioUnlocked": true,
       "cloudConnected": true,
       "devicePlatform": "Android",
-      "lastSeenAt": 1796994130558,
+      "lastSeenAt": 1797222614397,
       "updatedAtIso": "2026-12-09T07:50:54.021Z",
       "inviteId": "inv_1796802541355_umn120",
       "activatedAt": "2026-12-09T07:50:24.703Z"
+    },
+    {
+      "id": "std_1794322963381_4_6ecp__cloudsub",
+      "accountId": "std_1794322963381_4_6ecp",
+      "role": "student",
+      "portalCode": "DL-PL-05",
+      "displayName": "লামিয়া আক্তার ফাতেমা",
+      "inviteId": "inv_1796618365606_ipc1rj",
+      "activatedViaInvite": true,
+      "activatedAt": "2026-12-07T04:41:27.652Z",
+      "pwaInstalled": true,
+      "deviceLocked": true,
+      "audioUnlocked": true,
+      "cloudConnected": true,
+      "devicePlatform": "Android",
+      "lastSeenAt": 1797175557892,
+      "updatedAtIso": "2026-12-13T15:25:48.720Z"
     },
     {
       "id": "staff_tch_mazharul__arwYOwhChCaCgOZiPosvDVzQfTR2",
@@ -12603,23 +12635,6 @@
       "devicePlatform": "Android",
       "lastSeenAt": 1796930911217,
       "updatedAtIso": "2026-12-10T19:28:33.247Z"
-    },
-    {
-      "id": "std_1794322963381_4_6ecp__cloudsub",
-      "accountId": "std_1794322963381_4_6ecp",
-      "role": "student",
-      "portalCode": "DL-PL-05",
-      "displayName": "লামিয়া আক্তার ফাতেমা",
-      "inviteId": "inv_1796618365606_ipc1rj",
-      "activatedViaInvite": true,
-      "activatedAt": "2026-12-07T04:41:27.652Z",
-      "pwaInstalled": false,
-      "deviceLocked": true,
-      "audioUnlocked": false,
-      "cloudConnected": true,
-      "devicePlatform": "Android",
-      "lastSeenAt": 1796914786953,
-      "updatedAtIso": "2026-12-10T14:59:46.993Z"
     },
     {
       "id": "std_1794323003111_1_kmtu__cloudsub",
@@ -12896,6 +12911,6 @@
     }
   ],
   "_sessionSecret": "81f8fb6019359da9eaeab212e065f2025b517ceb343c59fb12b46a3e808482a3",
-  "_lastUpdated": "2026-12-13T12:12:51.030Z",
+  "_lastUpdated": "2026-12-14T10:34:46.992Z",
   "finalMeritSlips": {}
 }

@@ -7691,6 +7691,16 @@ async function startServer() {
     }
   });
 
+  // Guard: ensure unmatched /api/* routes always return JSON 404 rather than HTML SPA fallback
+  app.use('/api', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.status(404).json({
+      success: false,
+      code: 'API_ROUTE_NOT_FOUND',
+      message: 'অনুরোধকৃত API রুট পাওয়া যায়নি।',
+    });
+  });
+
   // =========================================================================
   // VITE DEV MIDDLEWARE / STATIC PROD SERVING
   // =========================================================================

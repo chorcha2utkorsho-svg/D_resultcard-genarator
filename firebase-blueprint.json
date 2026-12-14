@@ -1076,6 +1076,10 @@
         "sem3TotalOverride": {
           "type": "number"
         },
+        "prepExams": {
+          "type": "object",
+          "description": "Six 1-day combined preparatory midterm obtained total marks (2 per term) and update timestamp."
+        },
         "meritPositionOverride": {
           "type": "string",
           "maxLength": 32
@@ -1155,6 +1159,196 @@
       },
       "required": ["id", "studentId", "classId", "academicYear", "guardianCommentEnabled", "ownerUid", "createdAt", "updatedAt"]
     },
+    "ExamRecord": {
+      "title": "ExamRecord",
+      "description": "Student term exam marks across subjects, term attendance, and teacher remarks.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordKey": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "examId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "marks": {
+          "type": "object",
+          "description": "Map of subjectId -> computed StudentSubjectMark values."
+        },
+        "workingDays": {
+          "type": "number"
+        },
+        "attendance": {
+          "type": "number"
+        },
+        "teacherRemarks": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "metaUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "recordKey", "studentId", "examId", "academicYear", "classId", "marks", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "MarkEntrySubmission": {
+      "title": "MarkEntrySubmission",
+      "description": "Live subject mark-entry progress and Principal approval state per class/section/subject/exam.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submissionKey": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "examId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "subjectNameBn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "classNameBn": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "examNameBn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "teacherStaffId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "teacherStaffCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "teacherNameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "enteredCount": {
+          "type": "number"
+        },
+        "totalStudents": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_approval", "approved", "disapproved"],
+          "maxLength": 32
+        },
+        "submittedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "teacherNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "principalDecisionAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "principalNameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "principalStaffCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "principalComment": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "submissionKey", "examId", "academicYear", "classId", "subjectId", "teacherStaffId", "teacherNameBn", "enteredCount", "totalStudents", "status", "submittedAt", "ownerUid", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -1223,6 +1417,14 @@
     "/schools/{schoolId}/finalMeritSlips/{slipId}": {
       "schema": { "$ref": "#/entities/FinalMeritSlip" },
       "description": "Stores individual final merit ranks, promotion rolls, teacher feedback, and guardian-enabled comment records."
+    },
+    "/schools/{schoolId}/examRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/ExamRecord" },
+      "description": "Stores synchronized student subject marks, term attendance, and remarks."
+    },
+    "/schools/{schoolId}/markEntrySubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/MarkEntrySubmission" },
+      "description": "Stores teacher mark-entry progress and Principal approval decisions."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

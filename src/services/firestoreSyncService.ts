@@ -30,6 +30,8 @@ import {
   DailyAttendanceRecord,
   DevicePresenceRecord,
   LibraryMaterial,
+  MarkEntrySubmission,
+  MarkEntrySubmissionStatus,
   PortalRole,
   SchoolInfo,
   SecurityGatepassLog,
@@ -40,8 +42,11 @@ import {
   StaffCategoryKey,
   StaffLeaveRequest,
   Student,
+  StudentExamRecord,
   StudentFinalMeritSlip,
+  StudentSubjectMark,
 } from '../types';
+import { normalizeBengaliDigits } from '../utils/bengali';
 import { normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
 
 export const DEFAULT_SCHOOL_ID = 'dlikon_academy';
@@ -2750,16 +2755,31 @@ export async function upsertFinalMeritSlipInFirestore(
     payload.section = clampStr(slip.section || student?.section || '', 32);
   }
   if (typeof slip.sem1TotalOverride === 'number' && Number.isFinite(slip.sem1TotalOverride)) {
-    payload.sem1TotalOverride = slip.sem1TotalOverride;
+    payload.sem1TotalOverride = Math.min(10000, Math.max(0, slip.sem1TotalOverride));
   }
   if (typeof slip.sem2TotalOverride === 'number' && Number.isFinite(slip.sem2TotalOverride)) {
-    payload.sem2TotalOverride = slip.sem2TotalOverride;
+    payload.sem2TotalOverride = Math.min(10000, Math.max(0, slip.sem2TotalOverride));
   }
   if (typeof slip.sem3TotalOverride === 'number' && Number.isFinite(slip.sem3TotalOverride)) {
-    payload.sem3TotalOverride = slip.sem3TotalOverride;
+    payload.sem3TotalOverride = Math.min(10000, Math.max(0, slip.sem3TotalOverride));
   }
   if (slip.prepExams && typeof slip.prepExams === 'object') {
-    payload.prepExams = slip.prepExams;
+    const cleanPrep: Record<string, number | null | string> = {};
+    const prepKeys = ['term1Mid1', 'term1Mid2', 'term2Mid1', 'term2Mid2', 'annualMid1', 'annualMid2'] as const;
+    for (const k of prepKeys) {
+      const v = slip.prepExams[k];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        cleanPrep[k] = Math.min(10000, Math.max(0, v));
+      } else if (v === null) {
+        cleanPrep[k] = null;
+      }
+    }
+    if (typeof slip.prepExams.updatedAt === 'string' && slip.prepExams.updatedAt.trim()) {
+      cleanPrep.updatedAt = clampStr(slip.prepExams.updatedAt, 64);
+    }
+    if (Object.keys(cleanPrep).length > 0) {
+      payload.prepExams = cleanPrep;
+    }
   }
   if (slip.meritPositionOverride) {
     payload.meritPositionOverride = clampStr(slip.meritPositionOverride, 32);
@@ -2977,3 +2997,476 @@ export function subscribeCloudFinalMeritSlips(
     unsubGuardianArray();
   };
 }
+
+function toFirestoreAcademicDocId(rawKey: string): string {
+  const input = String(rawKey || '').trim();
+  if (!input) return `doc_${Date.now()}`;
+  const normalizedDigits = normalizeBengaliDigits(input)
+    .replace(/সাধারণ/g, 'gen')
+    .replace(/ক/g, 'ka')
+    .replace(/খ/g, 'kha')
+    .replace(/গ/g, 'ga')
+    .replace(/ঘ/g, 'gha');
+  const ascii = normalizedDigits.replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const needsHash = ascii !== normalizedDigits;
+  if (!needsHash && ascii.length <= 128) {
+    return ascii;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const suffix = `_${(hash >>> 0).toString(36)}`;
+  return safeId(`${ascii.slice(0, Math.max(1, 128 - suffix.length))}${suffix}`);
+}
+
+function sanitizeMarksMapForFirestore(
+  rawMarks: Record<string, StudentSubjectMark> | undefined
+): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  if (!rawMarks || typeof rawMarks !== 'object') return out;
+  const entries = Object.entries(rawMarks).slice(0, 30);
+  for (const [subKey, val] of entries) {
+    if (!subKey || !val || typeof val !== 'object') continue;
+    const cleanSubId = clampStr(val.subjectId || subKey, 64);
+    if (!cleanSubId) continue;
+    const cleanEntry: Record<string, unknown> = {
+      subjectId: cleanSubId,
+      examMarks:
+        typeof val.examMarks === 'number' && Number.isFinite(val.examMarks)
+          ? Math.min(1000, Math.max(0, val.examMarks))
+          : null,
+      calcMarks80:
+        typeof val.calcMarks80 === 'number' && Number.isFinite(val.calcMarks80)
+          ? Math.min(1000, Math.max(0, val.calcMarks80))
+          : null,
+      monthlyMarks20:
+        typeof val.monthlyMarks20 === 'number' && Number.isFinite(val.monthlyMarks20)
+          ? Math.min(100, Math.max(0, val.monthlyMarks20))
+          : null,
+      totalMarks:
+        typeof val.totalMarks === 'number' && Number.isFinite(val.totalMarks)
+          ? Math.min(1000, Math.max(0, val.totalMarks))
+          : null,
+      letterGrade: clampStr(val.letterGrade || 'F', 8),
+      gradePoint:
+        typeof val.gradePoint === 'number' && Number.isFinite(val.gradePoint)
+          ? Math.min(5, Math.max(0, val.gradePoint))
+          : 0,
+    };
+    if (typeof val.updatedAt === 'string' && val.updatedAt.trim()) {
+      cleanEntry.updatedAt = clampStr(val.updatedAt, 64);
+    }
+    if (typeof val.updatedBy === 'string' && val.updatedBy.trim()) {
+      cleanEntry.updatedBy = clampStr(val.updatedBy, 120);
+    }
+    out[cleanSubId] = cleanEntry;
+  }
+  return out;
+}
+
+export async function upsertExamRecordsInFirestore(
+  records: StudentExamRecord[],
+  user: User,
+  schoolInfo: SchoolInfo
+): Promise<{ ok: boolean; writtenCount: number; error?: string }> {
+  if (!user?.emailVerified) {
+    return { ok: false, writtenCount: 0, error: 'Google ক্লাউড সাইন ইন ভেরিফাইড নয়।' };
+  }
+  if (!Array.isArray(records) || records.length === 0) {
+    return { ok: true, writtenCount: 0 };
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { ok: false, writtenCount: 0, error: 'Firebase দৈনিক কোটা সাময়িকভাবে পূর্ণ।' };
+  }
+
+  const deduped = new Map<string, StudentExamRecord>();
+  for (const r of records) {
+    if (!r || !r.id || !r.studentId || !r.examId || !r.academicYear || !r.classId) continue;
+    deduped.set(r.id, r);
+  }
+  const uniqueList = Array.from(deduped.values());
+  if (uniqueList.length === 0) return { ok: true, writtenCount: 0 };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    await ensureSchoolDocument(user, schoolInfo).catch(() => {});
+  }
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(safeId(user.uid));
+  let writtenCount = 0;
+
+  const CHUNK = 12;
+  for (let i = 0; i < uniqueList.length; i += CHUNK) {
+    const slice = uniqueList.slice(i, i + CHUNK);
+    await Promise.all(
+      slice.map(async (rec) => {
+        const docId = toFirestoreAcademicDocId(rec.id);
+        const cleanStudentId = safeId(rec.studentId);
+        const path = `schools/${DEFAULT_SCHOOL_ID}/examRecords/${docId}`;
+        const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'examRecords', docId);
+
+        let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+        try {
+          existingSnap = await getDoc(ref);
+        } catch {
+          existingSnap = null;
+        }
+        const existingData = existingSnap?.exists()
+          ? (existingSnap.data() as Record<string, any>)
+          : undefined;
+
+        const payload: Record<string, any> = {
+          id: docId,
+          recordKey: clampStr(rec.id, 160),
+          studentId: cleanStudentId,
+          examId: clampStr(rec.examId, 64),
+          academicYear: clampStr(rec.academicYear, 24),
+          classId: clampStr(rec.classId, 64),
+          section: clampStr(rec.section || '', 32),
+          marks: sanitizeMarksMapForFirestore(rec.marks),
+          ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : schoolOwnerUid,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (typeof rec.workingDays === 'number' && Number.isFinite(rec.workingDays)) {
+          payload.workingDays = Math.min(366, Math.max(0, Math.round(rec.workingDays)));
+        }
+        if (typeof rec.attendance === 'number' && Number.isFinite(rec.attendance)) {
+          payload.attendance = Math.min(366, Math.max(0, Math.round(rec.attendance)));
+        }
+        if (rec.teacherRemarks !== undefined) {
+          payload.teacherRemarks = clampStr(rec.teacherRemarks, 600);
+        }
+        if (rec.updatedBy) {
+          payload.updatedBy = clampStr(rec.updatedBy, 160);
+        }
+        if (rec.metaUpdatedAt) {
+          payload.metaUpdatedAt = clampStr(rec.metaUpdatedAt, 64);
+        }
+        if (rec.updatedAt) {
+          payload.clientUpdatedAt = clampStr(rec.updatedAt, 64);
+        }
+
+        try {
+          if (existingSnap?.exists()) {
+            await updateDoc(ref, payload);
+          } else {
+            await setDoc(ref, {
+              ...payload,
+              createdAt: serverTimestamp(),
+            });
+          }
+          writtenCount++;
+        } catch (error: any) {
+          if (isQuotaExhaustedError(error)) {
+            markFirestoreWriteQuotaExhausted(error);
+          }
+          handleFirestoreError(
+            error,
+            existingSnap?.exists() ? OperationType.UPDATE : OperationType.CREATE,
+            path
+          );
+        }
+      })
+    );
+  }
+
+  return { ok: true, writtenCount };
+}
+
+export function subscribeCloudExamRecords(
+  user: User,
+  onRecords: (recordsMap: Record<string, StudentExamRecord>, isInitialSnapshot: boolean) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user?.emailVerified) return () => {};
+  const path = `schools/${DEFAULT_SCHOOL_ID}/examRecords`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'examRecords');
+
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const reportSnapshotError = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrappedErr: any) {
+      onError?.(wrappedErr instanceof Error ? wrappedErr : new Error(String(error)));
+    }
+  };
+
+  const mapDoc = (d: any): StudentExamRecord => {
+    const data = d.data();
+    const updatedAtIso =
+      typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt.trim()
+        ? data.clientUpdatedAt
+        : data.updatedAt && typeof data.updatedAt.toDate === 'function'
+        ? data.updatedAt.toDate().toISOString()
+        : undefined;
+    const recordId =
+      typeof data.recordKey === 'string' && data.recordKey.trim()
+        ? data.recordKey
+        : data.id || d.id;
+    return {
+      id: recordId,
+      studentId: data.studentId || '',
+      examId: data.examId || '',
+      academicYear: data.academicYear || '২০২৬',
+      classId: data.classId || '',
+      section: typeof data.section === 'string' ? data.section : '',
+      marks: data.marks && typeof data.marks === 'object' ? data.marks : {},
+      ...(typeof data.workingDays === 'number' ? { workingDays: data.workingDays } : {}),
+      ...(typeof data.attendance === 'number' ? { attendance: data.attendance } : {}),
+      teacherRemarks: typeof data.teacherRemarks === 'string' ? data.teacherRemarks : '',
+      ...(typeof data.updatedBy === 'string' ? { updatedBy: data.updatedBy } : {}),
+      ...(typeof data.metaUpdatedAt === 'string' ? { metaUpdatedAt: data.metaUpdatedAt } : {}),
+      ...(updatedAtIso ? { updatedAt: updatedAtIso } : {}),
+    };
+  };
+
+  const startSub = (isAdminUser: boolean) => {
+    if (cancelled) return;
+    const q = isAdminUser
+      ? query(colRef, limit(500))
+      : query(colRef, where('ownerUid', '==', safeId(user.uid)), limit(500));
+    let isFirst = true;
+    innerUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (cancelled) return;
+        const nextMap: Record<string, StudentExamRecord> = {};
+        for (const d of snapshot.docs) {
+          const rec = mapDoc(d);
+          if (rec.id && rec.studentId) {
+            nextMap[rec.id] = rec;
+          }
+        }
+        onRecords(nextMap, isFirst);
+        isFirst = false;
+      },
+      reportSnapshotError
+    );
+  };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    startSub(true);
+  } else {
+    getDoc(doc(db, 'admins', safeId(user.uid)))
+      .then((snap) => startSub(snap.exists()))
+      .catch(() => startSub(false));
+  }
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
+}
+
+export async function upsertMarkSubmissionsInFirestore(
+  submissions: MarkEntrySubmission[],
+  user: User,
+  schoolInfo: SchoolInfo
+): Promise<{ ok: boolean; writtenCount: number; error?: string }> {
+  if (!user?.emailVerified) {
+    return { ok: false, writtenCount: 0, error: 'Google ক্লাউড সাইন ইন ভেরিফাইড নয়।' };
+  }
+  if (!Array.isArray(submissions) || submissions.length === 0) {
+    return { ok: true, writtenCount: 0 };
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { ok: false, writtenCount: 0, error: 'Firebase দৈনিক কোটা সাময়িকভাবে পূর্ণ।' };
+  }
+
+  const deduped = new Map<string, MarkEntrySubmission>();
+  for (const s of submissions) {
+    if (!s || !s.id || !s.examId || !s.academicYear || !s.classId || !s.subjectId) continue;
+    deduped.set(s.id, s);
+  }
+  const uniqueList = Array.from(deduped.values());
+  if (uniqueList.length === 0) return { ok: true, writtenCount: 0 };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    await ensureSchoolDocument(user, schoolInfo).catch(() => {});
+  }
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(safeId(user.uid));
+  let writtenCount = 0;
+
+  const CHUNK = 12;
+  for (let i = 0; i < uniqueList.length; i += CHUNK) {
+    const slice = uniqueList.slice(i, i + CHUNK);
+    await Promise.all(
+      slice.map(async (sub) => {
+        const docId = toFirestoreAcademicDocId(sub.id);
+        const path = `schools/${DEFAULT_SCHOOL_ID}/markEntrySubmissions/${docId}`;
+        const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'markEntrySubmissions', docId);
+
+        let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+        try {
+          existingSnap = await getDoc(ref);
+        } catch {
+          existingSnap = null;
+        }
+        const existingData = existingSnap?.exists()
+          ? (existingSnap.data() as Record<string, any>)
+          : undefined;
+
+        const validStatus: MarkEntrySubmissionStatus =
+          sub.status === 'approved' || sub.status === 'disapproved'
+            ? sub.status
+            : 'pending_approval';
+
+        const payload: Record<string, any> = {
+          id: docId,
+          submissionKey: clampStr(sub.id, 200),
+          examId: clampStr(sub.examId, 64),
+          academicYear: clampStr(sub.academicYear, 24),
+          classId: clampStr(sub.classId, 64),
+          section: clampStr(sub.section || '', 32),
+          subjectId: clampStr(sub.subjectId, 64),
+          teacherStaffId: clampStr(sub.teacherStaffId || '', 128),
+          teacherNameBn: clampStr(sub.teacherNameBn || 'শিক্ষক', 160),
+          enteredCount: Math.min(10000, Math.max(0, Math.round(Number(sub.enteredCount) || 0))),
+          totalStudents: Math.min(10000, Math.max(0, Math.round(Number(sub.totalStudents) || 0))),
+          status: validStatus,
+          submittedAt: clampStr(sub.submittedAt || new Date().toISOString(), 64),
+          ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : schoolOwnerUid,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (sub.subjectNameBn) payload.subjectNameBn = clampStr(sub.subjectNameBn, 120);
+        if (sub.classNameBn) payload.classNameBn = clampStr(sub.classNameBn, 80);
+        if (sub.examNameBn) payload.examNameBn = clampStr(sub.examNameBn, 120);
+        if (sub.teacherStaffCode) payload.teacherStaffCode = clampStr(sub.teacherStaffCode, 64);
+        if (sub.updatedAt) payload.clientUpdatedAt = clampStr(sub.updatedAt, 64);
+        if (sub.teacherNote !== undefined) payload.teacherNote = clampStr(sub.teacherNote, 500);
+        if (sub.principalDecisionAt) payload.principalDecisionAt = clampStr(sub.principalDecisionAt, 64);
+        if (sub.principalNameBn) payload.principalNameBn = clampStr(sub.principalNameBn, 160);
+        if (sub.principalStaffCode) payload.principalStaffCode = clampStr(sub.principalStaffCode, 64);
+        if (sub.principalComment !== undefined) payload.principalComment = clampStr(sub.principalComment, 600);
+
+        try {
+          if (existingSnap?.exists()) {
+            await updateDoc(ref, payload);
+          } else {
+            await setDoc(ref, {
+              ...payload,
+              createdAt: serverTimestamp(),
+            });
+          }
+          writtenCount++;
+        } catch (error: any) {
+          if (isQuotaExhaustedError(error)) {
+            markFirestoreWriteQuotaExhausted(error);
+          }
+          handleFirestoreError(
+            error,
+            existingSnap?.exists() ? OperationType.UPDATE : OperationType.CREATE,
+            path
+          );
+        }
+      })
+    );
+  }
+
+  return { ok: true, writtenCount };
+}
+
+export function subscribeCloudMarkEntrySubmissions(
+  user: User,
+  onSubmissions: (subsMap: Record<string, MarkEntrySubmission>, isInitialSnapshot: boolean) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user?.emailVerified) return () => {};
+  const path = `schools/${DEFAULT_SCHOOL_ID}/markEntrySubmissions`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'markEntrySubmissions');
+
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const reportSnapshotError = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrappedErr: any) {
+      onError?.(wrappedErr instanceof Error ? wrappedErr : new Error(String(error)));
+    }
+  };
+
+  const mapDoc = (d: any): MarkEntrySubmission => {
+    const data = d.data();
+    const updatedAtIso =
+      typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt.trim()
+        ? data.clientUpdatedAt
+        : data.updatedAt && typeof data.updatedAt.toDate === 'function'
+        ? data.updatedAt.toDate().toISOString()
+        : new Date().toISOString();
+    const subKey =
+      typeof data.submissionKey === 'string' && data.submissionKey.trim()
+        ? data.submissionKey
+        : data.id || d.id;
+    const statusVal: MarkEntrySubmissionStatus =
+      data.status === 'approved' || data.status === 'disapproved'
+        ? data.status
+        : 'pending_approval';
+    return {
+      id: subKey,
+      examId: data.examId || '',
+      academicYear: data.academicYear || '২০২৬',
+      classId: data.classId || '',
+      section: typeof data.section === 'string' ? data.section : '',
+      subjectId: data.subjectId || '',
+      ...(typeof data.subjectNameBn === 'string' ? { subjectNameBn: data.subjectNameBn } : {}),
+      ...(typeof data.classNameBn === 'string' ? { classNameBn: data.classNameBn } : {}),
+      ...(typeof data.examNameBn === 'string' ? { examNameBn: data.examNameBn } : {}),
+      teacherStaffId: data.teacherStaffId || '',
+      ...(typeof data.teacherStaffCode === 'string' ? { teacherStaffCode: data.teacherStaffCode } : {}),
+      teacherNameBn: data.teacherNameBn || 'শিক্ষক',
+      enteredCount: typeof data.enteredCount === 'number' ? data.enteredCount : 0,
+      totalStudents: typeof data.totalStudents === 'number' ? data.totalStudents : 0,
+      status: statusVal,
+      submittedAt: data.submittedAt || updatedAtIso,
+      updatedAt: updatedAtIso,
+      ...(typeof data.teacherNote === 'string' ? { teacherNote: data.teacherNote } : {}),
+      ...(typeof data.principalDecisionAt === 'string' ? { principalDecisionAt: data.principalDecisionAt } : {}),
+      ...(typeof data.principalNameBn === 'string' ? { principalNameBn: data.principalNameBn } : {}),
+      ...(typeof data.principalStaffCode === 'string' ? { principalStaffCode: data.principalStaffCode } : {}),
+      ...(typeof data.principalComment === 'string' ? { principalComment: data.principalComment } : {}),
+    };
+  };
+
+  const startSub = (isAdminUser: boolean) => {
+    if (cancelled) return;
+    const q = isAdminUser
+      ? query(colRef, limit(500))
+      : query(colRef, where('ownerUid', '==', safeId(user.uid)), limit(500));
+    let isFirst = true;
+    innerUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (cancelled) return;
+        const nextMap: Record<string, MarkEntrySubmission> = {};
+        for (const d of snapshot.docs) {
+          const sub = mapDoc(d);
+          if (sub.id && sub.examId && sub.classId && sub.subjectId) {
+            nextMap[sub.id] = sub;
+          }
+        }
+        onSubmissions(nextMap, isFirst);
+        isFirst = false;
+      },
+      reportSnapshotError
+    );
+  };
+
+  if (user.email === BOOTSTRAP_ADMIN_EMAIL) {
+    startSub(true);
+  } else {
+    getDoc(doc(db, 'admins', safeId(user.uid)))
+      .then((snap) => startSub(snap.exists()))
+      .catch(() => startSub(false));
+  }
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
+}
+

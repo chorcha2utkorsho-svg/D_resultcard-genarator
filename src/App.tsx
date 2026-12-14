@@ -858,29 +858,61 @@ function MainContent() {
     syncHealth,
   ]);
 
-  // Verify Official session token against active server API (clears stale/expired tokens cleanly without logging out tokenless fallback sessions)
+  // Verify Official & Employee session tokens against active server API (clears stale/expired tokens cleanly while keeping pending offline mark queue intact)
   useEffect(() => {
-    if (!authSession || authSession.role !== 'official' || !authSession.sessionToken) return;
+    if (!authSession || (authSession.role !== 'official' && authSession.role !== 'employee') || !authSession.sessionToken) {
+      return;
+    }
     let active = true;
     safeFetchJson(
-      '/api/auth/verify-official-session',
+      '/api/auth/verify-staff-session',
       {
-        headers: getOfficialAuthHeaders(),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSession.sessionToken}`,
+        },
       },
       10000
     ).then((res) => {
       if (!active || !res.reachable || res.status !== 401) return;
-      setAuthSession(null);
-      try {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-      } catch {
-        // Ignore storage error
-      }
+      void unlockDeviceFromAccount({ keepSession: false }).finally(() => {
+        if (!active) return;
+        setIsDeviceLocked(false);
+        setAuthSession(null);
+        setPreferStudentPortalOnLogin(false);
+        try {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+        } catch {
+          // Ignore storage error
+        }
+      });
     });
     return () => {
       active = false;
     };
   }, [authSession?.role, authSession?.accountId, authSession?.sessionToken]);
+
+  // Allow MarkEntryView / staff panels to trigger one-click re-login on 401 without wiping queued local marks
+  useEffect(() => {
+    const handleRequestStaffReauth = () => {
+      void unlockDeviceFromAccount({ keepSession: false }).finally(() => {
+        setIsDeviceLocked(false);
+        setAuthSession(null);
+        setPreferStudentPortalOnLogin(false);
+        setCurrentTab('dashboard');
+        setIsSettingsOpen(false);
+        try {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+        } catch {
+          // Ignore storage error
+        }
+      });
+    };
+    window.addEventListener('dlikon-request-staff-reauth', handleRequestStaffReauth);
+    return () => {
+      window.removeEventListener('dlikon-request-staff-reauth', handleRequestStaffReauth);
+    };
+  }, []);
 
   // Permanent multi-role device lock restore from IndexedDB / localStorage
   useEffect(() => {

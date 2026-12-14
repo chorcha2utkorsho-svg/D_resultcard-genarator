@@ -179,8 +179,9 @@ export function getOfficialAuthHeaders(): Record<string, string> {
         return headers;
       }
     }
-    const lockedRaw = localStorage.getItem('dlikon_locked_device_v1');
-    if (lockedRaw) {
+    for (const lockKey of ['dlikon_locked_device_v2', 'dlikon_locked_device_v1']) {
+      const lockedRaw = localStorage.getItem(lockKey);
+      if (!lockedRaw) continue;
       const lockedParsed = JSON.parse(lockedRaw);
       const lockedSession = lockedParsed?.session;
       if (
@@ -189,6 +190,7 @@ export function getOfficialAuthHeaders(): Record<string, string> {
         lockedSession.sessionToken
       ) {
         headers.Authorization = `Bearer ${lockedSession.sessionToken}`;
+        return headers;
       }
     }
   } catch {
@@ -212,8 +214,9 @@ export function getStaffOrOfficialAuthHeaders(): Record<string, string> {
         return headers;
       }
     }
-    const lockedRaw = localStorage.getItem('dlikon_locked_device_v1');
-    if (lockedRaw) {
+    for (const lockKey of ['dlikon_locked_device_v2', 'dlikon_locked_device_v1']) {
+      const lockedRaw = localStorage.getItem(lockKey);
+      if (!lockedRaw) continue;
       const lockedParsed = JSON.parse(lockedRaw);
       const lockedSession = lockedParsed?.session;
       if (
@@ -222,6 +225,7 @@ export function getStaffOrOfficialAuthHeaders(): Record<string, string> {
         lockedSession.sessionToken
       ) {
         headers.Authorization = `Bearer ${lockedSession.sessionToken}`;
+        return headers;
       }
     }
   } catch {

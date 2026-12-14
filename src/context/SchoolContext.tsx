@@ -235,6 +235,52 @@ export interface PendingMarkDelta {
 
 const PENDING_MARKS_QUEUE_KEY = 'dlikon_pending_marks_queue_v1';
 
+function isValidPendingMarkDelta(item: any): item is PendingMarkDelta {
+  if (!item || typeof item !== 'object') return false;
+  const key = typeof item.key === 'string' ? item.key.trim() : '';
+  const studentId = typeof item.studentId === 'string' ? item.studentId.trim() : '';
+  const examId = typeof item.examId === 'string' ? item.examId.trim() : '';
+  const academicYear = typeof item.academicYear === 'string' ? item.academicYear.trim() : '';
+  const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
+  if (!key || !studentId || !examId || !academicYear || !classId) return false;
+
+  const subjectId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
+  const hasValidMarkData = Boolean(
+    subjectId &&
+      item.markData &&
+      typeof item.markData === 'object' &&
+      (item.markData.examMarks !== undefined || item.markData.monthlyMarks20 !== undefined)
+  );
+
+  const hasValidMeta = Boolean(
+    item.meta &&
+      typeof item.meta === 'object' &&
+      ((item.meta.workingDays !== undefined && Number.isFinite(Number(item.meta.workingDays))) ||
+        (item.meta.attendance !== undefined && Number.isFinite(Number(item.meta.attendance))) ||
+        typeof item.meta.teacherRemarks === 'string')
+  );
+
+  return hasValidMarkData || hasValidMeta;
+}
+
+function normalizePendingMarkDelta(item: PendingMarkDelta): PendingMarkDelta {
+  return {
+    ...item,
+    key: item.key.trim(),
+    recordId:
+      (typeof item.recordId === 'string' && item.recordId.trim()) ||
+      `${item.studentId.trim()}_${item.examId.trim()}_${item.academicYear.trim()}`,
+    studentId: item.studentId.trim(),
+    examId: item.examId.trim(),
+    academicYear: item.academicYear.trim(),
+    classId: item.classId.trim(),
+    section: typeof item.section === 'string' ? item.section.trim() : '',
+    ...(typeof item.subjectId === 'string' && item.subjectId.trim()
+      ? { subjectId: item.subjectId.trim() }
+      : {}),
+  };
+}
+
 function readInitialPendingMarksQueue(): Map<string, PendingMarkDelta> {
   const map = new Map<string, PendingMarkDelta>();
   if (typeof window === 'undefined') return map;
@@ -244,8 +290,9 @@ function readInitialPendingMarksQueue(): Map<string, PendingMarkDelta> {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       for (const item of parsed) {
-        if (item && typeof item === 'object' && typeof item.key === 'string' && item.key) {
-          map.set(item.key, item);
+        if (isValidPendingMarkDelta(item)) {
+          const normalized = normalizePendingMarkDelta(item);
+          map.set(normalized.key, normalized);
         }
       }
     }
@@ -263,8 +310,9 @@ function getActiveActorDisplayName(): string {
       const parsed = JSON.parse(raw);
       if (parsed?.displayName) return String(parsed.displayName);
     }
-    const lockedRaw = localStorage.getItem('dlikon_locked_device_v1');
-    if (lockedRaw) {
+    for (const lockKey of ['dlikon_locked_device_v2', 'dlikon_locked_device_v1']) {
+      const lockedRaw = localStorage.getItem(lockKey);
+      if (!lockedRaw) continue;
       const locked = JSON.parse(lockedRaw);
       if (locked?.session?.displayName) return String(locked.session.displayName);
     }
@@ -6135,10 +6183,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       suppressNextAutoPushRef.current = false;
       return;
     }
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const timer = setTimeout(() => {
+      if (isFlushingMarksRef.current) {
+        retryTimer = setTimeout(() => {
+          if (!isFlushingMarksRef.current) pushToServer();
+        }, 2000);
+        return;
+      }
       pushToServer();
     }, 1000);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [
     students,
     classes,
@@ -7299,18 +7357,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       // Prune any invalid/corrupt queued deltas so they can never wedge valid entries
       let prunedInvalid = false;
-      for (const [k, item] of pendingMarksQueueRef.current.entries()) {
-        const hasValidIds = Boolean(
-          item &&
-            item.studentId &&
-            item.examId &&
-            item.academicYear &&
-            item.classId &&
-            ((item.subjectId && item.markData) || item.meta)
-        );
-        if (!hasValidIds) {
+      for (const [k, rawItem] of pendingMarksQueueRef.current.entries()) {
+        if (!isValidPendingMarkDelta(rawItem)) {
           pendingMarksQueueRef.current.delete(k);
           prunedInvalid = true;
+        } else {
+          const normalized = normalizePendingMarkDelta(rawItem);
+          if (normalized.key !== k || normalized.studentId !== rawItem.studentId || normalized.classId !== rawItem.classId) {
+            pendingMarksQueueRef.current.delete(k);
+            pendingMarksQueueRef.current.set(normalized.key, normalized);
+            prunedInvalid = true;
+          }
         }
       }
       if (prunedInvalid) {
@@ -7333,44 +7390,69 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const snapRecords = latestStateRef.current.examRecords || {};
         const snapClasses = latestStateRef.current.classes || [];
         const byRecordId = new Map<string, StudentExamRecord>();
+        const actorDisplay = getActiveActorDisplayName();
         for (const delta of batch) {
           if (!delta.recordId || !delta.studentId || !delta.examId || !delta.academicYear || !delta.classId) {
             continue;
           }
-          const existing = byRecordId.get(delta.recordId) || snapRecords[delta.recordId];
-          if (existing) {
-            byRecordId.set(delta.recordId, existing);
-            continue;
-          }
-          const clsObj = snapClasses.find((c) => c.id === delta.classId);
-          const subObj = delta.subjectId
-            ? clsObj?.defaultSubjects.find((s) => s.id === delta.subjectId) || null
-            : null;
-          const marksMap: Record<string, StudentSubjectMark> = {};
-          if (delta.subjectId && delta.markData) {
-            marksMap[delta.subjectId] = normalizeAndComputeSubjectMark({
-              subjectId: delta.subjectId,
-              examMarks: delta.markData.examMarks ?? null,
-              monthlyMarks20: delta.markData.monthlyMarks20 ?? null,
-              subject: subObj,
-              updatedAt: delta.markData.updatedAt,
-              updatedBy: getActiveActorDisplayName(),
-            });
-          }
-          byRecordId.set(delta.recordId, {
+          const base = byRecordId.get(delta.recordId) || snapRecords[delta.recordId] || {
             id: delta.recordId,
             studentId: delta.studentId,
             examId: delta.examId,
             academicYear: delta.academicYear,
             classId: delta.classId,
             section: delta.section || '',
-            marks: marksMap,
-            ...(delta.meta?.workingDays !== undefined ? { workingDays: delta.meta.workingDays } : {}),
-            ...(delta.meta?.attendance !== undefined ? { attendance: delta.meta.attendance } : {}),
-            teacherRemarks: delta.meta?.teacherRemarks || '',
-            ...(delta.meta?.metaUpdatedAt ? { metaUpdatedAt: delta.meta.metaUpdatedAt } : {}),
+            marks: {},
+            teacherRemarks: '',
+          };
+          const clsObj = snapClasses.find((c) => c.id === delta.classId);
+          const subObj = delta.subjectId
+            ? clsObj?.defaultSubjects.find((s) => s.id === delta.subjectId) || null
+            : null;
+          const nextMarks: Record<string, StudentSubjectMark> = {
+            ...(base.marks && typeof base.marks === 'object' ? base.marks : {}),
+          };
+          if (delta.subjectId && delta.markData) {
+            const prevSub = nextMarks[delta.subjectId];
+            nextMarks[delta.subjectId] = normalizeAndComputeSubjectMark({
+              subjectId: delta.subjectId,
+              examMarks: delta.markData.examMarks ?? prevSub?.examMarks ?? null,
+              monthlyMarks20: delta.markData.monthlyMarks20 ?? prevSub?.monthlyMarks20 ?? null,
+              subject: subObj,
+              updatedAt: delta.markData.updatedAt || prevSub?.updatedAt,
+              updatedBy: actorDisplay,
+            });
+          }
+          byRecordId.set(delta.recordId, {
+            ...base,
+            id: delta.recordId,
+            studentId: delta.studentId,
+            examId: delta.examId,
+            academicYear: delta.academicYear,
+            classId: delta.classId,
+            section: delta.section || base.section || '',
+            marks: nextMarks,
+            ...(delta.meta?.workingDays !== undefined
+              ? { workingDays: delta.meta.workingDays }
+              : base.workingDays !== undefined
+              ? { workingDays: base.workingDays }
+              : {}),
+            ...(delta.meta?.attendance !== undefined
+              ? { attendance: delta.meta.attendance }
+              : base.attendance !== undefined
+              ? { attendance: base.attendance }
+              : {}),
+            teacherRemarks:
+              delta.meta?.teacherRemarks !== undefined
+                ? delta.meta.teacherRemarks
+                : base.teacherRemarks || '',
+            ...(delta.meta?.metaUpdatedAt
+              ? { metaUpdatedAt: delta.meta.metaUpdatedAt }
+              : base.metaUpdatedAt
+              ? { metaUpdatedAt: base.metaUpdatedAt }
+              : {}),
             updatedAt: new Date().toISOString(),
-            updatedBy: getActiveActorDisplayName(),
+            updatedBy: actorDisplay,
           });
         }
         return Array.from(byRecordId.values());
@@ -7530,17 +7612,33 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (parsed.status === 401) {
                 const errMsg =
                   parsed.data?.message ||
-                  'লগইন সেশন যাচাই হয়নি — অনুগ্রহ করে এক বার লগআউট করে পুনরায় সাইন ইন করে আবার সেভ করুন।';
+                  'লগইন সেশন যাচাই হয়নি — অনুগ্রহ করে পুনরায় লগইন করে আবার সিঙ্ক করুন।';
                 setMarksSyncFailureKind('auth_token');
                 setMarksSyncStatus('error');
                 setMarksSyncError(errMsg);
                 return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'auth_token' };
               }
 
+              if (parsed.status === 400 && parsed.data?.code === 'NO_VALID_RECORDS') {
+                // Drop invalid/malformed batch entries so remaining valid entries can proceed cleanly
+                clearProcessedBatch();
+                if (pendingMarksQueueRef.current.size > 0) {
+                  continue;
+                }
+                const errMsg =
+                  parsed.data?.message ||
+                  'পুরনো বা অসম্পূর্ণ এন্ট্রিগুলো বাদ দেওয়া হয়েছে; নতুন এন্ট্রি স্বাভাবিকভাবে সেভ হবে।';
+                setMarksSyncFailureKind(null);
+                setMarksSyncStatus(totalSaved > 0 ? 'synced' : 'idle');
+                setMarksSyncError(null);
+                return { ok: totalSaved > 0, savedCount: totalSaved, message: errMsg };
+              }
+
+              const statusTag = parsed.status ? ` (HTTP ${parsed.status})` : '';
               const errMsg =
-                parsed.data?.message ||
-                parsed.error ||
-                'সার্ভারে নম্বর পাঠানো যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।';
+                (parsed.data?.message ||
+                  parsed.error ||
+                  'সার্ভারে নম্বর পাঠানো যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।') + statusTag;
               setMarksSyncFailureKind('server');
               setMarksSyncStatus('error');
               setMarksSyncError(errMsg);
@@ -7748,6 +7846,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? markData.monthlyMarks20
         : existingSubSnapshot?.monthlyMarks20 ?? null;
 
+    if (hasSubjectMarkPatch || hasMetaPatch) {
+      suppressNextAutoPushRef.current = true;
+    }
+
     setExamRecords((prev) => {
       const existing = prev[recordId] || {
         id: recordId,
@@ -7875,6 +7977,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId) || null;
     const nowIso = new Date().toISOString();
     const actorName = getActiveActorDisplayName();
+
+    if (studentMarks.length > 0) {
+      suppressNextAutoPushRef.current = true;
+    }
 
     setExamRecords((prev) => {
       const nextRecords = { ...prev };
@@ -8374,6 +8480,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const nowIso = new Date().toISOString();
     const actorName = getActiveActorDisplayName();
     const deltas: PendingMarkDelta[] = [];
+
+    if (entries.some((e) => Boolean(e?.studentId))) {
+      suppressNextAutoPushRef.current = true;
+    }
 
     setExamRecords((prev) => {
       const next = { ...prev };

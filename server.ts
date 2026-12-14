@@ -3808,6 +3808,22 @@ async function startServer() {
     }
   });
 
+  // 0b) Verify Staff or Official Session Token validity (used by teachers & staff before syncing marks)
+  app.get('/api/auth/verify-staff-session', (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'STAFF_AUTH_REQUIRED', message: authCheck.message });
+      }
+      return res.json({ success: true, accountId: authCheck.accountId, role: authCheck.role });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Staff session check error' });
+    }
+  });
+
   // ==================== INVITE-ONLY ISOLATED SIGNUP SYSTEM ====================
   // 1) Admin List Invites
   app.get('/api/auth/invites', (req, res) => {
@@ -5547,16 +5563,22 @@ async function startServer() {
         });
       }
 
-      const updatesRaw = req.body?.updates;
+      const updatesRaw = Array.isArray(req.body?.updates)
+        ? req.body.updates
+        : Array.isArray(req.body?.entries)
+        ? req.body.entries
+        : null;
       if (!Array.isArray(updatesRaw) || updatesRaw.length === 0) {
         return res.status(400).json({
           success: false,
+          code: 'EMPTY_UPDATES',
           message: 'কমপক্ষে একটি নম্বরের আপডেট প্রয়োজন।',
         });
       }
       if (updatesRaw.length > 500) {
         return res.status(400).json({
           success: false,
+          code: 'BATCH_LIMIT_EXCEEDED',
           message: 'একবারে সর্বোচ্চ ৫০০টি এন্ট্রি পাঠানো যাবে।',
         });
       }
@@ -5691,6 +5713,7 @@ async function startServer() {
       if (Object.keys(changedRecords).length === 0) {
         return res.status(400).json({
           success: false,
+          code: 'NO_VALID_RECORDS',
           message: 'কোনো বৈধ নম্বর ডেটা পাওয়া যায়নি।',
         });
       }

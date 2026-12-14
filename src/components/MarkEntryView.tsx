@@ -1027,6 +1027,18 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                   <span>সেশন রিফ্রেশ ও সিঙ্ক</span>
                 </button>
               )}
+              {marksSyncFailureKind === 'auth_token' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('dlikon-request-staff-reauth'));
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>পুনরায় লগইন ও সিঙ্ক</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExplicitSaveAndSync}

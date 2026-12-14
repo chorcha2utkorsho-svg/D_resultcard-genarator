@@ -277,6 +277,21 @@ export async function unlockDeviceFromAccount(options?: { keepSession?: boolean 
   const keepSession = Boolean(options?.keepSession);
   if (typeof window !== 'undefined') {
     try {
+      if (keepSession) {
+        const snap = getLockedDeviceSnapshotSync();
+        if (snap?.session) {
+          let existingParsed: any = null;
+          try {
+            const rawSess = localStorage.getItem(SESSION_STORAGE_KEY);
+            if (rawSess) existingParsed = JSON.parse(rawSess);
+          } catch {
+            // Ignore
+          }
+          if (!existingParsed || (!existingParsed.sessionToken && snap.session.sessionToken)) {
+            localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(snap.session));
+          }
+        }
+      }
       localStorage.setItem(EXPLICITLY_UNLOCKED_KEY, '1');
       localStorage.removeItem(LOCKED_DEVICE_SNAPSHOT_KEY);
       localStorage.removeItem(LOCKED_STUDENT_STORAGE_KEY);

@@ -49,11 +49,13 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     examRecords,
     marksSyncStatus,
     pendingMarksCount,
+    quarantinedMarksCount,
     marksSyncError,
     marksSyncFailureKind,
     lastMarksSyncedAt,
     lastRemoteMarksUpdate,
     flushPendingMarksSync,
+    exportPendingMarksBackup,
     saveMarkRecord,
     bulkSaveSubjectMarks,
     saveDailyAttendance,
@@ -1046,6 +1048,15 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               >
                 এখনই পুনরায় সিঙ্ক করুন
               </button>
+              {(pendingMarksCount > 0 || quarantinedMarksCount > 0) && (
+                <button
+                  type="button"
+                  onClick={() => exportPendingMarksBackup()}
+                  className="px-3 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold cursor-pointer"
+                >
+                  ব্যাকআপ ডাউনলোড (JSON)
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -234,50 +234,166 @@ export interface PendingMarkDelta {
 }
 
 const PENDING_MARKS_QUEUE_KEY = 'dlikon_pending_marks_queue_v1';
+const FAILED_MARKS_BACKUP_KEY = 'dlikon_failed_marks_backup_v1';
+const SAFE_MARKS_BATCH_SIZE = 50;
 
-function isValidPendingMarkDelta(item: any): item is PendingMarkDelta {
-  if (!item || typeof item !== 'object') return false;
-  const key = typeof item.key === 'string' ? item.key.trim() : '';
-  const studentId = typeof item.studentId === 'string' ? item.studentId.trim() : '';
-  const examId = typeof item.examId === 'string' ? item.examId.trim() : '';
-  const academicYear = typeof item.academicYear === 'string' ? item.academicYear.trim() : '';
-  const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
-  if (!key || !studentId || !examId || !academicYear || !classId) return false;
-
-  const subjectId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
-  const hasValidMarkData = Boolean(
-    subjectId &&
-      item.markData &&
-      typeof item.markData === 'object' &&
-      (item.markData.examMarks !== undefined || item.markData.monthlyMarks20 !== undefined)
-  );
-
-  const hasValidMeta = Boolean(
-    item.meta &&
-      typeof item.meta === 'object' &&
-      ((item.meta.workingDays !== undefined && Number.isFinite(Number(item.meta.workingDays))) ||
-        (item.meta.attendance !== undefined && Number.isFinite(Number(item.meta.attendance))) ||
-        typeof item.meta.teacherRemarks === 'string')
-  );
-
-  return hasValidMarkData || hasValidMeta;
+const BN_DIGIT_CHARS = '০১২৩৪৫৬৭৮৯';
+function normalizeDigitsForSync(val: any): string {
+  const raw = typeof val === 'string' || typeof val === 'number' ? String(val) : '';
+  return raw.replace(/[০-৯]/g, (ch) => String(BN_DIGIT_CHARS.indexOf(ch)));
 }
 
-function normalizePendingMarkDelta(item: PendingMarkDelta): PendingMarkDelta {
+function parseOptionalMarkNum(val: any): number | null | undefined {
+  if (val === undefined) return undefined;
+  if (val === null || val === '') return null;
+  const cleaned = normalizeDigitsForSync(val).trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function readQuarantinedMarksBackup(): Array<{ item: any; reason: string; backedUpAt: string }> {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(FAILED_MARKS_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendQuarantinedMarkBackup(item: any, reason: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const existing = readQuarantinedMarksBackup();
+    existing.push({
+      item,
+      reason: String(reason || 'HTTP 400'),
+      backedUpAt: new Date().toISOString(),
+    });
+    const capped = existing.slice(-2000);
+    localStorage.setItem(FAILED_MARKS_BACKUP_KEY, JSON.stringify(capped));
+    return capped.length;
+  } catch {
+    return 0;
+  }
+}
+
+function repairAndNormalizePendingDelta(
+  raw: any,
+  studentsList?: Student[],
+  examTermsList?: ExamTerm[],
+  defaultYear = '2026'
+): PendingMarkDelta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const str = (v: any) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+
+  let studentId = str(raw.studentId);
+  let examId = str(raw.examId);
+  let academicYear = str(raw.academicYear);
+  let classId = str(raw.classId);
+  let section = str(raw.section);
+  let subjectId = str(raw.subjectId);
+
+  const rawKey = str(raw.key);
+  const keyParts = rawKey.includes('::') ? rawKey.split('::') : [];
+  const rawRecordId = str(raw.recordId) || keyParts[0] || '';
+  if (!subjectId && keyParts[1] && keyParts[1] !== '__meta__') {
+    subjectId = keyParts[1].trim();
+  }
+
+  if (rawRecordId && (!studentId || !examId || !academicYear)) {
+    const knownExam = Array.isArray(examTermsList)
+      ? examTermsList.find((t) => t?.id && rawRecordId.includes(`_${t.id.trim()}_`))
+      : undefined;
+    if (knownExam) {
+      const token = `_${knownExam.id.trim()}_`;
+      const idx = rawRecordId.indexOf(token);
+      if (!studentId) studentId = rawRecordId.slice(0, idx).trim();
+      if (!examId) examId = knownExam.id.trim();
+      if (!academicYear) academicYear = rawRecordId.slice(idx + token.length).trim();
+    } else {
+      const parts = rawRecordId.split('_');
+      if (parts.length >= 3) {
+        if (!academicYear) academicYear = parts[parts.length - 1].trim();
+        if (!examId) examId = parts[parts.length - 2].trim();
+        if (!studentId) studentId = parts.slice(0, parts.length - 2).join('_').trim();
+      }
+    }
+  }
+
+  if (!academicYear) academicYear = str(defaultYear) || '2026';
+  if (studentId && Array.isArray(studentsList)) {
+    const stu = studentsList.find((s) => s && s.id === studentId);
+    if (stu) {
+      if (!classId && stu.classId) classId = str(stu.classId);
+      if (!section && stu.section) section = str(stu.section);
+    }
+  }
+
+  if (!studentId || !examId || !academicYear || !classId) return null;
+
+  const markSrc =
+    raw.markData && typeof raw.markData === 'object'
+      ? raw.markData
+      : raw.marks && typeof raw.marks === 'object'
+      ? raw.marks
+      : null;
+
+  let normalizedMarkData: PendingMarkDelta['markData'] | undefined;
+  if (subjectId && markSrc) {
+    const parsedExam = parseOptionalMarkNum(
+      markSrc.examMarks !== undefined ? markSrc.examMarks : markSrc.obtainedMarks
+    );
+    const parsedMonthly = parseOptionalMarkNum(markSrc.monthlyMarks20);
+    if (parsedExam !== undefined || parsedMonthly !== undefined) {
+      normalizedMarkData = {
+        ...(parsedExam !== undefined ? { examMarks: parsedExam } : {}),
+        ...(parsedMonthly !== undefined ? { monthlyMarks20: parsedMonthly } : {}),
+        updatedAt: typeof markSrc.updatedAt === 'string' && markSrc.updatedAt ? markSrc.updatedAt : new Date().toISOString(),
+      };
+    }
+  }
+
+  let normalizedMeta: PendingMarkDelta['meta'] | undefined;
+  if (raw.meta && typeof raw.meta === 'object') {
+    const workingDays = parseOptionalMarkNum(raw.meta.workingDays);
+    const attendance = parseOptionalMarkNum(raw.meta.attendance);
+    const hasRemarks = typeof raw.meta.teacherRemarks === 'string';
+    if (
+      (workingDays !== undefined && workingDays !== null) ||
+      (attendance !== undefined && attendance !== null) ||
+      hasRemarks
+    ) {
+      normalizedMeta = {
+        ...(workingDays !== undefined && workingDays !== null ? { workingDays } : {}),
+        ...(attendance !== undefined && attendance !== null ? { attendance } : {}),
+        ...(hasRemarks ? { teacherRemarks: String(raw.meta.teacherRemarks) } : {}),
+        metaUpdatedAt:
+          typeof raw.meta.metaUpdatedAt === 'string' && raw.meta.metaUpdatedAt
+            ? raw.meta.metaUpdatedAt
+            : new Date().toISOString(),
+      };
+    }
+  }
+
+  if (!normalizedMarkData && !normalizedMeta) return null;
+
+  const recordId = `${studentId}_${examId}_${academicYear}`;
+  const key = rawKey || `${recordId}::${normalizedMarkData && subjectId ? subjectId : '__meta__'}`;
+
   return {
-    ...item,
-    key: item.key.trim(),
-    recordId:
-      (typeof item.recordId === 'string' && item.recordId.trim()) ||
-      `${item.studentId.trim()}_${item.examId.trim()}_${item.academicYear.trim()}`,
-    studentId: item.studentId.trim(),
-    examId: item.examId.trim(),
-    academicYear: item.academicYear.trim(),
-    classId: item.classId.trim(),
-    section: typeof item.section === 'string' ? item.section.trim() : '',
-    ...(typeof item.subjectId === 'string' && item.subjectId.trim()
-      ? { subjectId: item.subjectId.trim() }
-      : {}),
+    key,
+    recordId,
+    studentId,
+    examId,
+    academicYear,
+    classId,
+    section,
+    ...(normalizedMarkData && subjectId ? { subjectId, markData: normalizedMarkData } : {}),
+    ...(normalizedMeta ? { meta: normalizedMeta } : {}),
   };
 }
 
@@ -290,9 +406,15 @@ function readInitialPendingMarksQueue(): Map<string, PendingMarkDelta> {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       for (const item of parsed) {
-        if (isValidPendingMarkDelta(item)) {
-          const normalized = normalizePendingMarkDelta(item);
-          map.set(normalized.key, normalized);
+        const repaired = repairAndNormalizePendingDelta(item);
+        if (repaired) {
+          map.set(repaired.key, repaired);
+        } else if (item && typeof item === 'object') {
+          // Keep raw item in queue so runtime repair with full students/examTerms can try again without losing data
+          const fallbackKey =
+            (typeof item.key === 'string' && item.key.trim()) ||
+            `legacy_${map.size}_${Date.now()}`;
+          map.set(fallbackKey, { ...item, key: fallbackKey });
         }
       }
     }
@@ -371,12 +493,14 @@ interface SchoolContextType {
   marksSyncStatus: 'idle' | 'pending' | 'syncing' | 'synced' | 'error';
   marksSyncFailureKind: 'auth_redirect' | 'auth_token' | 'static_no_cloud' | 'network' | 'server' | null;
   pendingMarksCount: number;
+  quarantinedMarksCount: number;
   marksSyncError: string | null;
   lastMarksSyncedAt: string | null;
   lastRemoteMarksUpdate: { at: number; updatedBy?: string; recordIds: string[] } | null;
   flushPendingMarksSync: (
     explicitUpdates?: PendingMarkDelta[]
   ) => Promise<{ ok: boolean; savedCount: number; message?: string; failureKind?: string }>;
+  exportPendingMarksBackup: () => number;
   upsertExamRecordsFromServer: (
     recordsMap: Record<string, StudentExamRecord>,
     options?: {
@@ -1442,6 +1566,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   >(null);
   const [pendingMarksCount, setPendingMarksCount] = useState<number>(
     () => pendingMarksQueueRef.current.size
+  );
+  const [quarantinedMarksCount, setQuarantinedMarksCount] = useState<number>(
+    () => readQuarantinedMarksBackup().length
   );
   const [marksSyncError, setMarksSyncError] = useState<string | null>(null);
   const [lastMarksSyncedAt, setLastMarksSyncedAt] = useState<string | null>(null);
@@ -5361,6 +5488,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   });
 
+  const latestExamMetaRef = useRef({ examTerms, selectedYear });
+  useEffect(() => {
+    latestExamMetaRef.current = { examTerms, selectedYear };
+  }, [examTerms, selectedYear]);
+
   const getStudentPhotoSig = (s?: Partial<Student> | null): string => {
     if (!s) return '0:0:0:0:';
     return `${s.avatarUrl?.length || 0}:${s.fatherAvatarUrl?.length || 0}:${s.motherAvatarUrl?.length || 0}:${s.parentsCoupleAvatarUrl?.length || 0}:${s.photoUpdatedAt || ''}`;
@@ -7355,22 +7487,30 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marksFlushTimerRef.current = null;
       }
 
-      // Prune any invalid/corrupt queued deltas so they can never wedge valid entries
-      let prunedInvalid = false;
+      // Repair legacy/malformed queued items using full students & examTerms lookup; quarantine only truly unrepairable items without data loss
+      let queueNormalized = false;
+      const snapStudents = latestStateRef.current.students || [];
+      const snapExamTerms = latestExamMetaRef.current.examTerms || [];
+      const snapYear = latestExamMetaRef.current.selectedYear || '2026';
       for (const [k, rawItem] of pendingMarksQueueRef.current.entries()) {
-        if (!isValidPendingMarkDelta(rawItem)) {
+        const repaired = repairAndNormalizePendingDelta(rawItem, snapStudents, snapExamTerms, snapYear);
+        if (!repaired) {
+          const nextQCount = appendQuarantinedMarkBackup(rawItem, 'অসম্পূর্ণ আইডি/নম্বর ফরম্যাট');
+          setQuarantinedMarksCount(nextQCount);
           pendingMarksQueueRef.current.delete(k);
-          prunedInvalid = true;
-        } else {
-          const normalized = normalizePendingMarkDelta(rawItem);
-          if (normalized.key !== k || normalized.studentId !== rawItem.studentId || normalized.classId !== rawItem.classId) {
-            pendingMarksQueueRef.current.delete(k);
-            pendingMarksQueueRef.current.set(normalized.key, normalized);
-            prunedInvalid = true;
-          }
+          queueNormalized = true;
+        } else if (
+          repaired.key !== k ||
+          repaired.studentId !== rawItem.studentId ||
+          repaired.classId !== rawItem.classId ||
+          repaired.academicYear !== rawItem.academicYear
+        ) {
+          pendingMarksQueueRef.current.delete(k);
+          pendingMarksQueueRef.current.set(repaired.key, repaired);
+          queueNormalized = true;
         }
       }
-      if (prunedInvalid) {
+      if (queueNormalized) {
         persistPendingMarksQueue();
       }
 
@@ -7531,8 +7671,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         let totalSaved = 0;
 
         try {
-          while (pendingMarksQueueRef.current.size > 0) {
-            const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 200);
+          const allQueued = Array.from(pendingMarksQueueRef.current.values());
+          const chunkQueue: PendingMarkDelta[][] = [];
+          for (let i = 0; i < allQueued.length; i += SAFE_MARKS_BATCH_SIZE) {
+            chunkQueue.push(allQueued.slice(i, i + SAFE_MARKS_BATCH_SIZE));
+          }
+          let quarantinedInRun = 0;
+
+          while (chunkQueue.length > 0) {
+            const batch = chunkQueue.shift()!;
+            if (batch.length === 0) continue;
             const sentTimestamps = new Map<
               string,
               { markUpdatedAt?: string; metaUpdatedAt?: string }
@@ -7619,19 +7767,22 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'auth_token' };
               }
 
-              if (parsed.status === 400 && parsed.data?.code === 'NO_VALID_RECORDS') {
-                // Drop invalid/malformed batch entries so remaining valid entries can proceed cleanly
-                clearProcessedBatch();
-                if (pendingMarksQueueRef.current.size > 0) {
+              // Zero-loss HTTP 400 / 413 handling: recursively bisect batch so valid entries never stay wedged,
+              // and quarantine any single rejected entry in localStorage backup rather than deleting data.
+              if (parsed.status === 400 || parsed.status === 413) {
+                if (batch.length > 1) {
+                  const mid = Math.ceil(batch.length / 2);
+                  chunkQueue.unshift(batch.slice(mid));
+                  chunkQueue.unshift(batch.slice(0, mid));
                   continue;
                 }
-                const errMsg =
-                  parsed.data?.message ||
-                  'পুরনো বা অসম্পূর্ণ এন্ট্রিগুলো বাদ দেওয়া হয়েছে; নতুন এন্ট্রি স্বাভাবিকভাবে সেভ হবে।';
-                setMarksSyncFailureKind(null);
-                setMarksSyncStatus(totalSaved > 0 ? 'synced' : 'idle');
-                setMarksSyncError(null);
-                return { ok: totalSaved > 0, savedCount: totalSaved, message: errMsg };
+                const reason =
+                  parsed.data?.message || parsed.error || `HTTP ${parsed.status}`;
+                const nextQCount = appendQuarantinedMarkBackup(batch[0], reason);
+                setQuarantinedMarksCount(nextQCount);
+                quarantinedInRun++;
+                clearProcessedBatch();
+                continue;
               }
 
               const statusTag = parsed.status ? ` (HTTP ${parsed.status})` : '';
@@ -7697,6 +7848,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             totalSaved += Number(json.savedCount) || batch.length;
+          }
+
+          if (quarantinedInRun > 0 && totalSaved === 0) {
+            const warnMsg = `${quarantinedInRun}টি অসামঞ্জস্যপূর্ণ এন্ট্রি নিরাপদ ব্যাকআপে সরানো হয়েছে — চাইলে JSON ব্যাকআপ ডাউনলোড করতে পারেন।`;
+            setMarksSyncFailureKind('server');
+            setMarksSyncStatus('error');
+            setMarksSyncError(warnMsg);
+            return { ok: false, savedCount: 0, message: warnMsg, failureKind: 'server' };
           }
 
           setLastMarksSyncedAt(
@@ -7775,7 +7934,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     const handlePageExit = () => {
       if (pendingMarksQueueRef.current.size === 0) return;
-      const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, 200);
+      const batch = Array.from(pendingMarksQueueRef.current.values()).slice(0, SAFE_MARKS_BATCH_SIZE);
       try {
         void fetch('/api/marks/save', {
           method: 'POST',
@@ -9490,6 +9649,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     URL.revokeObjectURL(url);
   };
 
+  const exportPendingMarksBackup = (): number => {
+    const activePending = Array.from(pendingMarksQueueRef.current.values());
+    const quarantined = readQuarantinedMarksBackup();
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      pendingCount: activePending.length,
+      quarantinedCount: quarantined.length,
+      pendingUpdates: activePending,
+      quarantinedUpdates: quarantined,
+      examRecordsSnapshot: latestStateRef.current.examRecords || {},
+    };
+    const totalCount = activePending.length + quarantined.length;
+    if (typeof window !== 'undefined') {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `dlikon_marks_queue_backup_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+    return totalCount;
+  };
+
   const importDatabaseBackup = (jsonContent: string): { success: boolean; message: string } => {
     try {
       const data = JSON.parse(jsonContent);
@@ -9934,10 +10119,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marksSyncStatus,
         marksSyncFailureKind,
         pendingMarksCount,
+        quarantinedMarksCount,
         marksSyncError,
         lastMarksSyncedAt,
         lastRemoteMarksUpdate,
         flushPendingMarksSync,
+        exportPendingMarksBackup,
         upsertExamRecordsFromServer,
         saveMarkRecord,
         bulkSaveSubjectMarks,

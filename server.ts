@@ -678,6 +678,20 @@ async function startServer() {
   // Support large payloads (for passport photos, signatures, and batch student records)
   app.use(express.json({ limit: '60mb' }));
   app.use(express.urlencoded({ extended: true, limit: '60mb' }));
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && req.path.startsWith('/api/')) {
+      const status = typeof err.status === 'number' ? err.status : 400;
+      return res.status(status).json({
+        success: false,
+        code: status === 413 || err.type === 'entity.too.large' ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON_PAYLOAD',
+        message:
+          status === 413 || err.type === 'entity.too.large'
+            ? 'রিকোয়েস্ট সাইজ সীমা ছাড়িয়েছে; অনুগ্রহ করে ছোট ব্যাচে পাঠান।'
+            : 'অনুরোধকৃত JSON ডেটা সঠিকভাবে পড়া যায়নি।',
+      });
+    }
+    return next(err);
+  });
 
   // Privacy Protection: Prevent search engine crawlers from indexing student or guardian data
   app.use((_req, res, next) => {
@@ -5563,11 +5577,47 @@ async function startServer() {
         });
       }
 
-      const updatesRaw = Array.isArray(req.body?.updates)
-        ? req.body.updates
-        : Array.isArray(req.body?.entries)
-        ? req.body.entries
+      const rawBody = req.body;
+      let updatesRaw: any[] | null = Array.isArray(rawBody)
+        ? rawBody
+        : Array.isArray(rawBody?.updates)
+        ? rawBody.updates
+        : Array.isArray(rawBody?.entries)
+        ? rawBody.entries
         : null;
+      if (!updatesRaw && rawBody?.records && typeof rawBody.records === 'object' && !Array.isArray(rawBody.records)) {
+        updatesRaw = [];
+        for (const rec of Object.values(rawBody.records) as any[]) {
+          if (!rec || typeof rec !== 'object') continue;
+          const baseMarks = rec.marks && typeof rec.marks === 'object' ? rec.marks : {};
+          for (const [subId, m] of Object.entries(baseMarks)) {
+            updatesRaw.push({
+              studentId: rec.studentId,
+              examId: rec.examId,
+              academicYear: rec.academicYear,
+              classId: rec.classId,
+              section: rec.section,
+              subjectId: subId,
+              markData: m,
+            });
+          }
+          if (rec.workingDays !== undefined || rec.attendance !== undefined || typeof rec.teacherRemarks === 'string') {
+            updatesRaw.push({
+              studentId: rec.studentId,
+              examId: rec.examId,
+              academicYear: rec.academicYear,
+              classId: rec.classId,
+              section: rec.section,
+              meta: {
+                workingDays: rec.workingDays,
+                attendance: rec.attendance,
+                teacherRemarks: rec.teacherRemarks,
+                metaUpdatedAt: rec.metaUpdatedAt || rec.updatedAt,
+              },
+            });
+          }
+        }
+      }
       if (!Array.isArray(updatesRaw) || updatesRaw.length === 0) {
         return res.status(400).json({
           success: false,
@@ -5575,11 +5625,11 @@ async function startServer() {
           message: 'কমপক্ষে একটি নম্বরের আপডেট প্রয়োজন।',
         });
       }
-      if (updatesRaw.length > 500) {
+      if (updatesRaw.length > 2500) {
         return res.status(400).json({
           success: false,
           code: 'BATCH_LIMIT_EXCEEDED',
-          message: 'একবারে সর্বোচ্চ ৫০০টি এন্ট্রি পাঠানো যাবে।',
+          message: 'একবারে সর্বোচ্চ ২৫০০টি এন্ট্রি পাঠানো যাবে।',
         });
       }
 
@@ -5591,6 +5641,64 @@ async function startServer() {
           : '';
 
       const classesList: any[] = Array.isArray(memoryDb?.classes) ? memoryDb.classes : [];
+      const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const studentLookupMap = new Map<string, any>();
+      for (const st of studentsList) {
+        if (st && st.id) studentLookupMap.set(String(st.id).trim(), st);
+      }
+      const examTermsList: any[] = Array.isArray(memoryDb?.examTerms) ? memoryDb.examTerms : [];
+      const defaultYearStr = String(memoryDb?.schoolInfo?.academicYear || '2026').trim();
+      const strTrim = (val: any): string =>
+        typeof val === 'string' || typeof val === 'number' ? String(val).trim() : '';
+      const parseNumMark = (val: any): number | null | undefined => {
+        if (val === undefined) return undefined;
+        if (val === null || val === '') return null;
+        const normalized = normalizeDigitsServer(String(val)).trim();
+        if (!normalized) return null;
+        const n = Number(normalized);
+        return Number.isFinite(n) ? n : null;
+      };
+
+      const resolveDeltaFields = (item: any) => {
+        let studentId = strTrim(item.studentId);
+        let examId = strTrim(item.examId);
+        let academicYear = strTrim(item.academicYear);
+        let classId = strTrim(item.classId);
+        let section = strTrim(item.section);
+        let subjectId = strTrim(item.subjectId);
+
+        const rawKey = strTrim(item.key);
+        const keyParts = rawKey.includes('::') ? rawKey.split('::') : [];
+        const rawRecId = strTrim(item.recordId) || keyParts[0] || '';
+        if (!subjectId && keyParts[1] && keyParts[1] !== '__meta__') {
+          subjectId = keyParts[1].trim();
+        }
+        if (rawRecId && (!studentId || !examId || !academicYear)) {
+          const knownExam = examTermsList.find(
+            (t: any) => t?.id && rawRecId.includes(`_${String(t.id).trim()}_`)
+          );
+          if (knownExam) {
+            const token = `_${String(knownExam.id).trim()}_`;
+            const idx = rawRecId.indexOf(token);
+            if (!studentId) studentId = rawRecId.slice(0, idx).trim();
+            if (!examId) examId = String(knownExam.id).trim();
+            if (!academicYear) academicYear = rawRecId.slice(idx + token.length).trim();
+          } else {
+            const parts = rawRecId.split('_');
+            if (parts.length >= 3) {
+              if (!academicYear) academicYear = parts[parts.length - 1].trim();
+              if (!examId) examId = parts[parts.length - 2].trim();
+              if (!studentId) studentId = parts.slice(0, parts.length - 2).join('_').trim();
+            }
+          }
+        }
+        if (!academicYear) academicYear = defaultYearStr;
+        const matchedStu = studentId ? studentLookupMap.get(studentId) : null;
+        if (!classId && matchedStu?.classId) classId = strTrim(matchedStu.classId);
+        if (!section && matchedStu?.section) section = strTrim(matchedStu.section);
+        return { studentId, examId, academicYear, classId, section, subjectId };
+      };
+
       const currentExamRecords: Record<string, any> =
         memoryDb?.examRecords &&
         typeof memoryDb.examRecords === 'object' &&
@@ -5601,16 +5709,23 @@ async function startServer() {
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const changedRecords: Record<string, any> = {};
+      const touchedGroupMap = new Map<
+        string,
+        { examId: string; academicYear: string; classId: string; section: string; subjectId: string }
+      >();
       let appliedCount = 0;
+      let rejectedCount = 0;
 
       for (const item of updatesRaw) {
-        if (!item || typeof item !== 'object') continue;
-        const studentId = typeof item.studentId === 'string' ? item.studentId.trim() : '';
-        const examId = typeof item.examId === 'string' ? item.examId.trim() : '';
-        const academicYear = typeof item.academicYear === 'string' ? item.academicYear.trim() : '';
-        const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
-        const section = typeof item.section === 'string' ? item.section.trim() : '';
-        if (!studentId || !examId || !academicYear || !classId) continue;
+        if (!item || typeof item !== 'object') {
+          rejectedCount++;
+          continue;
+        }
+        const { studentId, examId, academicYear, classId, section, subjectId } = resolveDeltaFields(item);
+        if (!studentId || !examId || !academicYear || !classId) {
+          rejectedCount++;
+          continue;
+        }
 
         const recordId = `${studentId}_${examId}_${academicYear}`;
         const prevRec = changedRecords[recordId] || currentExamRecords[recordId] || {
@@ -5626,26 +5741,29 @@ async function startServer() {
 
         const clsObj = classesList.find((c: any) => c && c.id === classId);
         const subjectsList: any[] = Array.isArray(clsObj?.defaultSubjects) ? clsObj.defaultSubjects : [];
-        const subjectId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
 
         let nextMarks = { ...(prevRec.marks && typeof prevRec.marks === 'object' ? prevRec.marks : {}) };
         let recChanged = false;
+        const markPayload =
+          item.markData && typeof item.markData === 'object'
+            ? item.markData
+            : item.marks && typeof item.marks === 'object'
+            ? item.marks
+            : null;
 
-        if (subjectId && item.markData && typeof item.markData === 'object') {
+        if (subjectId && markPayload) {
           const subjectObj = subjectsList.find((s: any) => s && s.id === subjectId) || null;
           const prevSubMark = nextMarks[subjectId];
-          const incomingTsMs = Math.min(nowMs + 5000, parseSyncTimestampMs(item.markData.updatedAt) || nowMs);
+          const incomingTsMs = Math.min(nowMs + 5000, parseSyncTimestampMs(markPayload.updatedAt) || nowMs);
           const existingTsMs = parseSyncTimestampMs(prevSubMark?.updatedAt);
 
           if (existingTsMs === 0 || incomingTsMs >= existingTsMs) {
-            const resolvedExam =
-              item.markData.examMarks !== undefined
-                ? item.markData.examMarks
-                : prevSubMark?.examMarks ?? null;
-            const resolvedMonthly =
-              item.markData.monthlyMarks20 !== undefined
-                ? item.markData.monthlyMarks20
-                : prevSubMark?.monthlyMarks20 ?? null;
+            const parsedExam = parseNumMark(
+              markPayload.examMarks !== undefined ? markPayload.examMarks : markPayload.obtainedMarks
+            );
+            const parsedMonthly = parseNumMark(markPayload.monthlyMarks20);
+            const resolvedExam = parsedExam !== undefined ? parsedExam : prevSubMark?.examMarks ?? null;
+            const resolvedMonthly = parsedMonthly !== undefined ? parsedMonthly : prevSubMark?.monthlyMarks20 ?? null;
 
             const normalizedSubMark = normalizeAndComputeSubjectMark({
               subjectId,
@@ -5669,12 +5787,14 @@ async function startServer() {
           const incomingMetaTsMs = Math.min(nowMs + 5000, parseSyncTimestampMs(item.meta.metaUpdatedAt) || nowMs);
           const existingMetaTsMs = parseSyncTimestampMs(prevRec.metaUpdatedAt);
           if (existingMetaTsMs === 0 || incomingMetaTsMs >= existingMetaTsMs) {
-            if (item.meta.workingDays !== undefined && Number.isFinite(Number(item.meta.workingDays))) {
-              nextWorkingDays = Math.min(366, Math.max(0, Math.round(Number(item.meta.workingDays))));
+            const parsedWorking = parseNumMark(item.meta.workingDays);
+            if (parsedWorking !== undefined && parsedWorking !== null) {
+              nextWorkingDays = Math.min(366, Math.max(0, Math.round(parsedWorking)));
               recChanged = true;
             }
-            if (item.meta.attendance !== undefined && Number.isFinite(Number(item.meta.attendance))) {
-              nextAttendance = Math.min(366, Math.max(0, Math.round(Number(item.meta.attendance))));
+            const parsedAtt = parseNumMark(item.meta.attendance);
+            if (parsedAtt !== undefined && parsedAtt !== null) {
+              nextAttendance = Math.min(366, Math.max(0, Math.round(parsedAtt)));
               recChanged = true;
             }
             if (typeof item.meta.teacherRemarks === 'string') {
@@ -5708,12 +5828,19 @@ async function startServer() {
         if (recChanged) {
           appliedCount++;
         }
+        if (subjectId) {
+          const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+          if (!touchedGroupMap.has(subKey)) {
+            touchedGroupMap.set(subKey, { examId, academicYear, classId, section, subjectId });
+          }
+        }
       }
 
       if (Object.keys(changedRecords).length === 0) {
         return res.status(400).json({
           success: false,
           code: 'NO_VALID_RECORDS',
+          rejectedCount,
           message: 'কোনো বৈধ নম্বর ডেটা পাওয়া যায়নি।',
         });
       }
@@ -5725,25 +5852,6 @@ async function startServer() {
         !Array.isArray(memoryDb.markEntrySubmissions)
           ? { ...memoryDb.markEntrySubmissions }
           : {};
-      const studentsList: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
-      const examTermsList: any[] = Array.isArray(memoryDb?.examTerms) ? memoryDb.examTerms : [];
-      const touchedGroupMap = new Map<
-        string,
-        { examId: string; academicYear: string; classId: string; section: string; subjectId: string }
-      >();
-      for (const item of updatesRaw) {
-        if (!item || typeof item !== 'object') continue;
-        const examId = typeof item.examId === 'string' ? item.examId.trim() : '';
-        const academicYear = typeof item.academicYear === 'string' ? item.academicYear.trim() : '';
-        const classId = typeof item.classId === 'string' ? item.classId.trim() : '';
-        const section = typeof item.section === 'string' ? item.section.trim() : '';
-        const subjectId = typeof item.subjectId === 'string' ? item.subjectId.trim() : '';
-        if (!examId || !academicYear || !classId || !subjectId) continue;
-        const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
-        if (!touchedGroupMap.has(subKey)) {
-          touchedGroupMap.set(subKey, { examId, academicYear, classId, section, subjectId });
-        }
-      }
 
       const changedSubmissions: Record<string, any> = {};
       for (const [subKey, grp] of touchedGroupMap.entries()) {

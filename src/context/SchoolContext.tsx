@@ -7658,6 +7658,50 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('সার্ভার থেকে উত্তর পাওয়া যায়নি।');
       };
 
+      const syncBatchViaSchoolDataFallback = async (
+        recordsToSave: StudentExamRecord[]
+      ): Promise<{ ok: boolean; status: number; message?: string }> => {
+        if (recordsToSave.length === 0) return { ok: false, status: 400 };
+        try {
+          const snap = latestStateRef.current;
+          const batchRecsMap: Record<string, StudentExamRecord> = {};
+          for (const rec of recordsToSave) {
+            if (rec?.id) batchRecsMap[rec.id] = rec;
+          }
+          const mergedFallbackExamRecords = mergeExamRecordsMaps(
+            snap.examRecords || {},
+            batchRecsMap
+          );
+          const lightweightPayload = {
+            ...snap,
+            students: (snap.students || []).map((s) => ({
+              ...s,
+              avatarUrl: '',
+              fatherAvatarUrl: '',
+              motherAvatarUrl: '',
+              parentsCoupleAvatarUrl: '',
+              _photosStripped: true,
+            })),
+            examRecords: mergedFallbackExamRecords,
+          };
+          const fallbackRes = await fetch('/api/school-data', {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(lightweightPayload),
+          });
+          const parsedFallback = await parseJsonApiResponse<any>(fallbackRes);
+          return {
+            ok: parsedFallback.ok && Boolean(parsedFallback.data?.success),
+            status: parsedFallback.status,
+            message: parsedFallback.data?.message || parsedFallback.error || undefined,
+          };
+        } catch (err: any) {
+          return { ok: false, status: 0, message: err?.message || undefined };
+        }
+      };
+
       const runFlush = async (): Promise<{
         ok: boolean;
         savedCount: number;
@@ -7737,6 +7781,45 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setMarksSyncStatus('error');
                 setMarksSyncError(errMsg);
                 return { ok: false, savedCount: totalSaved, message: errMsg, failureKind: 'static_no_cloud' };
+              }
+
+              // If /api/marks/save returns 404 or 405 (e.g., older published host or proxy method rewrite),
+              // seamlessly fall back to Firestore + POST /api/school-data so queued marks never remain stuck.
+              if (parsed.status === 404 || parsed.status === 405) {
+                let fsFallbackOk = false;
+                if (cloudUserActive?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+                  try {
+                    const fsRes = await upsertExamRecordsInFirestore(
+                      recordsToCloud,
+                      cloudUserActive,
+                      latestStateRef.current.schoolInfo
+                    );
+                    fsFallbackOk = Boolean(fsRes.ok);
+                  } catch {
+                    fsFallbackOk = false;
+                  }
+                }
+                const schoolDataFallback = await syncBatchViaSchoolDataFallback(recordsToCloud);
+                if (schoolDataFallback.ok || fsFallbackOk) {
+                  const localRecsMap: Record<string, StudentExamRecord> = {};
+                  for (const rec of recordsToCloud) {
+                    if (rec?.id) localRecsMap[rec.id] = rec;
+                  }
+                  if (Object.keys(localRecsMap).length > 0) {
+                    upsertExamRecordsFromServer(localRecsMap, { suppressAutoPush: true });
+                  }
+                  clearProcessedBatch();
+                  totalSaved += batch.length;
+                  continue;
+                }
+                const routeErrMsg =
+                  parsed.status === 405
+                    ? `এন্ডপয়েন্ট /api/marks/save-এ POST মেথডের বদলে অন্য মেথড গেছে (HTTP 405)। পেজ রিলোড করে আবার চেষ্টা করুন।`
+                    : `এন্ডপয়েন্ট /api/marks/save পাওয়া যায়নি (HTTP 404) — ব্যাকএন্ড রুট বা শেয়ার করা অ্যাপ সংস্করণ আপডেট নেই। পেজ রিলোড বা অ্যাপ পুনরায় পাবলিশ করুন।`;
+                setMarksSyncFailureKind('server');
+                setMarksSyncStatus('error');
+                setMarksSyncError(routeErrMsg);
+                return { ok: false, savedCount: totalSaved, message: routeErrMsg, failureKind: 'server' };
               }
 
               // Still back up safely to Cloud Firestore if connected while Express session refreshes

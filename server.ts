@@ -5564,7 +5564,7 @@ async function startServer() {
   });
 
   // POST Atomic Multi-Device Mark Entry Save & Real-Time Broadcast
-  app.post('/api/marks/save', (req, res) => {
+  app.post(['/api/marks/save', '/api/marks/save/'], (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const accounts = ensureStarterStaffAccounts(memoryDb);
@@ -5934,6 +5934,18 @@ async function startServer() {
         message: err?.message || 'সার্ভারে নম্বর সংরক্ষণ করতে ত্রুটি হয়েছে।',
       });
     }
+  });
+
+  app.all(['/api/marks/save', '/api/marks/save/'], (req, res) => {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({
+      success: false,
+      code: 'METHOD_NOT_ALLOWED',
+      expectedMethod: 'POST',
+      receivedMethod: req.method,
+      endpoint: req.originalUrl,
+      message: `এই এন্ডপয়েন্টে কেবল POST মেথড অনুমোদিত (পাওয়া গেছে: ${req.method})।`,
+    });
   });
 
   // Explicit Teacher Mark-Entry Submission for Principal Approval

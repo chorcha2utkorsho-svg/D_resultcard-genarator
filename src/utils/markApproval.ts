@@ -6,6 +6,15 @@ import {
   Student,
   StudentExamRecord,
 } from '../types';
+import { mergeStudentExamRecord, normalizeAcademicYearKey } from './examRecordsMerge';
+
+function toAsciiYear(year: string): string {
+  const map: Record<string, string> = {
+    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
+    '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
+  };
+  return String(year || '').replace(/[০-৯]/g, (c) => map[c] || c);
+}
 
 export function buildMarkSubmissionId(params: {
   examId: string;
@@ -15,7 +24,8 @@ export function buildMarkSubmissionId(params: {
   subjectId: string;
 }): string {
   const sec = (params.section || '').trim() || 'all';
-  return `${params.examId}__${params.academicYear}__${params.classId}__${sec}__${params.subjectId}`;
+  const normYear = normalizeAcademicYearKey(params.academicYear) || '২০২৬';
+  return `${params.examId}__${normYear}__${params.classId}__${sec}__${params.subjectId}`;
 }
 
 function parseIsoMs(ts?: string): number {
@@ -73,16 +83,29 @@ export function mergeMarkEntrySubmissionsMap(
   baseMap?: Record<string, MarkEntrySubmission> | null,
   incomingMap?: Record<string, MarkEntrySubmission> | null
 ): Record<string, MarkEntrySubmission> {
-  const result: Record<string, MarkEntrySubmission> = {
-    ...(baseMap && typeof baseMap === 'object' && !Array.isArray(baseMap) ? baseMap : {}),
+  const result: Record<string, MarkEntrySubmission> = {};
+  const foldSubmissions = (src?: Record<string, MarkEntrySubmission> | null) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    for (const [id, item] of Object.entries(src)) {
+      if (!id || !item || typeof item !== 'object' || !item.subjectId || !item.classId) continue;
+      const normYear = normalizeAcademicYearKey(item.academicYear) || '২০২৬';
+      const canonicalId = buildMarkSubmissionId({
+        examId: item.examId,
+        academicYear: normYear,
+        classId: item.classId,
+        section: item.section,
+        subjectId: item.subjectId,
+      });
+      const canonicalItem: MarkEntrySubmission = {
+        ...item,
+        id: canonicalId,
+        academicYear: normYear,
+      };
+      result[canonicalId] = mergeMarkEntrySubmission(result[canonicalId], canonicalItem);
+    }
   };
-  if (!incomingMap || typeof incomingMap !== 'object' || Array.isArray(incomingMap)) {
-    return result;
-  }
-  for (const [id, item] of Object.entries(incomingMap)) {
-    if (!id || !item || typeof item !== 'object' || !item.subjectId || !item.classId) continue;
-    result[id] = mergeMarkEntrySubmission(result[id], item);
-  }
+  foldSubmissions(baseMap);
+  foldSubmissions(incomingMap);
   return result;
 }
 
@@ -105,11 +128,13 @@ export function computeLiveSubjectMarkStats(params: {
 }): LiveSubjectMarkStats {
   const { students, examRecords, examId, academicYear, classId, section, subjectId } = params;
   const normalizedSec = (section || '').trim();
+  const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
+  const asciiYear = toAsciiYear(normYear);
   const targetStudents = students.filter(
     (s) =>
       s.classId === classId &&
       (!normalizedSec || normalizedSec === 'all' || s.section === normalizedSec) &&
-      (!s.academicYear || s.academicYear === academicYear)
+      (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normYear)
   );
 
   let enteredCount = 0;
@@ -118,8 +143,9 @@ export function computeLiveSubjectMarkStats(params: {
   let lastUpdatedBy = '';
 
   for (const stu of targetStudents) {
-    const recId = `${stu.id}_${examId}_${academicYear}`;
-    const rec = examRecords[recId];
+    const recBn = examRecords[`${stu.id}_${examId}_${normYear}`];
+    const recEn = asciiYear !== normYear ? examRecords[`${stu.id}_${examId}_${asciiYear}`] : undefined;
+    const rec = recBn && recEn ? mergeStudentExamRecord(recEn, recBn) : recBn || recEn;
     const subMark = rec?.marks?.[subjectId];
     if (subMark && (subMark.examMarks !== null && subMark.examMarks !== undefined)) {
       enteredCount += 1;
@@ -158,17 +184,18 @@ export function findMatchingMarkSubmission(params: {
   const { markEntrySubmissions, examId, academicYear, classId, section, subjectId } = params;
   if (!markEntrySubmissions) return null;
   const sec = (section || '').trim();
-  const exactId = buildMarkSubmissionId({ examId, academicYear, classId, section: sec, subjectId });
+  const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
+  const exactId = buildMarkSubmissionId({ examId, academicYear: normYear, classId, section: sec, subjectId });
   if (markEntrySubmissions[exactId]) return markEntrySubmissions[exactId];
 
-  const allId = buildMarkSubmissionId({ examId, academicYear, classId, section: 'all', subjectId });
+  const allId = buildMarkSubmissionId({ examId, academicYear: normYear, classId, section: 'all', subjectId });
   if (markEntrySubmissions[allId]) return markEntrySubmissions[allId];
 
   const candidates = Object.values(markEntrySubmissions).filter(
     (sub) =>
       sub &&
       sub.examId === examId &&
-      sub.academicYear === academicYear &&
+      normalizeAcademicYearKey(sub.academicYear) === normYear &&
       sub.classId === classId &&
       sub.subjectId === subjectId &&
       (!sec || sec === 'all' || !sub.section || sub.section === 'all' || sub.section === sec)

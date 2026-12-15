@@ -6,6 +6,15 @@ export function parseSyncTimestampMs(iso?: string | null): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+const BN_YEAR_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+
+export function normalizeAcademicYearKey(year?: string | number | null): string {
+  if (year === null || year === undefined) return '';
+  const trimmed = String(year).trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/[0-9]/g, (d) => BN_YEAR_DIGITS[parseInt(d, 10)] || d);
+}
+
 export function calculateSubjectGrade(
   marks: number | null | undefined,
   fullMarks = 100
@@ -241,8 +250,29 @@ export function mergeStudentExamRecord(
   };
 }
 
+function canonicalizeExamRecordEntry(
+  rawKey: string,
+  rawRec?: StudentExamRecord | null
+): { key: string; rec: StudentExamRecord } | null {
+  if (!rawKey || !rawRec || typeof rawRec !== 'object') return null;
+  const normYear = normalizeAcademicYearKey(rawRec.academicYear);
+  let canonicalKey = rawKey.trim();
+  if (rawRec.studentId && rawRec.examId && normYear) {
+    canonicalKey = `${rawRec.studentId}_${rawRec.examId}_${normYear}`;
+  } else {
+    canonicalKey = canonicalKey.replace(/_([0-9]{4})$/, (_, y) => `_${normalizeAcademicYearKey(y)}`);
+  }
+  const canonicalRec: StudentExamRecord = {
+    ...rawRec,
+    id: canonicalKey,
+    ...(normYear ? { academicYear: normYear } : {}),
+  };
+  return { key: canonicalKey, rec: canonicalRec };
+}
+
 /**
- * Merges two full examRecords maps (`recordId -> StudentExamRecord`) without destructive overwrites.
+ * Merges two full examRecords maps (`recordId -> StudentExamRecord`) without destructive overwrites,
+ * and unifies English/Bengali academic year keys (e.g., `2026` -> `২০২৬`).
  */
 export function mergeExamRecordsMaps(
   baseMap?: Record<string, StudentExamRecord> | null,
@@ -256,19 +286,20 @@ export function mergeExamRecordsMaps(
       : {};
 
   const result: Record<string, StudentExamRecord> = {};
-  const allKeys = new Set<string>([...Object.keys(safeBase), ...Object.keys(safeIncoming)]);
 
-  for (const key of allKeys) {
-    if (!key) continue;
-    const baseRec = safeBase[key];
-    const inRec = safeIncoming[key];
-    const validBase = baseRec && typeof baseRec === 'object' ? baseRec : undefined;
-    const validIn = inRec && typeof inRec === 'object' ? inRec : undefined;
-    const merged = mergeStudentExamRecord(validBase, validIn);
-    if (merged) {
-      result[key] = merged;
+  const foldMap = (src: Record<string, StudentExamRecord>) => {
+    for (const [key, val] of Object.entries(src)) {
+      const normalized = canonicalizeExamRecordEntry(key, val);
+      if (!normalized) continue;
+      const merged = mergeStudentExamRecord(result[normalized.key], normalized.rec);
+      if (merged) {
+        result[normalized.key] = merged;
+      }
     }
-  }
+  };
+
+  foldMap(safeBase);
+  foldMap(safeIncoming);
 
   return result;
 }

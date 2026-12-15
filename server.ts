@@ -39,6 +39,7 @@ import {
 import {
   mergeExamRecordsMaps,
   mergeStudentExamRecord,
+  normalizeAcademicYearKey,
   normalizeAndComputeSubjectMark,
   parseSyncTimestampMs,
 } from './src/utils/examRecordsMerge.ts';
@@ -315,11 +316,45 @@ function normalizeServerDb(db: any): any {
   const classes = Array.isArray(db.classes)
     ? normalizeSchoolClassesSubjects(db.classes)
     : db.classes;
+  const examRecords =
+    db.examRecords && typeof db.examRecords === 'object' && !Array.isArray(db.examRecords)
+      ? mergeExamRecordsMaps(undefined, db.examRecords)
+      : {};
+  const rawSubs =
+    db.markEntrySubmissions &&
+    typeof db.markEntrySubmissions === 'object' &&
+    !Array.isArray(db.markEntrySubmissions)
+      ? mergeMarkEntrySubmissionsMap(undefined, db.markEntrySubmissions)
+      : {};
+  const studentsForStats = Array.isArray(students) ? students : [];
+  const markEntrySubmissions: Record<string, any> = {};
+  for (const [subKey, sub] of Object.entries(rawSubs)) {
+    if (!sub || typeof sub !== 'object') continue;
+    const stats = computeLiveSubjectMarkStats({
+      students: studentsForStats,
+      examRecords,
+      examId: sub.examId,
+      academicYear: sub.academicYear,
+      classId: sub.classId,
+      section: sub.section,
+      subjectId: sub.subjectId,
+    });
+    markEntrySubmissions[subKey] =
+      stats.enteredCount > 0 || stats.totalStudents > 0
+        ? {
+            ...sub,
+            enteredCount: Math.max(Number(sub.enteredCount) || 0, stats.enteredCount),
+            totalStudents: stats.totalStudents || Number(sub.totalStudents) || 0,
+          }
+        : sub;
+  }
   return {
     ...db,
     schoolInfo,
     ...(classes !== undefined ? { classes } : {}),
     ...(students !== undefined ? { students } : {}),
+    examRecords,
+    markEntrySubmissions,
     staffAccounts,
     studentDailyTrackers,
     studentTrackingEvents,
@@ -5647,7 +5682,8 @@ async function startServer() {
         if (st && st.id) studentLookupMap.set(String(st.id).trim(), st);
       }
       const examTermsList: any[] = Array.isArray(memoryDb?.examTerms) ? memoryDb.examTerms : [];
-      const defaultYearStr = String(memoryDb?.schoolInfo?.academicYear || '2026').trim();
+      const defaultYearStr =
+        normalizeAcademicYearKey(memoryDb?.schoolInfo?.academicYear || '২০২৬') || '২০২৬';
       const strTrim = (val: any): string =>
         typeof val === 'string' || typeof val === 'number' ? String(val).trim() : '';
       const parseNumMark = (val: any): number | null | undefined => {
@@ -5692,7 +5728,7 @@ async function startServer() {
             }
           }
         }
-        if (!academicYear) academicYear = defaultYearStr;
+        academicYear = normalizeAcademicYearKey(academicYear) || defaultYearStr;
         const matchedStu = studentId ? studentLookupMap.get(studentId) : null;
         if (!classId && matchedStu?.classId) classId = strTrim(matchedStu.classId);
         if (!section && matchedStu?.section) section = strTrim(matchedStu.section);

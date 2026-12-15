@@ -21,11 +21,12 @@ import {
   Clock,
   XCircle,
   ShieldCheck,
+  Database,
 } from 'lucide-react';
 import { useSchool, PendingMarkDelta } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
 import { calculateGrade, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
-import { computeSubjectMarksSplit } from '../utils/examRecordsMerge';
+import { computeSubjectMarksSplit, normalizeAcademicYearKey } from '../utils/examRecordsMerge';
 import {
   MARK_SUBMISSION_STATUS_META,
   computeLiveSubjectMarkStats,
@@ -138,6 +139,74 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     selectedSubjectId,
   ]);
 
+  const savedMarksOverview = useMemo(() => {
+    const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+    const byExam = new Map<string, { studentIds: Set<string>; entryCount: number }>();
+    const classIdsWithMarksInSelectedExam = new Set<string>();
+
+    Object.values(examRecords || {}).forEach((rec) => {
+      if (!rec || typeof rec !== 'object') return;
+      const recYear = normalizeAcademicYearKey(rec.academicYear) || normYear;
+      if (recYear !== normYear) return;
+      const marksObj = rec.marks && typeof rec.marks === 'object' ? rec.marks : {};
+      let validMarkEntries = 0;
+      for (const m of Object.values(marksObj)) {
+        if (m && ((m.examMarks !== null && m.examMarks !== undefined) || (m.monthlyMarks20 !== null && m.monthlyMarks20 !== undefined))) {
+          validMarkEntries++;
+        }
+      }
+      if (validMarkEntries === 0 && rec.attendance == null && rec.workingDays == null) return;
+      const exId = rec.examId;
+      if (!exId) return;
+      const cur = byExam.get(exId) || { studentIds: new Set<string>(), entryCount: 0 };
+      if (rec.studentId) cur.studentIds.add(rec.studentId);
+      cur.entryCount += validMarkEntries;
+      byExam.set(exId, cur);
+      if (exId === selectedExamId && rec.classId) {
+        classIdsWithMarksInSelectedExam.add(rec.classId);
+      }
+    });
+
+    const examSummaries = examTerms.map((t) => {
+      const stats = byExam.get(t.id);
+      return {
+        id: t.id,
+        nameBn: t.nameBn,
+        studentCount: stats ? stats.studentIds.size : 0,
+        entryCount: stats ? stats.entryCount : 0,
+      };
+    });
+
+    const subjectStatsForCurrentClass = subjects.map((sub) => {
+      const st = computeLiveSubjectMarkStats({
+        students,
+        examRecords,
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        section: selectedSection,
+        subjectId: sub.id,
+      });
+      return {
+        id: sub.id,
+        nameBn: sub.nameBn,
+        enteredCount: st.enteredCount,
+        totalStudents: st.totalStudents,
+      };
+    });
+
+    const totalSavedInSelectedExam = byExam.get(selectedExamId)?.entryCount || 0;
+    const totalSavedAllExams = Array.from(byExam.values()).reduce((sum, v) => sum + v.entryCount, 0);
+
+    return {
+      examSummaries,
+      subjectStatsForCurrentClass,
+      classIdsWithMarksInSelectedExam: Array.from(classIdsWithMarksInSelectedExam),
+      totalSavedInSelectedExam,
+      totalSavedAllExams,
+    };
+  }, [examRecords, examTerms, subjects, students, selectedYear, selectedExamId, selectedClassId, selectedSection]);
+
   const activeSubjectLiveStats = useMemo(() => {
     if (!selectedSubjectId) {
       return { enteredCount: 0, totalStudents: 0, percentage: 0, lastUpdatedAt: '', lastUpdatedBy: '' };
@@ -232,8 +301,13 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       > = {};
 
       filteredStudents.forEach((student) => {
-        const recordId = `${student.id}_${selectedExamId}_${selectedYear}`;
-        const record = examRecords[recordId];
+        const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+        const asciiYear = normalizeBengaliDigits(normYear);
+        const record =
+          examRecords[`${student.id}_${selectedExamId}_${normYear}`] ||
+          (asciiYear && asciiYear !== normYear
+            ? examRecords[`${student.id}_${selectedExamId}_${asciiYear}`]
+            : undefined);
         const subjectMark = record?.marks?.[selectedSubjectId];
         const prevRow = prev[student.id];
 
@@ -1195,6 +1269,85 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
             </div>
           )}
         </div>
+
+        {/* Saved Database Marks Quick Summary & Navigator */}
+        {savedMarksOverview.totalSavedAllExams > 0 && (
+          <div className="mt-4 pt-3.5 border-t border-slate-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <Database className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>কেন্দ্রীয় ডাটাবেজে সংরক্ষিত নম্বর ({toBengaliNumber(selectedYear)} ইং):</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {savedMarksOverview.examSummaries.map((ex) => {
+                  const isActive = ex.id === selectedExamId;
+                  const hasData = ex.studentCount > 0;
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={() => setSelectedExamId(ex.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                        isActive
+                          ? hasData
+                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                            : 'bg-amber-100 text-amber-950 border-amber-400'
+                          : hasData
+                          ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{ex.nameBn}:</span>
+                      <span>
+                        {hasData
+                          ? `${toBengaliNumber(ex.studentCount)} শিক্ষার্থী (${toBengaliNumber(ex.entryCount)} নম্বর)`
+                          : 'খালি'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {savedMarksOverview.totalSavedInSelectedExam === 0 ? (
+              <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  নির্বাচিত পরীক্ষায় এখনো কোনো নম্বর এন্ট্রি হয়নি — সংরক্ষিত নম্বর দেখতে উপরের সবুজ ব্যাজ (যেমন{' '}
+                  <strong>
+                    {savedMarksOverview.examSummaries.find((x) => x.studentCount > 0)?.nameBn || '২য় সাময়িক পরীক্ষা'}
+                  </strong>
+                  ) এ ক্লিক করুন।
+                </span>
+              </div>
+            ) : entryMode === 'subject_wise' && savedMarksOverview.subjectStatsForCurrentClass.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-bold text-slate-600 mr-1">
+                  {currentClass?.nameBn || 'শ্রেণি'} ({examTerms.find((t) => t.id === selectedExamId)?.nameBn}):
+                </span>
+                {savedMarksOverview.subjectStatsForCurrentClass.map((subSt) => {
+                  const isCur = subSt.id === selectedSubjectId;
+                  const hasSubData = subSt.enteredCount > 0;
+                  return (
+                    <button
+                      key={subSt.id}
+                      type="button"
+                      onClick={() => setSelectedSubjectId(subSt.id)}
+                      className={`px-2 py-0.5 rounded border font-semibold transition cursor-pointer ${
+                        isCur
+                          ? 'bg-indigo-600 text-white border-indigo-700'
+                          : hasSubData
+                          ? 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
+                          : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {subSt.nameBn} ({toBengaliNumber(subSt.enteredCount)}/{toBengaliNumber(subSt.totalStudents)})
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
       {/* PRINCIPAL APPROVAL STATUS & EXPLICIT SUBMISSION CARD */}

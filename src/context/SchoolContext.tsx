@@ -196,6 +196,7 @@ import {
 import {
   computeSubjectMarksSplit,
   mergeExamRecordsMaps,
+  normalizeAcademicYearKey,
   normalizeAndComputeSubjectMark,
   roundMarkClean,
 } from '../utils/examRecordsMerge';
@@ -285,7 +286,7 @@ function repairAndNormalizePendingDelta(
   raw: any,
   studentsList?: Student[],
   examTermsList?: ExamTerm[],
-  defaultYear = '2026'
+  defaultYear = '২০২৬'
 ): PendingMarkDelta | null {
   if (!raw || typeof raw !== 'object') return null;
   const str = (v: any) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
@@ -324,7 +325,7 @@ function repairAndNormalizePendingDelta(
     }
   }
 
-  if (!academicYear) academicYear = str(defaultYear) || '2026';
+  academicYear = normalizeAcademicYearKey(academicYear || defaultYear) || '২০২৬';
   if (studentId && Array.isArray(studentsList)) {
     const stu = studentsList.find((s) => s && s.id === studentId);
     if (stu) {
@@ -1112,7 +1113,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             cleaned[k] = v;
           }
         });
-        return cleaned;
+        return mergeExamRecordsMaps(null, cleaned);
       }
       return {};
     } catch {
@@ -1353,7 +1354,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   >(() => {
     try {
       const saved = localStorage.getItem(`${STORAGE_KEY}_mark_entry_submissions`);
-      return saved ? JSON.parse(saved) : {};
+      return saved ? mergeMarkEntrySubmissionsMap(null, JSON.parse(saved)) : {};
     } catch {
       return {};
     }
@@ -7491,7 +7492,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let queueNormalized = false;
       const snapStudents = latestStateRef.current.students || [];
       const snapExamTerms = latestExamMetaRef.current.examTerms || [];
-      const snapYear = latestExamMetaRef.current.selectedYear || '2026';
+      const snapYear = normalizeAcademicYearKey(latestExamMetaRef.current.selectedYear) || '২০২৬';
       for (const [k, rawItem] of pendingMarksQueueRef.current.entries()) {
         const repaired = repairAndNormalizePendingDelta(rawItem, snapStudents, snapExamTerms, snapYear);
         if (!repaired) {
@@ -8062,7 +8063,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     markData: Partial<StudentSubjectMark>,
     meta?: { workingDays?: number; attendance?: number; teacherRemarks?: string }
   ) => {
-    const recordId = `${studentId}_${examId}_${academicYear}`;
+    const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
+    const recordId = `${studentId}_${examId}_${normYear}`;
     const nowIso = new Date().toISOString();
     const actorName = getActiveActorDisplayName();
     const currentClass = classes.find((c) => c.id === classId);
@@ -8097,7 +8099,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: recordId,
         studentId,
         examId,
-        academicYear,
+        academicYear: normYear,
         classId,
         section,
         marks: {},
@@ -8131,6 +8133,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...prev,
         [recordId]: {
           ...existing,
+          academicYear: normYear,
           workingDays: meta?.workingDays !== undefined ? meta.workingDays : existing.workingDays,
           attendance: meta?.attendance !== undefined ? meta.attendance : existing.attendance,
           teacherRemarks:
@@ -8156,7 +8159,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recordId,
         studentId,
         examId,
-        academicYear,
+        academicYear: normYear,
         classId,
         section,
         subjectId,
@@ -8173,7 +8176,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recordId,
         studentId,
         examId,
-        academicYear,
+        academicYear: normYear,
         classId,
         section,
         meta: {
@@ -8186,7 +8189,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     if (hasSubjectMarkPatch && subjectId) {
-      const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+      const subKey = buildMarkSubmissionId({ examId, academicYear: normYear, classId, section, subjectId });
       setMarkEntrySubmissions((prev) => {
         const cur = prev[subKey];
         if (!cur) return prev;
@@ -8215,6 +8218,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     subjectId: string,
     studentMarks: { studentId: string; examMarks: number | null; monthlyMarks20: number | null }[]
   ) => {
+    const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const currentClass = classes.find((c) => c.id === classId);
     const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId) || null;
     const nowIso = new Date().toISOString();
@@ -8228,12 +8232,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextRecords = { ...prev };
 
       studentMarks.forEach((sm) => {
-        const recordId = `${sm.studentId}_${examId}_${academicYear}`;
+        const recordId = `${sm.studentId}_${examId}_${normYear}`;
         const existing = nextRecords[recordId] || {
           id: recordId,
           studentId: sm.studentId,
           examId,
-          academicYear,
+          academicYear: normYear,
           classId,
           section,
           marks: {},
@@ -8251,6 +8255,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         nextRecords[recordId] = {
           ...existing,
+          academicYear: normYear,
           updatedAt: nowIso,
           updatedBy: actorName,
           marks: {
@@ -8264,13 +8269,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     const deltas: PendingMarkDelta[] = studentMarks.map((sm) => {
-      const recordId = `${sm.studentId}_${examId}_${academicYear}`;
+      const recordId = `${sm.studentId}_${examId}_${normYear}`;
       return {
         key: `${recordId}::${subjectId}`,
         recordId,
         studentId: sm.studentId,
         examId,
-        academicYear,
+        academicYear: normYear,
         classId,
         section,
         subjectId,
@@ -8283,7 +8288,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     if (deltas.length > 0) {
-      const subKey = buildMarkSubmissionId({ examId, academicYear, classId, section, subjectId });
+      const subKey = buildMarkSubmissionId({ examId, academicYear: normYear, classId, section, subjectId });
       setMarkEntrySubmissions((prev) => {
         const cur = prev[subKey];
         if (!cur) return prev;

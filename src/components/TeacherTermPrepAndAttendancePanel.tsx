@@ -1,16 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   BookOpenCheck,
   CalendarCheck2,
   CheckCircle2,
   ClipboardList,
   Loader2,
+  RefreshCw,
   Save,
   Sparkles,
+  WifiOff,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PrepExamMarks } from '../types';
 import { normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { normalizeAcademicYearKey } from '../utils/examRecordsMerge';
 import {
   buildFinalMeritSlipId,
   computeClassFinalMeritSummaries,
@@ -43,7 +47,22 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
     calculateStudentAttendanceMetrics,
     saveBatchTermAttendance,
     saveBatchFinalMeritSlips,
+    marksSyncStatus,
+    marksSyncError,
+    marksSyncFailureKind,
+    pendingMarksCount,
+    flushPendingMarksSync,
+    lastMarksSyncedAt,
   } = useSchool();
+
+  const normalizedSelectedYear = useMemo(
+    () => normalizeAcademicYearKey(selectedYear) || '২০২৬',
+    [selectedYear]
+  );
+  const asciiSelectedYear = useMemo(
+    () => normalizeBengaliDigits(normalizedSelectedYear),
+    [normalizedSelectedYear]
+  );
 
   const sortedClasses = useMemo(
     () => [...classes].sort((a, b) => (a.numericOrder ?? 99) - (b.numericOrder ?? 99)),
@@ -108,10 +127,10 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
           (s) =>
             s.classId === classId &&
             (!section || section === 'all' || s.section === section) &&
-            (!s.academicYear || s.academicYear === selectedYear)
+            (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normalizedSelectedYear)
         )
         .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0)),
-    [students, classId, section, selectedYear]
+    [students, classId, section, normalizedSelectedYear]
   );
 
   const availableSections = useMemo(() => {
@@ -128,7 +147,10 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
   useEffect(() => {
     const next: Record<string, { workingDays: string; attendance: string }> = {};
     for (const stu of classStudents) {
-      const rec = examRecords[`${stu.id}_${examId}_${selectedYear}`];
+      const rec =
+        examRecords[`${stu.id}_${examId}_${normalizedSelectedYear}`] ||
+        examRecords[`${stu.id}_${examId}_${asciiSelectedYear}`] ||
+        examRecords[`${stu.id}_${examId}_${selectedYear}`];
       next[stu.id] = {
         workingDays:
           rec?.workingDays !== undefined && rec?.workingDays !== null ? String(rec.workingDays) : '',
@@ -137,7 +159,7 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
       };
     }
     setAttendanceDrafts(next);
-  }, [classStudents, examId, selectedYear, examRecords]);
+  }, [classStudents, examId, selectedYear, normalizedSelectedYear, asciiSelectedYear, examRecords]);
 
   // Compute live merit summaries for past-term & prep tabs
   const meritSummaries = useMemo(() => {
@@ -410,9 +432,22 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
       {/* Header & Section Tabs */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
         <div>
-          <h3 className="text-base sm:text-lg font-serif font-bold text-[#0F1E3D]">
-            টার্ম নম্বর, প্রস্তুতিমূলক (মিডটার্ম) ও শিক্ষার্থীর উপস্থিতি এন্ট্রি
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base sm:text-lg font-serif font-bold text-[#0F1E3D]">
+              টার্ম নম্বর, প্রস্তুতিমূলক (মিডটার্ম) ও শিক্ষার্থীর উপস্থিতি এন্ট্রি
+            </h3>
+            {marksSyncStatus === 'error' ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-50 border border-rose-300 text-[11px] font-bold text-rose-800">
+                <WifiOff className="w-3 h-3" />
+                সিঙ্ক বাকি ({toBengaliNumber(pendingMarksCount)})
+              </span>
+            ) : marksSyncStatus === 'synced' && lastMarksSyncedAt ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                <CheckCircle2 className="w-3 h-3" />
+                সিঙ্ক সম্পন্ন ({lastMarksSyncedAt})
+              </span>
+            ) : null}
+          </div>
           <p className="text-xs text-slate-600 mt-0.5">
             বিগত ১ম ও ২য় সাময়িক মোট নম্বর, প্রতিটি টার্মের আগের ২টি সম্মিলিত ১-দিনের মিডটার্ম নম্বর এবং রেজাল্ট কার্ডের নিচের প্রকৃত উপস্থিতি তথ্য এখান থেকেই সংরক্ষণ করুন।
           </p>
@@ -545,6 +580,51 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
           </div>
         )}
       </div>
+
+      {(marksSyncStatus === 'error' && marksSyncError) && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>
+              <strong>সিঙ্ক সতর্কতা:</strong> {marksSyncError} (তথ্য এই ডিভাইসে নিরাপদে সংরক্ষিত আছে)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {marksSyncFailureKind === 'auth_redirect' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const currentPath = `${window.location.pathname}${window.location.search}`;
+                  window.location.assign(`/api/security/refresh-session?redirect=${encodeURIComponent(currentPath)}`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>সেশন রিফ্রেশ ও সিঙ্ক</span>
+              </button>
+            )}
+            {marksSyncFailureKind === 'auth_token' && (
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('dlikon-request-staff-reauth'));
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>পুনরায় লগইন ও সিঙ্ক</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void flushPendingMarksSync()}
+              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+            >
+              এখনই পুনরায় সিঙ্ক করুন
+            </button>
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <div

@@ -8,8 +8,19 @@ import { SchoolClass } from '../types';
  */
 export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): SchoolClass[] {
   if (!Array.isArray(classesList)) return [];
-  return classesList.map((cls) => {
-    if (!cls || !Array.isArray(cls.defaultSubjects)) return cls;
+  return classesList
+    .filter((cls) => {
+      if (!cls) return false;
+      const id = String(cls.id || '').trim().toLowerCase();
+      const nameBn = String(cls.nameBn || '').trim();
+      const nameEn = String(cls.nameEn || '').trim().toUpperCase();
+      if (id === 'class_kg' || nameEn === 'KG' || /^কেজি(\s*শ্রেণি)?$/.test(nameBn)) {
+        return false;
+      }
+      return true;
+    })
+    .map((cls) => {
+      if (!Array.isArray(cls.defaultSubjects)) return cls;
     const isPlay = cls.id === 'class_play' || cls.numericOrder === 0;
     const isClass2 = cls.id === 'class_2' || cls.numericOrder === 2;
     if (!isPlay && !isClass2) return cls;

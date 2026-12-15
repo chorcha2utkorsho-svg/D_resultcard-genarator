@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ShieldCheck,
   GraduationCap,
@@ -70,6 +70,17 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
   const [admStudentName, setAdmStudentName] = useState('');
   const [admGuardianName, setAdmGuardianName] = useState('');
 
+  const pendingQueuedMarksCount = useMemo(() => {
+    try {
+      const raw = localStorage.getItem('dlikon_pending_marks_queue_v1');
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.length : 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
   const switchPortal = (portal: PortalRole) => {
     setSelectedPortal(portal);
     setAuthMode('signin');
@@ -138,7 +149,24 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         }
       }
 
-      // Automatic local/PWA/offline verification fallback when /api is unreachable or returns HTML
+      if (serverRes.authRedirected) {
+        setFeedback({
+          type: 'error',
+          text: 'ব্রাউজার সেশন ভেরিফিকেশন প্রয়োজন (অথেনটিকেশন রিডাইরেক্ট)। অনুগ্রহ করে পেজ রিলোড করে আবার সাইন ইন করুন।',
+        });
+        return;
+      }
+
+      // Only fall back to local verification on pure static hosts with no Node backend
+      if (!serverRes.staticHostNoBackend) {
+        setFeedback({
+          type: 'error',
+          text: 'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। ইন্টারনেট যাচাই করে কয়েক সেকেন্ড পর আবার চেষ্টা করুন।',
+        });
+        return;
+      }
+
+      // Automatic local/PWA/offline verification fallback ONLY on pure static hosts without Node backend
       const localResult = authenticateLocally({
         role: selectedPortal,
         identifier,
@@ -233,7 +261,23 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
           }
         }
 
-        // Local fallback activation against SchoolContext / bundled students
+        if (serverRes.authRedirected) {
+          setFeedback({
+            type: 'error',
+            text: 'ব্রাউজার সেশন ভেরিফিকেশন প্রয়োজন — পেজ রিলোড করে আবার চেষ্টা করুন।',
+          });
+          return;
+        }
+
+        if (!serverRes.staticHostNoBackend) {
+          setFeedback({
+            type: 'error',
+            text: 'কেন্দ্রীয় সার্ভারের সাথে সংযোগ পাওয়া যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।',
+          });
+          return;
+        }
+
+        // Local fallback activation against SchoolContext / bundled students (static host only)
         const studentPool = students.length > 0 ? students : INITIAL_STUDENTS;
         const rollNum = Number(normalizeBengaliDigits(actRoll));
         const target = studentPool.find((s) => s.classId === actClassId && Number(s.roll) === rollNum);
@@ -548,6 +592,16 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                     <span>সাইন আপ (Sign Up)</span>
                   </button>
                 </div>
+
+                {/* Queued Local Marks Safety Notice */}
+                {pendingQueuedMarksCount > 0 && (selectedPortal === 'official' || selectedPortal === 'employee') && (
+                  <div className="p-3 rounded-xl text-xs font-medium bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                    <span>
+                      এই ডিভাইসে <strong>{toBengaliNumber(pendingQueuedMarksCount)}টি</strong> অপেক্ষমান নম্বর নিরাপদে সংরক্ষিত রয়েছে — সাইন ইন করলেই কেন্দ্রীয় সার্ভারে স্বয়ংক্রিয়ভাবে সিঙ্ক হয়ে যাবে।
+                    </span>
+                  </div>
+                )}
 
                 {/* Feedback Banner */}
                 {feedback && (

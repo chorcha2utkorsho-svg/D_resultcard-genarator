@@ -688,6 +688,28 @@ function saveDatabaseToFile(data: any, options?: { skipBackup?: boolean; immedia
 // Initial load
 loadDatabaseFromFile();
 
+function computeMarksVersionStamp(db: any): string {
+  if (!db || typeof db !== 'object') return '0:0:0:';
+  const recCount =
+    db.examRecords && typeof db.examRecords === 'object' && !Array.isArray(db.examRecords)
+      ? Object.keys(db.examRecords).length
+      : 0;
+  const subCount =
+    db.markEntrySubmissions &&
+    typeof db.markEntrySubmissions === 'object' &&
+    !Array.isArray(db.markEntrySubmissions)
+      ? Object.keys(db.markEntrySubmissions).length
+      : 0;
+  const slipCount =
+    db.finalMeritSlips &&
+    typeof db.finalMeritSlips === 'object' &&
+    !Array.isArray(db.finalMeritSlips)
+      ? Object.keys(db.finalMeritSlips).length
+      : 0;
+  const ts = db._marksLastUpdated || db._lastUpdated || '';
+  return `${recCount}:${subCount}:${slipCount}:${ts}`;
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -1907,41 +1929,50 @@ async function startServer() {
         ? normalizeSchoolClassesSubjects(incoming.classes)
         : incoming.classes;
 
-      const payload = {
-        ...incoming,
-        ...(Array.isArray(normalizedIncomingClasses) ? { classes: normalizedIncomingClasses } : {}),
-        ...(Array.isArray(reconciledCalendarEvents) ? { calendarEvents: reconciledCalendarEvents } : {}),
-        schoolInfo: resolvedSchoolInfo,
-        students: normalizedIncomingStudents,
-        studentPhotoRegistry: updatedPhotoRegistry,
-        examRecords: mergedExamRecords,
-        finalMeritSlips: mergedFinalMeritSlips,
-        markEntrySubmissions: mergedMarkEntrySubmissions,
-        securityLogs: mergedSecurityLogs,
-        scannerAuditLogs: incoming.isExplicitClearScannerAudit
-          ? []
-          : existingScannerAuditLogs,
-        examRoutines: mergedExamRoutines,
-        entrepreneurPayouts: mergedEntrepreneurPayouts,
-        handwritingAssessments: mergedHandwritingAssessments,
-        studentDailyTrackers: mergedStudentDailyTrackers,
-        studentDevelopmentProfiles: mergedStudentDevProfiles,
-        studentTrackingEvents: mergedStudentTrackingEvents,
-        libraryMaterials:
-          incomingLib.length === 0 && serverLib.length > 0 && !incoming.isExplicitClearLibrary
-            ? serverLib
-            : mergedLibraryMaterials,
-        staffAccounts: mergedStaffAccounts,
-        staffAttendance: incomingStaffAttendance.length > 0 ? incomingStaffAttendance : existingStaffAttendance,
-        staffLeaves: incomingStaffLeaves.length > 0 ? incomingStaffLeaves : existingStaffLeaves,
-        staffRequisitions: mergedStaffRequisitions,
-        staffActivities: incomingStaffActivities.length > 0 ? incomingStaffActivities : existingStaffActivities,
-        admissionRequests: incomingAdmissionReqs.length > 0 ? incomingAdmissionReqs : existingAdmissionReqs,
-        signupInvites: Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [],
-        devicePresence: Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [],
-        _sessionSecret: RUNTIME_SESSION_SECRET,
-        _lastUpdated: new Date().toISOString(),
-      };
+        const academicChanged =
+          Boolean(incomingExamRecords && !incoming.isExplicitClearExamRecords) ||
+          Boolean(incomingMarkEntrySubmissionsRaw) ||
+          Boolean(incomingFinalMeritSlips);
+        const nowIsoSchoolData = new Date().toISOString();
+
+        const payload = {
+          ...incoming,
+          ...(Array.isArray(normalizedIncomingClasses) ? { classes: normalizedIncomingClasses } : {}),
+          ...(Array.isArray(reconciledCalendarEvents) ? { calendarEvents: reconciledCalendarEvents } : {}),
+          schoolInfo: resolvedSchoolInfo,
+          students: normalizedIncomingStudents,
+          studentPhotoRegistry: updatedPhotoRegistry,
+          examRecords: mergedExamRecords,
+          finalMeritSlips: mergedFinalMeritSlips,
+          markEntrySubmissions: mergedMarkEntrySubmissions,
+          securityLogs: mergedSecurityLogs,
+          scannerAuditLogs: incoming.isExplicitClearScannerAudit
+            ? []
+            : existingScannerAuditLogs,
+          examRoutines: mergedExamRoutines,
+          entrepreneurPayouts: mergedEntrepreneurPayouts,
+          handwritingAssessments: mergedHandwritingAssessments,
+          studentDailyTrackers: mergedStudentDailyTrackers,
+          studentDevelopmentProfiles: mergedStudentDevProfiles,
+          studentTrackingEvents: mergedStudentTrackingEvents,
+          libraryMaterials:
+            incomingLib.length === 0 && serverLib.length > 0 && !incoming.isExplicitClearLibrary
+              ? serverLib
+              : mergedLibraryMaterials,
+          staffAccounts: mergedStaffAccounts,
+          staffAttendance: incomingStaffAttendance.length > 0 ? incomingStaffAttendance : existingStaffAttendance,
+          staffLeaves: incomingStaffLeaves.length > 0 ? incomingStaffLeaves : existingStaffLeaves,
+          staffRequisitions: mergedStaffRequisitions,
+          staffActivities: incomingStaffActivities.length > 0 ? incomingStaffActivities : existingStaffActivities,
+          admissionRequests: incomingAdmissionReqs.length > 0 ? incomingAdmissionReqs : existingAdmissionReqs,
+          signupInvites: Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [],
+          devicePresence: Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : [],
+          _sessionSecret: RUNTIME_SESSION_SECRET,
+          _lastUpdated: nowIsoSchoolData,
+          _marksLastUpdated: academicChanged
+            ? nowIsoSchoolData
+            : memoryDb?._marksLastUpdated || nowIsoSchoolData,
+        };
 
       const saved = saveDatabaseToFile(payload);
       if (saved) {
@@ -2779,6 +2810,7 @@ async function startServer() {
           logs: recentLogs,
           ...(role === 'official' || role === 'employee'
             ? {
+                marksVersion: computeMarksVersionStamp(memoryDb),
                 authorizedGateScannerIds: Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
                   ? memoryDb.schoolInfo.authorizedGateScannerIds
                   : [],
@@ -2886,6 +2918,9 @@ async function startServer() {
         logs: filtered,
         allLogsCount: logs.length,
         totalAcknowledgedCount,
+        ...(role === 'official' || role === 'employee'
+          ? { marksVersion: computeMarksVersionStamp(memoryDb) }
+          : {}),
         ...(role === 'official'
           ? {
               staffAccounts: accounts,
@@ -3637,7 +3672,7 @@ async function startServer() {
         department: department || desMeta.defaultDepartment,
         assignedClassIds: Array.isArray(assignedClassIds) && assignedClassIds.length > 0
           ? assignedClassIds
-          : ['class_play', 'class_nursery', 'class_kg', 'class_1', 'class_2', 'class_3', 'class_4', 'class_5'],
+          : ['class_play', 'class_nursery', 'class_1', 'class_2', 'class_3', 'class_4', 'class_5'],
         baseMonthlySalary: desMeta.defaultBaseSalary,
         dailyShiftHours: desMeta.defaultShiftHours,
         overtimeHourlyRate: desMeta.defaultOvertimeRatePerHour,
@@ -5937,6 +5972,7 @@ async function startServer() {
           examRecords: currentExamRecords,
           markEntrySubmissions: existingSubmissions,
           _lastUpdated: nowIso,
+          _marksLastUpdated: nowIso,
         },
         { skipBackup: true }
       );
@@ -5959,6 +5995,7 @@ async function startServer() {
         savedCount: appliedCount || Object.keys(changedRecords).length,
         records: changedRecords,
         markEntrySubmissions: changedSubmissions,
+        marksVersion: computeMarksVersionStamp(memoryDb),
         updatedBy,
         serverTime: Date.now(),
         serverInstanceId: SERVER_INSTANCE_ID,
@@ -5982,6 +6019,49 @@ async function startServer() {
       endpoint: req.originalUrl,
       message: `এই এন্ডপয়েন্টে কেবল POST মেথড অনুমোদিত (পাওয়া গেছে: ${req.method})।`,
     });
+  });
+
+  // Lightweight live sync endpoint for academic marks, approvals & merit slips (no base64 photos or logs bloat)
+  app.get('/api/marks/sync', (_req, res) => {
+    try {
+      if (!memoryDb) {
+        loadDatabaseFromFile();
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      const examRecords =
+        memoryDb?.examRecords &&
+        typeof memoryDb.examRecords === 'object' &&
+        !Array.isArray(memoryDb.examRecords)
+          ? memoryDb.examRecords
+          : {};
+      const markEntrySubmissions =
+        memoryDb?.markEntrySubmissions &&
+        typeof memoryDb.markEntrySubmissions === 'object' &&
+        !Array.isArray(memoryDb.markEntrySubmissions)
+          ? memoryDb.markEntrySubmissions
+          : {};
+      const finalMeritSlips =
+        memoryDb?.finalMeritSlips &&
+        typeof memoryDb.finalMeritSlips === 'object' &&
+        !Array.isArray(memoryDb.finalMeritSlips)
+          ? memoryDb.finalMeritSlips
+          : {};
+      return res.json({
+        success: true,
+        examRecords,
+        markEntrySubmissions,
+        finalMeritSlips,
+        marksVersion: computeMarksVersionStamp(memoryDb),
+        serverTime: Date.now(),
+        serverInstanceId: SERVER_INSTANCE_ID,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'মার্কস সিঙ্ক ডেটা লোড করতে ত্রুটি হয়েছে।',
+      });
+    }
   });
 
   // Explicit Teacher Mark-Entry Submission for Principal Approval
@@ -6075,6 +6155,7 @@ async function startServer() {
         ...(memoryDb || {}),
         markEntrySubmissions: existingSubmissions,
         _lastUpdated: nowIso,
+        _marksLastUpdated: nowIso,
       });
 
       if (!savedOk) {
@@ -6088,6 +6169,7 @@ async function startServer() {
         success: true,
         submission: nextSub,
         markEntrySubmissions: delta,
+        marksVersion: computeMarksVersionStamp(memoryDb),
         serverTime: Date.now(),
       });
     } catch (err: any) {
@@ -6246,6 +6328,7 @@ async function startServer() {
         ...(memoryDb || {}),
         markEntrySubmissions: existingSubmissions,
         _lastUpdated: nowIso,
+        _marksLastUpdated: nowIso,
       });
 
       if (!savedOk) {
@@ -6261,6 +6344,7 @@ async function startServer() {
         status,
         markEntrySubmissions: updatedMap,
         reviewedCount: Object.keys(updatedMap).length,
+        marksVersion: computeMarksVersionStamp(memoryDb),
         serverTime: Date.now(),
       });
     } catch (err: any) {
@@ -6440,6 +6524,7 @@ async function startServer() {
         ...(memoryDb || {}),
         finalMeritSlips: existingSlips,
         _lastUpdated: nowIso,
+        _marksLastUpdated: nowIso,
       });
 
       broadcastFinalMeritUpdatedEvent(updatedMap, updatedBy);
@@ -6448,6 +6533,7 @@ async function startServer() {
         success: true,
         savedCount: Object.keys(updatedMap).length,
         slips: updatedMap,
+        marksVersion: computeMarksVersionStamp(memoryDb),
         serverTime: Date.now(),
       });
     } catch (err: any) {
@@ -6777,7 +6863,7 @@ async function startServer() {
         email: typeof rawProfile.email === 'string' ? rawProfile.email.trim() : '',
         password: resolvedPassword,
         department: desMeta.defaultDepartment,
-        assignedClassIds: ['class_play', 'class_nursery', 'class_kg', 'class_1', 'class_2', 'class_3', 'class_4', 'class_5'],
+        assignedClassIds: ['class_play', 'class_nursery', 'class_1', 'class_2', 'class_3', 'class_4', 'class_5'],
         baseMonthlySalary: desMeta.defaultBaseSalary,
         dailyShiftHours: desMeta.defaultShiftHours,
         overtimeHourlyRate: desMeta.defaultOvertimeRatePerHour,
@@ -7735,6 +7821,7 @@ async function startServer() {
           logs: recentLogs,
           ...(clientEntry.role === 'official' || clientEntry.role === 'employee'
             ? {
+                marksVersion: computeMarksVersionStamp(memoryDb),
                 authorizedGateScannerIds: Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
                   ? memoryDb.schoolInfo.authorizedGateScannerIds
                   : [],
@@ -7798,6 +7885,7 @@ async function startServer() {
               logs: subLogs,
               ...(clientEntry.role === 'official' || clientEntry.role === 'employee'
                 ? {
+                    marksVersion: computeMarksVersionStamp(memoryDb),
                     authorizedGateScannerIds: Array.isArray(memoryDb?.schoolInfo?.authorizedGateScannerIds)
                       ? memoryDb.schoolInfo.authorizedGateScannerIds
                       : [],

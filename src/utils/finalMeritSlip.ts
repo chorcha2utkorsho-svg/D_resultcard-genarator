@@ -21,8 +21,7 @@ export const COMMON_TEACHER_REMARKS_BN: string[] = [
 
 const NEXT_CLASS_MAP: Record<string, string> = {
   class_play: 'নার্সারি শ্রেণি',
-  class_nursery: 'কেজি শ্রেণি',
-  class_kg: '১ম শ্রেণি',
+  class_nursery: '১ম শ্রেণি',
   class_1: '২য় শ্রেণি',
   class_2: '৩য় শ্রেণি',
   class_3: '৪র্থ শ্রেণি',

@@ -99,49 +99,6 @@
       ]
     },
     {
-      "id": "class_kg",
-      "nameBn": "কেজি শ্রেণি",
-      "nameEn": "KG",
-      "numericOrder": 0.8,
-      "defaultSubjects": [
-        {
-          "id": "sub_kg_bn",
-          "nameBn": "বাংলা",
-          "classId": "class_kg",
-          "fullMarks": 100,
-          "hasMonthlyExam": true
-        },
-        {
-          "id": "sub_kg_en",
-          "nameBn": "ইংরেজী",
-          "classId": "class_kg",
-          "fullMarks": 100,
-          "hasMonthlyExam": true
-        },
-        {
-          "id": "sub_kg_math",
-          "nameBn": "গণিত",
-          "classId": "class_kg",
-          "fullMarks": 100,
-          "hasMonthlyExam": true
-        },
-        {
-          "id": "sub_kg_rel",
-          "nameBn": "ধর্ম ও নৈতিক শিক্ষা",
-          "classId": "class_kg",
-          "fullMarks": 50,
-          "hasMonthlyExam": true
-        },
-        {
-          "id": "sub_kg_sci",
-          "nameBn": "প্রাথমিক পরিবেশ ও সাধারণ জ্ঞান",
-          "classId": "class_kg",
-          "fullMarks": 50,
-          "hasMonthlyExam": true
-        }
-      ]
-    },
-    {
       "id": "class_1",
       "nameBn": "১ম শ্রেণি",
       "nameEn": "Class 1",
@@ -28159,7 +28116,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28186,7 +28142,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28213,7 +28168,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28240,7 +28194,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28267,7 +28220,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28294,7 +28246,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28321,7 +28272,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28348,7 +28298,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28375,7 +28324,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -28402,7 +28350,6 @@
       "assignedClassIds": [
         "class_play",
         "class_nursery",
-        "class_kg",
         "class_1",
         "class_2",
         "class_3",
@@ -29091,8 +29038,8 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1797328936595,
-      "updatedAtIso": "2026-12-15T10:02:16.595Z"
+      "lastSeenAt": 1797329499599,
+      "updatedAtIso": "2026-12-15T10:11:39.599Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",

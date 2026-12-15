@@ -376,6 +376,16 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
         return;
       }
 
+      if (res.authRedirected) {
+        setSubmitError('ব্রাউজার সেশন ভেরিফিকেশন প্রয়োজন — পেজ রিলোড করে আবার চেষ্টা করুন।');
+        return;
+      }
+
+      if (!res.staticHostNoBackend) {
+        setSubmitError('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।');
+        return;
+      }
+
       // Static Vercel fallback: activate account locally and lock smartphone strictly to own dashboard
       const localActivation = await activateLocallyOnStaticHost(cleanPass);
       if (localActivation) {
@@ -457,6 +467,16 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
           return;
         }
         setSubmitError(res.data?.message || 'সঠিক পাসওয়ার্ড দিয়ে আবার চেষ্টা করুন।');
+        return;
+      }
+
+      if (res.authRedirected) {
+        setSubmitError('ব্রাউজার সেশন ভেরিফিকেশন প্রয়োজন — পেজ রিলোড করে আবার চেষ্টা করুন।');
+        return;
+      }
+
+      if (!res.staticHostNoBackend) {
+        setSubmitError('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।');
         return;
       }
 

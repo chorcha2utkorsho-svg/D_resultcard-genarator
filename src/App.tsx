@@ -858,23 +858,13 @@ function MainContent() {
     syncHealth,
   ]);
 
-  // Verify Official & Employee session tokens against active server API (clears stale/expired tokens cleanly while keeping pending offline mark queue intact)
+  // Verify Official & Employee session tokens against active server API (clears stale, expired, or missing tokens cleanly while keeping pending offline mark queue intact)
   useEffect(() => {
-    if (!authSession || (authSession.role !== 'official' && authSession.role !== 'employee') || !authSession.sessionToken) {
+    if (!authSession || (authSession.role !== 'official' && authSession.role !== 'employee')) {
       return;
     }
     let active = true;
-    safeFetchJson(
-      '/api/auth/verify-staff-session',
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authSession.sessionToken}`,
-        },
-      },
-      10000
-    ).then((res) => {
-      if (!active || !res.reachable || res.status !== 401) return;
+    const clearStaleStaffSession = () => {
       void unlockDeviceFromAccount({ keepSession: false }).finally(() => {
         if (!active) return;
         setIsDeviceLocked(false);
@@ -886,6 +876,32 @@ function MainContent() {
           // Ignore storage error
         }
       });
+    };
+
+    if (!authSession.sessionToken) {
+      safeFetchJson('/api/health', {}, 8000).then((res) => {
+        if (!active) return;
+        if (res.reachable && res.ok && !res.staticHostNoBackend) {
+          clearStaleStaffSession();
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    safeFetchJson(
+      '/api/auth/verify-staff-session',
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSession.sessionToken}`,
+        },
+      },
+      10000
+    ).then((res) => {
+      if (!active || !res.reachable || res.status !== 401) return;
+      clearStaleStaffSession();
     });
     return () => {
       active = false;

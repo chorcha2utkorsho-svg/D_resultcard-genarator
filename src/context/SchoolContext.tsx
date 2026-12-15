@@ -3048,7 +3048,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           assignedClassIds: [
             'class_play',
             'class_nursery',
-            'class_kg',
             'class_1',
             'class_2',
             'class_3',

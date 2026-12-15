@@ -66,19 +66,6 @@ export const DEFAULT_CLASSES: SchoolClass[] = [
     ],
   },
   {
-    id: 'class_kg',
-    nameBn: 'কেজি শ্রেণি',
-    nameEn: 'KG',
-    numericOrder: 0.8,
-    defaultSubjects: [
-      { id: 'sub_kg_bn', nameBn: 'বাংলা', classId: 'class_kg', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_kg_en', nameBn: 'ইংরেজী', classId: 'class_kg', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_kg_math', nameBn: 'গণিত', classId: 'class_kg', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_kg_rel', nameBn: 'ধর্ম ও নৈতিক শিক্ষা', classId: 'class_kg', fullMarks: 50, hasMonthlyExam: true },
-      { id: 'sub_kg_sci', nameBn: 'প্রাথমিক পরিবেশ ও সাধারণ জ্ঞান', classId: 'class_kg', fullMarks: 50, hasMonthlyExam: true },
-    ],
-  },
-  {
     id: 'class_1',
     nameBn: '১ম শ্রেণি',
     nameEn: 'Class 1',

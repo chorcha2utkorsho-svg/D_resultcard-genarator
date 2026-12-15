@@ -19,6 +19,7 @@ import {
 } from './staffDesignations';
 import { ensureUniqueStudentCredentials } from './credentialGenerator';
 import { resolveLinkedChildrenForAccount } from './linkedChildren';
+import { parseJsonApiResponse } from './apiResponse';
 
 const LOCAL_STAFF_KEY = 'dlikon_local_staff_accounts_v2';
 const LOCAL_STAFF_ATT_KEY = 'dlikon_local_staff_attendance_v1';
@@ -141,7 +142,14 @@ export async function safeFetchJson(
   url: string,
   options?: RequestInit,
   timeoutMs = 7000
-): Promise<{ reachable: boolean; ok: boolean; status: number; data: any }> {
+): Promise<{
+  reachable: boolean;
+  ok: boolean;
+  status: number;
+  data: any;
+  authRedirected?: boolean;
+  staticHostNoBackend?: boolean;
+}> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -152,12 +160,29 @@ export async function safeFetchJson(
       signal: controller.signal,
     });
     clearTimeout(timer);
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) {
-      return { reachable: false, ok: false, status: res.status, data: null };
+    const parsed = await parseJsonApiResponse<any>(res);
+    if (parsed.authRedirected) {
+      return {
+        reachable: false,
+        ok: false,
+        status: parsed.status,
+        data: null,
+        authRedirected: true,
+      };
     }
-    const data = await res.json();
-    return { reachable: true, ok: res.ok, status: res.status, data };
+    if (parsed.staticHostNoBackend) {
+      return {
+        reachable: false,
+        ok: false,
+        status: parsed.status,
+        data: null,
+        staticHostNoBackend: true,
+      };
+    }
+    if (parsed.responseKind === 'http_error' && !parsed.data) {
+      return { reachable: false, ok: false, status: parsed.status, data: null };
+    }
+    return { reachable: true, ok: parsed.ok, status: parsed.status, data: parsed.data };
   } catch {
     clearTimeout(timer);
     return { reachable: false, ok: false, status: 0, data: null };

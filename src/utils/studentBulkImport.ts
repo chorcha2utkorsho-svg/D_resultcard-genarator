@@ -318,11 +318,10 @@ export function detectClassFromFilename(
   if (!filename) return null;
   const name = filename.toLowerCase();
 
-  // Prioritize Play, Nursery, KG and double-digit classes first to avoid partial matches
+  // Prioritize Play, Nursery and double-digit classes first to avoid partial matches
   const classPatterns: { pattern: RegExp; idHint: string; banglaName: string }[] = [
     { pattern: /(play|প্লে)/i, idHint: 'class_play', banglaName: 'প্লে শ্রেণি' },
     { pattern: /(nursary|nursery|নার্সারি|নার্সারী)/i, idHint: 'class_nursery', banglaName: 'নার্সারি শ্রেণি' },
-    { pattern: /(kg|k\.g|কেজি|কে\.জি)/i, idHint: 'class_kg', banglaName: 'কেজি শ্রেণি' },
     { pattern: /(class[-_\s]*10|১০ম|দশম)/i, idHint: 'class_10', banglaName: '১০ম শ্রেণি' },
     { pattern: /(class[-_\s]*9|৯ম|নবম)/i, idHint: 'class_9', banglaName: '৯ম শ্রেণি' },
     { pattern: /(class[-_\s]*8|৮ম|অষ্টম)/i, idHint: 'class_8', banglaName: '৮ম শ্রেণি' },

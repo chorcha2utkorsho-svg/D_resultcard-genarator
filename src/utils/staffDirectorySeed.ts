@@ -6,7 +6,6 @@ import { mergeStaffProfileFields } from './staffProfile';
 const ALL_CLASS_IDS = [
   'class_play',
   'class_nursery',
-  'class_kg',
   'class_1',
   'class_2',
   'class_3',

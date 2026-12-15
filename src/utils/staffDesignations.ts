@@ -164,7 +164,7 @@ export const STAFF_DESIGNATIONS: CanonicalStaffDesignation[] = [
     defaultBaseSalary: 4000,
     defaultOvertimeRatePerHour: 25,
     defaultDutiesBn: [
-      'প্লে, নার্সারি ও কেজি শ্রেণির শিশুদের যত্ন ও ওয়াশরুম সহায়তা',
+      'প্লে ও নার্সারি শ্রেণির শিশুদের যত্ন ও ওয়াশরুম সহায়তা',
       'শ্রেণিকক্ষ ও করিডোর পরিষ্কার-পরিচ্ছন্ন রাখা',
       'ছুটির সময় ছোট শিক্ষার্থীদের নিরাপদে অভিভাবকের হাতে তুলে দেওয়া',
     ],

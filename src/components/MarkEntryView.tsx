@@ -22,6 +22,9 @@ import {
   XCircle,
   ShieldCheck,
   Database,
+  Upload,
+  FileSpreadsheet,
+  Loader2,
 } from 'lucide-react';
 import { useSchool, PendingMarkDelta } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
@@ -37,6 +40,12 @@ import {
   getSpeechRecognitionConstructor,
   parseClassroomVoiceCommands,
 } from '../utils/voiceCommandParser';
+import {
+  MAX_ATTENDANCE_CSV_BYTES,
+  buildSampleAttendanceCsv,
+  parseAttendanceCsvText,
+  triggerCsvFileDownload,
+} from '../utils/attendanceCsvParser';
 
 interface MarkEntryViewProps {
   onNavigate?: (tab: string) => void;
@@ -59,6 +68,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     exportPendingMarksBackup,
     saveMarkRecord,
     bulkSaveSubjectMarks,
+    saveBatchTermAttendance,
     saveDailyAttendance,
     getDailyAttendance,
     selectedYear,
@@ -113,12 +123,98 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
   const [entryMode, setEntryMode] = useState<'subject_wise' | 'student_wise'>('subject_wise');
   const [showTermAttendanceCols, setShowTermAttendanceCols] = useState<boolean>(false);
   const [bulkTermWorkingDays, setBulkTermWorkingDays] = useState<string>('');
+  const [isImportingAttCsv, setIsImportingAttCsv] = useState<boolean>(false);
+  const attCsvInputRef = useRef<HTMLInputElement | null>(null);
   const [activeStudentId, setActiveStudentId] = useState<string>(filteredStudents[0]?.id || '');
   const [teacherNoteInput, setTeacherNoteInput] = useState<string>('');
   const [isSubmittingApproval, setIsSubmittingApproval] = useState<boolean>(false);
   const [approvalSubmitMsg, setApprovalSubmitMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const activeEditingFieldRef = useRef<string | null>(null);
   const prevFilterSigRef = useRef<string>('');
+
+  const handleDownloadSampleAttCsv = () => {
+    const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+    const csv = buildSampleAttendanceCsv({
+      students: filteredStudents,
+      examRecords,
+      examId: selectedExamId,
+      academicYear: normYear,
+    });
+    const clsName = (currentClass?.nameBn || 'শ্রেণি').replace(/\s+/g, '_');
+    triggerCsvFileDownload(csv, `হাজিরা_নমুনা_${clsName}_${normYear}.csv`);
+  };
+
+  const handleUploadAttendanceCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_ATTENDANCE_CSV_BYTES) {
+      setSaveStatus('ফাইলের আকার ২ মেগাবাইটের বেশি হওয়া যাবে না।');
+      return;
+    }
+
+    setIsImportingAttCsv(true);
+    try {
+      const text = await file.text();
+      const parsed = parseAttendanceCsvText(text, filteredStudents);
+      if (parsed.errorMessage) {
+        setSaveStatus(parsed.errorMessage);
+        return;
+      }
+      if (parsed.entries.length === 0) {
+        setSaveStatus('নির্বাচিত শ্রেণি ও শাখার কোনো শিক্ষার্থীর রোল বা নামের সাথে CSV মেলেনি।');
+        return;
+      }
+
+      setLocalMarks((prev) => {
+        const next = { ...prev };
+        for (const item of parsed.entries) {
+          const cur = next[item.studentId] || {
+            examMarks: '',
+            monthly20: '',
+            workingDays: '',
+            attendance: '',
+            remarks: '',
+          };
+          next[item.studentId] = {
+            ...cur,
+            workingDays:
+              item.workingDays !== undefined ? String(item.workingDays) : cur.workingDays,
+            attendance:
+              item.attendance !== undefined ? String(item.attendance) : cur.attendance,
+          };
+        }
+        return next;
+      });
+      setShowTermAttendanceCols(true);
+
+      const saveRes = await saveBatchTermAttendance({
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        entries: parsed.entries.map((item) => ({
+          studentId: item.studentId,
+          section: item.section,
+          ...(item.workingDays !== undefined ? { workingDays: item.workingDays } : {}),
+          ...(item.attendance !== undefined ? { attendance: item.attendance } : {}),
+        })),
+      });
+
+      const examName = examTerms.find((t) => t.id === selectedExamId)?.nameBn || 'নির্বাচিত পরীক্ষা';
+      const msg = saveRes.synced
+        ? `${examName}-এ CSV থেকে ${toBengaliNumber(
+            saveRes.savedCount
+          )} জন শিক্ষার্থীর উপস্থিতি রিকভার ও সিঙ্ক হয়েছে`
+        : `${toBengaliNumber(saveRes.savedCount)} জন শিক্ষার্থীর উপস্থিতি CSV থেকে লোড হয়েছে`;
+      setSaveStatus(msg);
+      setTimeout(() => setSaveStatus((prev) => (prev === msg ? null : prev)), 5000);
+    } catch {
+      setSaveStatus('CSV ফাইল পড়তে সমস্যা হয়েছে। সঠিক UTF-8 CSV ফাইল দিন।');
+    } finally {
+      setIsImportingAttCsv(false);
+    }
+  };
 
   const activeSubjectSubmission = useMemo(() => {
     if (!selectedSubjectId) return null;
@@ -1696,15 +1792,46 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               >
                 {showTermAttendanceCols ? 'উপস্থিতি কলাম লুকান' : 'রেজাল্ট কার্ড উপস্থিতি এন্ট্রি ✓'}
               </button>
+
+              <input
+                ref={attCsvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleUploadAttendanceCsv(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isImportingAttCsv || filteredStudents.length === 0}
+                onClick={() => attCsvInputRef.current?.click()}
+                className="ml-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                title="হাজিরা খাতার CSV ফাইল আপলোড করে রেজাল্ট কার্ডের উপস্থিতি রিকভার করুন"
+              >
+                {isImportingAttCsv ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>উপস্থিতি CSV আপলোড</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSampleAttCsv}
+                className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                title="নমুনা হাজিরা CSV ডাউনলোড করুন"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>নমুনা CSV</span>
+              </button>
             </div>
           </div>
 
           {showTermAttendanceCols && (
             <div className="bg-teal-50/70 border-b border-teal-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-teal-950">
-                নিচের সারণিতে প্রতিটি শিক্ষার্থীর <strong>মোট কার্যদিবস</strong> ও <strong>উপস্থিতির দিন</strong> দিন — এটিই রেজাল্ট কার্ডের নিচে দেখাবে।
+                নিচের সারণিতে প্রতিটি শিক্ষার্থীর <strong>মোট কার্যদিবস</strong> ও <strong>উপস্থিতির দিন</strong> দিন (অথবা CSV আপলোড করুন) — এটিই রেজাল্ট কার্ডের নিচে দেখাবে।
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <input
                   type="text"
                   inputMode="numeric"

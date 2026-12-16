@@ -550,6 +550,35 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
             </select>
           </div>
         </div>
+
+        {/* Always-Visible Historical Attendance CSV Recovery Bar */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50/70 border border-amber-200 rounded-xl px-3.5 py-2.5">
+          <div className="text-xs text-amber-950">
+            <span className="font-black">বিগত হাজিরা খাতার উপস্থিতি রিকভার (CSV): </span>
+            <span>
+              এক্সেল বা হাজিরা খাতার CSV (রোল, নাম, মোট কর্মদিবস, উপস্থিতি, অনুপস্থিতি) আপলোড করলে তা সরাসরি রেজাল্ট কার্ডের সেলে যুক্ত হবে।
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadSampleAttendanceCsv}
+              className="inline-flex items-center px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 text-xs font-bold transition cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 mr-1.5" />
+              নমুনা CSV
+            </button>
+            <button
+              type="button"
+              disabled={isImportingCsv}
+              onClick={() => csvUploadInputRef.current?.click()}
+              className="inline-flex items-center px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black shadow-sm transition cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 mr-1.5" />
+              {isImportingCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* SUCCESS TOASTS */}

@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Printer,
   Radio,
+  RefreshCw,
   Search,
   ShieldCheck,
   Unlock,
@@ -29,7 +30,12 @@ import {
   Subject,
 } from '../types';
 import { calculateGrade, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
-import { computeSubjectMarksSplit, roundMarkClean } from '../utils/examRecordsMerge';
+import {
+  computeSubjectMarksSplit,
+  mergeStudentExamRecord,
+  normalizeAcademicYearKey,
+  roundMarkClean,
+} from '../utils/examRecordsMerge';
 import {
   MARK_SUBMISSION_STATUS_META,
   buildMarkSubmissionId,
@@ -108,13 +114,16 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
     selectedExamId,
     selectedYear,
     reviewMarkEntrySubmissions,
+    syncAcademicMarksFromServer,
     lastRemoteMarksUpdate,
   } = useSchool();
 
   const [filterExamId, setFilterExamId] = useState<string>(
     selectedExamId || examTerms[0]?.id || 'term_2'
   );
-  const [filterYear, setFilterYear] = useState<string>(selectedYear || '২০২৬');
+  const [filterYear, setFilterYear] = useState<string>(
+    () => normalizeAcademicYearKey(selectedYear) || '২০২৬'
+  );
   const [filterClassId, setFilterClassId] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<
     'active_or_submitted' | 'pending_approval' | 'approved' | 'disapproved' | 'all'
@@ -125,111 +134,158 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
   const [commentDraft, setCommentDraft] = useState<string>('');
   const [isReviewBusy, setIsReviewBusy] = useState<boolean>(false);
   const [isBatchApproving, setIsBatchApproving] = useState<boolean>(false);
+  const [isManualRefreshing, setIsManualRefreshing] = useState<boolean>(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const printSheetRef = useRef<HTMLDivElement | null>(null);
+
+  const handleManualRefresh = async () => {
+    setIsManualRefreshing(true);
+    try {
+      const ok = await syncAcademicMarksFromServer();
+      setFeedback({
+        ok,
+        text: ok
+          ? 'কেন্দ্রীয় সার্ভার থেকে সর্বশেষ মার্ক এন্ট্রি ও অনুমোদন তথ্য রিফ্রেশ হয়েছে।'
+          : 'সার্ভার থেকে এই মুহূর্তে নতুন তথ্য আনা যায়নি।',
+      });
+    } finally {
+      setIsManualRefreshing(false);
+    }
+  };
 
   // Build unified live rows combining active submissions + live examRecords across classes & subjects
   const allRows = useMemo<LiveMarkProgressRow[]>(() => {
     const rowsMap = new Map<string, LiveMarkProgressRow>();
     const examObj: ExamTerm | undefined = examTerms.find((t) => t.id === filterExamId);
     const examNameBn = examObj?.nameBn || filterExamId;
+    const normFilterYear =
+      filterYear === 'all' ? 'all' : normalizeAcademicYearKey(filterYear) || '২০২৬';
 
-    // Group students by (classId, section) for selected academicYear
-    const classSectionsMap = new Map<string, Set<string>>();
-    for (const cls of classes) {
-      const secs = new Set<string>();
+    const yearsToProcess: string[] = [];
+    if (normFilterYear === 'all') {
+      const ySet = new Set<string>();
       for (const s of students) {
-        if (s.classId === cls.id && (!s.academicYear || s.academicYear === filterYear)) {
-          secs.add((s.section || '').trim());
+        if (s.academicYear) ySet.add(normalizeAcademicYearKey(s.academicYear));
+      }
+      for (const rec of Object.values(examRecords || {})) {
+        if (rec && rec.examId === filterExamId && rec.academicYear) {
+          ySet.add(normalizeAcademicYearKey(rec.academicYear));
         }
       }
-      if (secs.size === 0) secs.add('');
-      classSectionsMap.set(cls.id, secs);
+      for (const sub of Object.values(markEntrySubmissions || {})) {
+        if (sub && sub.examId === filterExamId && sub.academicYear) {
+          ySet.add(normalizeAcademicYearKey(sub.academicYear));
+        }
+      }
+      if (ySet.size === 0) ySet.add(normalizeAcademicYearKey(selectedYear) || '২০২৬');
+      yearsToProcess.push(...Array.from(ySet).sort().reverse());
+    } else {
+      yearsToProcess.push(normFilterYear);
     }
 
     // Also inspect any submissions explicitly matching filterExamId & filterYear even if section differs
     const relevantSubmissions = Object.values(markEntrySubmissions || {}).filter(
-      (sub) => sub && sub.examId === filterExamId && sub.academicYear === filterYear
+      (sub) =>
+        sub &&
+        sub.examId === filterExamId &&
+        (normFilterYear === 'all' || normalizeAcademicYearKey(sub.academicYear) === normFilterYear)
     );
 
-    // 1. Seed from class -> section -> subject matrix
-    for (const cls of classes) {
-      const sections = Array.from(classSectionsMap.get(cls.id) || ['']);
-      for (const sec of sections) {
-        for (const sub of cls.defaultSubjects || []) {
-          const liveStats = computeLiveSubjectMarkStats({
-            students,
-            examRecords,
-            examId: filterExamId,
-            academicYear: filterYear,
-            classId: cls.id,
-            section: sec,
-            subjectId: sub.id,
-          });
-          const submission = findMatchingMarkSubmission({
-            markEntrySubmissions,
-            examId: filterExamId,
-            academicYear: filterYear,
-            classId: cls.id,
-            section: sec,
-            subjectId: sub.id,
-          });
+    // 1. Seed from year -> class -> section -> subject matrix
+    for (const yr of yearsToProcess) {
+      const classSectionsMap = new Map<string, Set<string>>();
+      for (const cls of classes) {
+        const secs = new Set<string>();
+        for (const s of students) {
+          if (
+            s.classId === cls.id &&
+            (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === yr)
+          ) {
+            secs.add((s.section || '').trim());
+          }
+        }
+        if (secs.size === 0) secs.add('');
+        classSectionsMap.set(cls.id, secs);
+      }
 
-          const key = buildMarkSubmissionId({
-            examId: filterExamId,
-            academicYear: filterYear,
-            classId: cls.id,
-            section: sec,
-            subjectId: sub.id,
-          });
+      for (const cls of classes) {
+        const sections = Array.from(classSectionsMap.get(cls.id) || ['']);
+        for (const sec of sections) {
+          for (const sub of cls.defaultSubjects || []) {
+            const liveStats = computeLiveSubjectMarkStats({
+              students,
+              examRecords,
+              examId: filterExamId,
+              academicYear: yr,
+              classId: cls.id,
+              section: sec,
+              subjectId: sub.id,
+            });
+            const submission = findMatchingMarkSubmission({
+              markEntrySubmissions,
+              examId: filterExamId,
+              academicYear: yr,
+              classId: cls.id,
+              section: sec,
+              subjectId: sub.id,
+            });
 
-          const effectiveStatus: EffectiveRowStatus = submission
-            ? submission.status
-            : liveStats.enteredCount > 0
-            ? 'pending_approval'
-            : 'not_started';
+            const key = buildMarkSubmissionId({
+              examId: filterExamId,
+              academicYear: yr,
+              classId: cls.id,
+              section: sec,
+              subjectId: sub.id,
+            });
 
-          const enteredCount =
-            liveStats.enteredCount > 0 || !submission
-              ? liveStats.enteredCount
-              : submission.enteredCount;
-          const totalStudents =
-            liveStats.totalStudents > 0 || !submission
-              ? liveStats.totalStudents
-              : submission.totalStudents;
-          const percentage =
-            totalStudents > 0 ? Math.min(100, Math.round((enteredCount / totalStudents) * 100)) : 0;
+            const effectiveStatus: EffectiveRowStatus = submission
+              ? submission.status
+              : liveStats.enteredCount > 0
+              ? 'pending_approval'
+              : 'not_started';
 
-          rowsMap.set(key, {
-            key,
-            examId: filterExamId,
-            examNameBn,
-            academicYear: filterYear,
-            classId: cls.id,
-            classNameBn: cls.nameBn,
-            section: sec,
-            subjectId: sub.id,
-            subjectNameBn: sub.nameBn,
-            fullMarks: sub.fullMarks,
-            hasMonthlyExam: sub.hasMonthlyExam !== false,
-            subject: sub,
-            cls,
-            enteredCount,
-            totalStudents,
-            percentage,
-            status: effectiveStatus,
-            submission,
-            teacherNameBn:
-              submission?.teacherNameBn || liveStats.lastUpdatedBy || 'এখনো এন্ট্রি শুরু হয়নি',
-            teacherStaffCode: submission?.teacherStaffCode || '',
-            lastUpdatedAt:
-              liveStats.lastUpdatedAt || submission?.updatedAt || submission?.submittedAt || '',
-            teacherNote: submission?.teacherNote || '',
-            principalComment: submission?.principalComment || '',
-            principalNameBn: submission?.principalNameBn || '',
-            principalDecisionAt: submission?.principalDecisionAt || '',
-          });
+            const enteredCount =
+              liveStats.enteredCount > 0 || !submission
+                ? liveStats.enteredCount
+                : submission.enteredCount;
+            const totalStudents =
+              liveStats.totalStudents > 0 || !submission
+                ? liveStats.totalStudents
+                : submission.totalStudents;
+            const percentage =
+              totalStudents > 0 ? Math.min(100, Math.round((enteredCount / totalStudents) * 100)) : 0;
+
+            rowsMap.set(key, {
+              key,
+              examId: filterExamId,
+              examNameBn,
+              academicYear: yr,
+              classId: cls.id,
+              classNameBn: cls.nameBn,
+              section: sec,
+              subjectId: sub.id,
+              subjectNameBn: sub.nameBn,
+              fullMarks: sub.fullMarks,
+              hasMonthlyExam: sub.hasMonthlyExam !== false,
+              subject: sub,
+              cls,
+              enteredCount,
+              totalStudents,
+              percentage,
+              status: effectiveStatus,
+              submission,
+              teacherNameBn:
+                submission?.teacherNameBn || liveStats.lastUpdatedBy || 'এখনো এন্ট্রি শুরু হয়নি',
+              teacherStaffCode: submission?.teacherStaffCode || '',
+              lastUpdatedAt:
+                liveStats.lastUpdatedAt || submission?.updatedAt || submission?.submittedAt || '',
+              teacherNote: submission?.teacherNote || '',
+              principalComment: submission?.principalComment || '',
+              principalNameBn: submission?.principalNameBn || '',
+              principalDecisionAt: submission?.principalDecisionAt || '',
+            });
+          }
         }
       }
     }
@@ -237,9 +293,10 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
     // 2. Ensure any orphaned/section-specific submission not covered above is still visible
     for (const subItem of relevantSubmissions) {
       const normalizedSec = subItem.section === 'all' ? '' : subItem.section || '';
+      const subYr = normalizeAcademicYearKey(subItem.academicYear) || '২০২৬';
       const key = buildMarkSubmissionId({
         examId: subItem.examId,
-        academicYear: subItem.academicYear,
+        academicYear: subYr,
         classId: subItem.classId,
         section: normalizedSec,
         subjectId: subItem.subjectId,
@@ -254,7 +311,7 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
         students,
         examRecords,
         examId: subItem.examId,
-        academicYear: subItem.academicYear,
+        academicYear: subYr,
         classId: subItem.classId,
         section: normalizedSec,
         subjectId: subItem.subjectId,
@@ -268,7 +325,7 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
         key,
         examId: subItem.examId,
         examNameBn,
-        academicYear: subItem.academicYear,
+        academicYear: subYr,
         classId: cls.id,
         classNameBn: cls.nameBn,
         section: normalizedSec,
@@ -308,7 +365,7 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
       if (tDiff !== 0) return tDiff;
       return a.classNameBn.localeCompare(b.classNameBn, 'bn');
     });
-  }, [classes, students, examTerms, examRecords, markEntrySubmissions, filterExamId, filterYear]);
+  }, [classes, students, examTerms, examRecords, markEntrySubmissions, filterExamId, filterYear, selectedYear]);
 
   const statsSummary = useMemo(() => {
     let pending = 0;
@@ -354,18 +411,26 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
 
   const inspectStudentsRows = useMemo(() => {
     if (!activeInspectRow) return [];
+    const normRowYear = normalizeAcademicYearKey(activeInspectRow.academicYear) || '২০২৬';
+    const asciiRowYear = normRowYear.replace(/[০-৯]/g, (d) =>
+      String('০১২৩৪৫৬৭৮৯'.indexOf(d))
+    );
     const targetStudents = students
       .filter(
         (s) =>
           s.classId === activeInspectRow.classId &&
           (!activeInspectRow.section || s.section === activeInspectRow.section) &&
-          (!s.academicYear || s.academicYear === activeInspectRow.academicYear)
+          (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normRowYear)
       )
       .sort((a, b) => Number(a.roll) - Number(b.roll));
 
     return targetStudents.map((student) => {
-      const recordId = `${student.id}_${activeInspectRow.examId}_${activeInspectRow.academicYear}`;
-      const rec = examRecords[recordId];
+      const recBn = examRecords[`${student.id}_${activeInspectRow.examId}_${normRowYear}`];
+      const recEn =
+        asciiRowYear !== normRowYear
+          ? examRecords[`${student.id}_${activeInspectRow.examId}_${asciiRowYear}`]
+          : undefined;
+      const rec = recBn && recEn ? mergeStudentExamRecord(recEn, recBn) : recBn || recEn;
       const sm = rec?.marks?.[activeInspectRow.subjectId];
       const examMarks =
         sm?.examMarks !== null && sm?.examMarks !== undefined ? roundMarkClean(sm.examMarks) : null;
@@ -671,6 +736,15 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
               সর্বশেষ আপডেট: {lastRemoteMarksUpdate.updatedBy || 'শিক্ষক'}
             </span>
           )}
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            disabled={isManualRefreshing}
+            className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-indigo-900 border border-indigo-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isManualRefreshing ? 'animate-spin' : ''}`} />
+            <span>সিঙ্ক রিফ্রেশ</span>
+          </button>
           {isPrincipal && statsSummary.pending > 0 && (
             <button
               type="button"
@@ -800,6 +874,7 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
             onChange={(e) => setFilterYear(e.target.value)}
             className="w-full text-xs font-semibold border border-slate-300 rounded-lg px-2.5 py-2 bg-white"
           >
+            <option value="all">সকল শিক্ষাবর্ষ</option>
             <option value="২০২৬">২০২৬ ইং</option>
             <option value="২০২৫">২০২৫ ইং</option>
             <option value="২০২৭">২০২৭ ইং</option>

@@ -95,6 +95,7 @@ import {
   getStudentPortalId,
   toBengaliOrdinal,
   toBengaliNumber,
+  normalizeBengaliDigits,
 } from '../utils/bengali';
 import { numberToBengaliWords } from '../utils/bengaliWords';
 import {
@@ -196,6 +197,7 @@ import {
 import {
   computeSubjectMarksSplit,
   mergeExamRecordsMaps,
+  mergeStudentExamRecord,
   normalizeAcademicYearKey,
   normalizeAndComputeSubjectMark,
   roundMarkClean,
@@ -501,6 +503,7 @@ interface SchoolContextType {
   flushPendingMarksSync: (
     explicitUpdates?: PendingMarkDelta[]
   ) => Promise<{ ok: boolean; savedCount: number; message?: string; failureKind?: string }>;
+  syncAcademicMarksFromServer: () => Promise<boolean>;
   exportPendingMarksBackup: () => number;
   upsertExamRecordsFromServer: (
     recordsMap: Record<string, StudentExamRecord>,
@@ -1556,6 +1559,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
   const marksFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFlushingMarksRef = useRef<boolean>(false);
+  const isSyncingAcademicMarksRef = useRef<boolean>(false);
+  const cloudKnownExamIdsRef = useRef<Map<string, string>>(new Map());
+  const cloudKnownSubmissionIdsRef = useRef<Map<string, string>>(new Map());
+  const cloudKnownSlipIdsRef = useRef<Map<string, string>>(new Map());
   const marksFlushPromiseRef = useRef<
     Promise<{ ok: boolean; savedCount: number; message?: string }> | null
   >(null);
@@ -3715,7 +3722,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         'Content-Type': 'application/json',
         ...getStaffOrOfficialAuthHeaders(),
       };
-      await safeFetchJson('/api/final-merit-slips/save', {
+      const res = await safeFetchJson('/api/final-merit-slips/save', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -3725,7 +3732,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }),
       });
 
-      if (cloudUser?.emailVerified) {
+      let cloudSyncedOnStatic = false;
+      if (cloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
         for (const slip of slipList.slice(0, 80)) {
           const stu = latestStateRef.current.students.find((s) => s.id === slip.studentId);
           void upsertFinalMeritSlipInFirestore(
@@ -3735,6 +3743,55 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             latestStateRef.current.schoolInfo
           ).catch(() => {});
         }
+        cloudSyncedOnStatic = true;
+      }
+
+      if (res.authRedirected) {
+        setMarksSyncFailureKind('auth_redirect');
+        setMarksSyncStatus('error');
+        setMarksSyncError(
+          'ব্রাউজার সেশন নবায়ন প্রয়োজন — "সেশন রিফ্রেশ ও সিঙ্ক" বাটনে চাপুন বা পেজ রিলোড দিন।'
+        );
+      } else if (!res.reachable || !res.ok) {
+        if (res.staticHostNoBackend && cloudSyncedOnStatic) {
+          setMarksSyncFailureKind(null);
+          setMarksSyncError(null);
+          setMarksSyncStatus('synced');
+          setLastMarksSyncedAt(
+            new Date().toLocaleTimeString('bn-BD', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })
+          );
+        } else {
+          const failureKind =
+            res.status === 401
+              ? 'auth_token'
+              : res.staticHostNoBackend
+              ? 'static_no_cloud'
+              : res.reachable
+              ? 'server'
+              : 'network';
+          setMarksSyncFailureKind(failureKind);
+          setMarksSyncStatus('error');
+          setMarksSyncError(
+            res.status === 401
+              ? res.data?.message || 'লগইন সেশন যাচাই হয়নি — পুনরায় লগইন করে আবার সেভ করুন।'
+              : res.data?.message || 'সার্ভারে বার্ষিক হাজিরা/মেধা স্লিপ সেভ করা যায়নি।'
+          );
+        }
+      } else {
+        setMarksSyncFailureKind(null);
+        setMarksSyncError(null);
+        setMarksSyncStatus('synced');
+        setLastMarksSyncedAt(
+          new Date().toLocaleTimeString('bn-BD', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
       }
 
       return slipList.length;
@@ -4709,6 +4766,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     let unsubLockPolicy: () => void = () => {};
+    let academicBackfillTimer: ReturnType<typeof setTimeout> | null = null;
     const runAuthorizationAndSync = () => {
       checkCloudScannerAuthorization(cloudUser)
         .then((authStatus) => {
@@ -4825,6 +4883,88 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   }
                 }
                 syncAllPhotosToCloudWithUser(cloudUser).catch(() => {});
+              }
+              const academicSyncSessionKey = `dlikon_auto_academic_cloud_sync_v1:${cloudUser.uid}`;
+              let alreadyAcademicSynced = false;
+              if (typeof window !== 'undefined') {
+                try {
+                  alreadyAcademicSynced =
+                    window.sessionStorage.getItem(academicSyncSessionKey) === 'done';
+                } catch {
+                  alreadyAcademicSynced = false;
+                }
+              }
+              if (!alreadyAcademicSynced && !isFirestoreWriteQuotaExhausted()) {
+                academicBackfillTimer = setTimeout(() => {
+                  academicBackfillTimer = null;
+                  if (cancelled || isFirestoreWriteQuotaExhausted()) return;
+                  if (typeof window !== 'undefined') {
+                    try {
+                      window.sessionStorage.setItem(academicSyncSessionKey, 'done');
+                    } catch {
+                      // Ignore storage error
+                    }
+                  }
+                  const snap = latestStateRef.current;
+                  const recordsToBackfill: StudentExamRecord[] = [];
+                  for (const rec of Object.values(snap.examRecords || {})) {
+                    if (!rec?.id || !rec?.studentId) continue;
+                    const knownTs = cloudKnownExamIdsRef.current.get(rec.id);
+                    const localMs = Date.parse(rec.updatedAt || '') || 0;
+                    const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
+                    if (knownTs === undefined || localMs > knownMs) {
+                      recordsToBackfill.push(rec);
+                    }
+                    if (recordsToBackfill.length >= 150) break;
+                  }
+                  if (recordsToBackfill.length > 0) {
+                    void upsertExamRecordsInFirestore(
+                      recordsToBackfill,
+                      cloudUser,
+                      snap.schoolInfo
+                    ).catch(() => {});
+                  }
+
+                  const subsToBackfill: MarkEntrySubmission[] = [];
+                  for (const sub of Object.values(snap.markEntrySubmissions || {})) {
+                    if (!sub?.id || !sub?.examId || !sub?.classId || !sub?.subjectId) continue;
+                    const knownTs = cloudKnownSubmissionIdsRef.current.get(sub.id);
+                    const localMs = Date.parse(sub.updatedAt || sub.submittedAt || '') || 0;
+                    const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
+                    if (knownTs === undefined || localMs > knownMs) {
+                      subsToBackfill.push(sub);
+                    }
+                    if (subsToBackfill.length >= 80) break;
+                  }
+                  if (subsToBackfill.length > 0) {
+                    void upsertMarkSubmissionsInFirestore(
+                      subsToBackfill,
+                      cloudUser,
+                      snap.schoolInfo
+                    ).catch(() => {});
+                  }
+
+                  const slipsToBackfill: StudentFinalMeritSlip[] = [];
+                  for (const slip of Object.values(snap.finalMeritSlips || {})) {
+                    if (!slip?.id || !slip?.studentId) continue;
+                    const knownTs = cloudKnownSlipIdsRef.current.get(slip.id);
+                    const localMs = Date.parse(slip.updatedAt || '') || 0;
+                    const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
+                    if (knownTs === undefined || localMs > knownMs) {
+                      slipsToBackfill.push(slip);
+                    }
+                    if (slipsToBackfill.length >= 80) break;
+                  }
+                  for (const slip of slipsToBackfill) {
+                    const stu = snap.students.find((s) => s.id === slip.studentId);
+                    void upsertFinalMeritSlipInFirestore(
+                      slip,
+                      stu,
+                      cloudUser,
+                      snap.schoolInfo
+                    ).catch(() => {});
+                  }
+                }, 2500);
               }
               pullLibraryMaterialsFromFirestore(cloudUser)
                 .then((cloudMats) => {
@@ -5037,7 +5177,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubFinalMeritSlips = subscribeCloudFinalMeritSlips(
       cloudUser,
       (slipsList) => {
-        if (cancelled || slipsList.length === 0) return;
+        if (cancelled) return;
+        for (const item of slipsList) {
+          if (item && item.id) {
+            cloudKnownSlipIdsRef.current.set(item.id, item.updatedAt || '');
+          }
+        }
+        if (slipsList.length === 0) return;
         const incomingMap: Record<string, StudentFinalMeritSlip> = {};
         for (const item of slipsList) {
           if (item && item.id) incomingMap[item.id] = item;
@@ -5051,7 +5197,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubExamRecords = subscribeCloudExamRecords(
       cloudUser,
       (recordsMap) => {
-        if (cancelled || Object.keys(recordsMap).length === 0) return;
+        if (cancelled) return;
+        for (const [id, rec] of Object.entries(recordsMap)) {
+          if (id && rec) {
+            cloudKnownExamIdsRef.current.set(id, rec.updatedAt || '');
+          }
+        }
+        if (Object.keys(recordsMap).length === 0) return;
         suppressNextAutoPushRef.current = true;
         setExamRecords((prev) => {
           const merged = mergeExamRecordsMaps(prev, recordsMap);
@@ -5064,7 +5216,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubMarkSubmissions = subscribeCloudMarkEntrySubmissions(
       cloudUser,
       (subsMap) => {
-        if (cancelled || Object.keys(subsMap).length === 0) return;
+        if (cancelled) return;
+        for (const [id, sub] of Object.entries(subsMap)) {
+          if (id && sub) {
+            cloudKnownSubmissionIdsRef.current.set(id, sub.updatedAt || sub.submittedAt || '');
+          }
+        }
+        if (Object.keys(subsMap).length === 0) return;
         suppressNextAutoPushRef.current = true;
         setMarkEntrySubmissions((prev) => mergeMarkEntrySubmissionsMap(prev, subsMap));
       },
@@ -5199,6 +5357,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       cancelled = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (academicBackfillTimer) clearTimeout(academicBackfillTimer);
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', handleCloudOnline);
         window.removeEventListener('offline', handleCloudOffline);
@@ -6136,6 +6295,66 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [pushToServer, pushPhotosInChunks, persistStudentPhotoMapToIdb]
   );
 
+  // Lightweight cross-device pull strictly for academic marks, submissions, and merit slips (never blocked by photo uploads)
+  const syncAcademicMarksFromServer = useCallback(async (): Promise<boolean> => {
+    if (isSyncingAcademicMarksRef.current || isFlushingMarksRef.current) return false;
+    isSyncingAcademicMarksRef.current = true;
+    try {
+      const res = await fetch('/api/marks/sync', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const parsed = await parseJsonApiResponse<{
+        success?: boolean;
+        examRecords?: Record<string, StudentExamRecord>;
+        markEntrySubmissions?: Record<string, MarkEntrySubmission>;
+        finalMeritSlips?: Record<string, StudentFinalMeritSlip>;
+      }>(res);
+      if (!parsed.ok || !parsed.data?.success) return false;
+
+      const data = parsed.data;
+      if (data.examRecords && typeof data.examRecords === 'object') {
+        const mergedPre = mergeExamRecordsMaps(latestStateRef.current.examRecords, data.examRecords);
+        if (JSON.stringify(latestStateRef.current.examRecords) !== JSON.stringify(mergedPre)) {
+          suppressNextAutoPushRef.current = true;
+          setExamRecords((prev) => mergeExamRecordsMaps(prev, data.examRecords!));
+        }
+      }
+      if (data.markEntrySubmissions && typeof data.markEntrySubmissions === 'object') {
+        const mergedSubsPre = mergeMarkEntrySubmissionsMap(
+          latestStateRef.current.markEntrySubmissions,
+          data.markEntrySubmissions
+        );
+        if (
+          JSON.stringify(latestStateRef.current.markEntrySubmissions) !==
+          JSON.stringify(mergedSubsPre)
+        ) {
+          suppressNextAutoPushRef.current = true;
+          setMarkEntrySubmissions((prev) =>
+            mergeMarkEntrySubmissionsMap(prev, data.markEntrySubmissions!)
+          );
+        }
+      }
+      if (data.finalMeritSlips && typeof data.finalMeritSlips === 'object') {
+        const mergedSlipsPre = mergeFinalMeritSlipsMap(
+          latestStateRef.current.finalMeritSlips,
+          data.finalMeritSlips
+        );
+        if (
+          JSON.stringify(latestStateRef.current.finalMeritSlips) !== JSON.stringify(mergedSlipsPre)
+        ) {
+          suppressNextAutoPushRef.current = true;
+          setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, data.finalMeritSlips!));
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      isSyncingAcademicMarksRef.current = false;
+    }
+  }, []);
+
   // Initial load: IndexedDB local cache + Server Sync (Runs ONCE on mount)
   useEffect(() => {
     let isMounted = true;
@@ -6284,7 +6503,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     const handleFocus = () => {
-      const focusCooldownMs = isGuardianSession() ? 45000 : 6000;
+      const guardian = isGuardianSession();
+      if (!guardian) {
+        void syncAcademicMarksFromServer();
+      }
+      const focusCooldownMs = guardian ? 45000 : 6000;
       if (
         inFlightPhotoSyncCountRef.current === 0 &&
         Date.now() - lastLocalPhotoMutationTimeRef.current > 6000 &&
@@ -6295,7 +6518,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     window.addEventListener('focus', handleFocus);
     const interval = setInterval(() => {
-      if (isGuardianSession() && Date.now() - lastSyncTimestampRef.current < 120000) {
+      const guardian = isGuardianSession();
+      if (!guardian) {
+        void syncAcademicMarksFromServer();
+      }
+      if (guardian && Date.now() - lastSyncTimestampRef.current < 120000) {
         return;
       }
       fetchFromServer();
@@ -6306,7 +6533,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.removeEventListener('focus', handleFocus);
       clearInterval(interval);
     };
-  }, []); // Run strictly once on mount to prevent infinite re-render loops
+  }, [syncAcademicMarksFromServer]); // Mount polling + focus academic marks sync
 
   // Debounced auto-save to central server ONLY on actual local user mutations
   useEffect(() => {
@@ -7598,34 +7825,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return Array.from(byRecordId.values());
       };
 
-      const siblingPreOrigin =
-        typeof window !== 'undefined' && window.location.origin.includes('://ais-dev-')
-          ? window.location.origin.replace('://ais-dev-', '://ais-pre-')
-          : null;
-
-      const mirrorBatchToPreOrigin = async (batch: PendingMarkDelta[]) => {
-        if (!siblingPreOrigin || batch.length === 0) return;
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const tId = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
-        try {
-          await fetch(`${siblingPreOrigin}/api/marks/save`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: getStaffOrOfficialAuthHeaders(),
-            body: JSON.stringify({
-              updates: batch,
-              senderClientId: clientInstanceIdRef.current,
-            }),
-            signal: ctrl?.signal,
-          });
-        } catch {
-          // Non-fatal mirror to sibling origin
-        } finally {
-          if (tId) clearTimeout(tId);
-        }
-      };
-
       const postBatchWithRetry = async (batch: PendingMarkDelta[]) => {
         const headers = getStaffOrOfficialAuthHeaders();
         const body = JSON.stringify({
@@ -7906,10 +8105,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             }
 
-            // Mirror cleanly to sibling ais-pre origin & Cloud Firestore (non-blocking)
-            if (siblingPreOrigin) {
-              void mirrorBatchToPreOrigin(batch);
-            }
+            // Non-blocking backup to Cloud Firestore when connected (no cross-origin token forwarding)
             const cloudUserActive = cloudUserRef.current;
             if (cloudUserActive?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
               const savedRecList =
@@ -8627,6 +8823,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     academicYear: string,
     workingDaysOverride?: number
   ) => {
+    const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     let updatedCount = 0;
     const nowIso = new Date().toISOString();
     const actorName = getActiveActorDisplayName();
@@ -8637,8 +8834,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const next = { ...prev };
 
       classStudents.forEach((std) => {
-        const metrics = calculateStudentAttendanceMetrics(std.id, classId, academicYear);
-        const recordId = `${std.id}_${examId}_${academicYear}`;
+        const metrics = calculateStudentAttendanceMetrics(std.id, classId, normYear);
+        const recordId = `${std.id}_${examId}_${normYear}`;
         const existing = next[recordId];
 
         const workingDays =
@@ -8653,6 +8850,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (existing) {
           next[recordId] = {
             ...existing,
+            academicYear: normYear,
             ...(workingDays !== undefined ? { workingDays } : {}),
             ...(attendance !== undefined ? { attendance } : {}),
             metaUpdatedAt: nowIso,
@@ -8665,7 +8863,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             id: recordId,
             studentId: std.id,
             examId,
-            academicYear,
+            academicYear: normYear,
             classId,
             section: std.section || 'ক',
             marks: {},
@@ -8685,7 +8883,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             recordId,
             studentId: std.id,
             examId,
-            academicYear,
+            academicYear: normYear,
             classId,
             section: std.section || 'ক',
             meta: {
@@ -8723,6 +8921,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { savedCount: 0, synced: true };
     }
 
+    const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const nowIso = new Date().toISOString();
     const actorName = getActiveActorDisplayName();
     const deltas: PendingMarkDelta[] = [];
@@ -8735,12 +8934,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const next = { ...prev };
       for (const item of entries) {
         if (!item.studentId) continue;
-        const recordId = `${item.studentId}_${examId}_${academicYear}`;
+        const recordId = `${item.studentId}_${examId}_${normYear}`;
         const existing = next[recordId] || {
           id: recordId,
           studentId: item.studentId,
           examId,
-          academicYear,
+          academicYear: normYear,
           classId,
           section: item.section || 'ক',
           marks: {},
@@ -8750,13 +8949,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           item.workingDays !== undefined && Number.isFinite(item.workingDays)
             ? Math.min(366, Math.max(0, Math.round(item.workingDays)))
             : existing.workingDays;
-        const attendanceVal =
+        const rawAttendanceVal =
           item.attendance !== undefined && Number.isFinite(item.attendance)
             ? Math.min(366, Math.max(0, Math.round(item.attendance)))
             : existing.attendance;
+        const attendanceVal =
+          workingDaysVal !== undefined && rawAttendanceVal !== undefined
+            ? Math.min(workingDaysVal, rawAttendanceVal)
+            : rawAttendanceVal;
 
         next[recordId] = {
           ...existing,
+          academicYear: normYear,
           ...(workingDaysVal !== undefined ? { workingDays: workingDaysVal } : {}),
           ...(attendanceVal !== undefined ? { attendance: attendanceVal } : {}),
           metaUpdatedAt: nowIso,
@@ -8769,7 +8973,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           recordId,
           studentId: item.studentId,
           examId,
-          academicYear,
+          academicYear: normYear,
           classId,
           section: item.section || existing.section || 'ক',
           meta: {
@@ -9139,6 +9343,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const examTerm = examTerms.find((e) => e.id === examId);
     const examTitle = examTerm ? examTerm.nameBn : 'পরীক্ষার ফলাফল';
 
+    const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
+    const asciiYear = normalizeBengaliDigits(normYear);
+    const getRecordForStudent = (studentId: string) => {
+      const recBn = examRecords[`${studentId}_${examId}_${normYear}`];
+      const recAscii =
+        asciiYear !== normYear ? examRecords[`${studentId}_${examId}_${asciiYear}`] : undefined;
+      return mergeStudentExamRecord(recAscii, recBn);
+    };
+
     // Filter students belonging to this class & section
     const classStudents = students
       .filter((s) => s.classId === classId && (!section || s.section === section))
@@ -9149,8 +9362,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     subjects.forEach((sub) => {
       let maxMark = 0;
       classStudents.forEach((std) => {
-        const recordId = `${std.id}_${examId}_${academicYear}`;
-        const rec = examRecords[recordId];
+        const rec = getRecordForStudent(std.id);
         const sm = rec?.marks?.[sub.id];
         const m =
           sm?.examMarks !== null && sm?.examMarks !== undefined
@@ -9170,8 +9382,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Second pass: Calculate each student's result
     const resultsWithoutMerit: Omit<CalculatedStudentResult, 'meritPosition' | 'meritPositionBn'>[] = classStudents.map(
       (student) => {
-        const recordId = `${student.id}_${examId}_${academicYear}`;
-        const record = examRecords[recordId];
+        const record = getRecordForStudent(student.id);
 
         let totalFullMarks = 0;
         let grandTotalObtained = 0;
@@ -9233,7 +9444,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const overallGrade = hasFailed ? 'F' : getOverallGradeFromGpa(finalGpa);
         const averageMarks = totalFullMarks > 0 ? parseFloat(((grandTotalObtained / totalFullMarks) * 100).toFixed(1)) : 0;
 
-        const attMetrics = calculateStudentAttendanceMetrics(student.id, classId, academicYear);
+        const attMetrics = calculateStudentAttendanceMetrics(student.id, classId, normYear);
         const hasAttendanceRecorded =
           record?.workingDays !== undefined ||
           record?.attendance !== undefined ||
@@ -9252,7 +9463,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : 0;
         const absenceDays = totalWorkingDays > 0 ? Math.max(0, totalWorkingDays - attendanceDays) : 0;
 
-        const slipRec = finalMeritSlips[buildFinalMeritSlipId(student.id, academicYear)];
+        const slipRec =
+          finalMeritSlips[buildFinalMeritSlipId(student.id, normYear)] ||
+          finalMeritSlips[buildFinalMeritSlipId(student.id, academicYear)];
         const prepExams = slipRec?.prepExams;
         const prepMid1 =
           examId === 'term_1'
@@ -10211,6 +10424,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastMarksSyncedAt,
         lastRemoteMarksUpdate,
         flushPendingMarksSync,
+        syncAcademicMarksFromServer,
         exportPendingMarksBackup,
         upsertExamRecordsFromServer,
         saveMarkRecord,

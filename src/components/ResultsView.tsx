@@ -20,6 +20,8 @@ import {
   AlertCircle,
   Lock,
   ShieldCheck,
+  Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -41,6 +43,12 @@ import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { generateResultSMS, isValidBDMobile } from '../utils/smsHelper';
 import { exportElementToPDF, exportMultipleElementsToPDF } from '../utils/pdfExport';
 import { evaluateClassExamApprovalForPrint } from '../utils/markApproval';
+import {
+  MAX_ATTENDANCE_CSV_BYTES,
+  buildSampleAttendanceCsv,
+  parseAttendanceCsvText,
+  triggerCsvFileDownload,
+} from '../utils/attendanceCsvParser';
 
 interface ResultsViewProps {
   isPrincipal?: boolean;
@@ -64,6 +72,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
     students,
     updateStudentPhoto,
     getCalculatedResultsForClass,
+    saveBatchTermAttendance,
     sendSingleSMS,
     sendBatchSMS,
   } = useSchool();
@@ -84,6 +93,90 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number; message: string } | null>(null);
   const [trendMetric, setTrendMetric] = useState<'combined' | 'gpa' | 'percentage'>('combined');
+  const [isImportingCsv, setIsImportingCsv] = useState<boolean>(false);
+  const [csvNotice, setCsvNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const attendanceCsvInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleDownloadSampleAttendanceCsv = () => {
+    const targetStudents = students
+      .filter((s) => s.classId === selectedClassId && (!selectedSection || s.section === selectedSection))
+      .sort((a, b) => a.roll - b.roll);
+    const csv = buildSampleAttendanceCsv({
+      students: targetStudents,
+      examRecords,
+      examId: selectedExamId,
+      academicYear: selectedYear,
+    });
+    const clsName = (classes.find((c) => c.id === selectedClassId)?.nameBn || 'শ্রেণি').replace(/\s+/g, '_');
+    triggerCsvFileDownload(csv, `হাজিরা_নমুনা_${clsName}_${selectedYear}.csv`);
+  };
+
+  const handleAttendanceCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_ATTENDANCE_CSV_BYTES) {
+      setCsvNotice({ ok: false, text: 'ফাইলের আকার ২ মেগাবাইটের বেশি হওয়া যাবে না।' });
+      return;
+    }
+
+    setIsImportingCsv(true);
+    setCsvNotice(null);
+    try {
+      const text = await file.text();
+      const targetStudents = students.filter(
+        (s) => s.classId === selectedClassId && (!selectedSection || s.section === selectedSection)
+      );
+      const parsed = parseAttendanceCsvText(text, targetStudents);
+      if (parsed.errorMessage) {
+        setCsvNotice({ ok: false, text: parsed.errorMessage });
+        return;
+      }
+      if (parsed.entries.length === 0) {
+        setCsvNotice({
+          ok: false,
+          text: 'নির্বাচিত শ্রেণি ও শাখার কোনো শিক্ষার্থীর রোল বা নামের সাথে সিএসভি ফাইলের মিল পাওয়া যায়নি।',
+        });
+        return;
+      }
+
+      const saveRes = await saveBatchTermAttendance({
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        entries: parsed.entries.map((item) => ({
+          studentId: item.studentId,
+          section: item.section,
+          ...(item.workingDays !== undefined ? { workingDays: item.workingDays } : {}),
+          ...(item.attendance !== undefined ? { attendance: item.attendance } : {}),
+        })),
+      });
+
+      const unmatchedSummary =
+        parsed.unmatchedRows.length > 0
+          ? ` (মেলেনি ${toBengaliNumber(parsed.unmatchedRows.length)} সারি: রোল ${parsed.unmatchedRows
+              .slice(0, 4)
+              .map((u) => u.rollRaw)
+              .join(', ')})`
+          : '';
+      const examName = examTerms.find((t) => t.id === selectedExamId)?.nameBn || 'নির্বাচিত পরীক্ষা';
+
+      const msg = saveRes.synced
+        ? `${examName}-এ ${toBengaliNumber(saveRes.savedCount)} জন শিক্ষার্থীর উপস্থিতি CSV থেকে রিকভার ও সিঙ্ক হয়েছে — রেজাল্ট কার্ড আপডেট হয়েছে!${unmatchedSummary}`
+        : `${toBengaliNumber(saveRes.savedCount)} জন শিক্ষার্থীর উপস্থিতি লোকালি রিকভার হয়েছে (সার্ভার সিঙ্ক পেন্ডিং: ${
+            saveRes.message || 'পুনরায় চেষ্টা করুন'
+          })${unmatchedSummary}`;
+
+      setCsvNotice({ ok: saveRes.synced, text: msg });
+      setSmsFeedback(msg);
+      setTimeout(() => setSmsFeedback((prev) => (prev === msg ? null : prev)), 5000);
+    } catch {
+      setCsvNotice({ ok: false, text: 'সিএসভি ফাইল পড়তে সমস্যা হয়েছে। সঠিক UTF-8 CSV ফাইল দিন।' });
+    } finally {
+      setIsImportingCsv(false);
+    }
+  };
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const currentExam = examTerms.find((e) => e.id === selectedExamId) || examTerms[0];
@@ -563,6 +656,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
 
           {/* Filter Row */}
           {viewMode !== 'merit_slip' && (
+          <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">পরীক্ষা</label>
@@ -620,6 +714,73 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
               </select>
             </div>
           </div>
+
+          {/* Historical Attendance CSV Recovery Strip */}
+          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="text-xs text-slate-600">
+              <span className="font-bold text-slate-800">বিগত হাজিরা খাতার উপস্থিতি রিকভার (CSV): </span>
+              <span>
+                রেজাল্ট কার্ডের &ldquo;মোট কার্য দিবস, উপস্থিতি ও অনুপস্থিতি&rdquo; সেলে পুরনো তথ্য বসাতে সিএসভি ফাইল আপলোড করুন।
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                ref={attendanceCsvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleAttendanceCsvUpload(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={handleDownloadSampleAttendanceCsv}
+                className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-slate-600" />
+                নমুনা CSV
+              </button>
+              <button
+                type="button"
+                disabled={isImportingCsv}
+                onClick={() => attendanceCsvInputRef.current?.click()}
+                className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                {isImportingCsv ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                উপস্থিতি CSV আপলোড
+              </button>
+            </div>
+          </div>
+
+          {csvNotice && (
+            <div
+              className={`mt-2.5 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-between gap-2 ${
+                csvNotice.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                {csvNotice.ok ? (
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                )}
+                {csvNotice.text}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCsvNotice(null)}
+                className="text-[11px] underline shrink-0"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          )}
+          </>
           )}
         </div>
 

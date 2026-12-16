@@ -64,6 +64,13 @@ import {
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
+import {
+  MARK_SUBMISSION_STATUS_META,
+  buildMarkSubmissionId,
+  computeLiveSubjectMarkStats,
+  findMatchingMarkSubmission,
+} from '../utils/markApproval';
+import { normalizeAcademicYearKey } from '../utils/examRecordsMerge';
 import { StaffCertificateModal } from './StaffCertificateModal';
 import { CERTIFICATE_TITLES } from '../utils/staffCertificate';
 import {
@@ -197,6 +204,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     students,
     examTerms,
     examRecords,
+    markEntrySubmissions,
     attendanceRecords,
     feeInvoices,
     feeReceipts,
@@ -876,6 +884,75 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     ? `${schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'} (${selectedYear}) — প্রতিষ্ঠানের অবকাঠামোগত ও শিক্ষামান উন্নয়ন, রাজস্ব ও ঝুঁকি প্রতিরোধ, এবং উন্নয়ন/ক্রয় প্রস্তাব প্রিন্সিপালের কাছে প্রেরণ।`
     : `${schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'} (${selectedYear}) — ক্লাস পরিচালনা, স্টাফ কাজের তদারকি, দুর্বল ও হাতের লেখায় পিছিয়ে থাকা শিক্ষার্থীদের উন্নয়ন এবং প্রয়োজনীয় রিকুইজিশন প্রেরণ।`;
 
+  const pendingMarkApprovalCount = useMemo(() => {
+    const activeExamId = selectedExamId || examTerms[0]?.id || 'term_2';
+    const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+    const pendingKeys = new Set<string>();
+
+    for (const sub of Object.values(markEntrySubmissions || {})) {
+      if (sub && sub.status === 'pending_approval') {
+        pendingKeys.add(
+          buildMarkSubmissionId({
+            examId: sub.examId,
+            academicYear: sub.academicYear,
+            classId: sub.classId,
+            section: sub.section,
+            subjectId: sub.subjectId,
+          })
+        );
+      }
+    }
+
+    for (const cls of classes) {
+      const secs = new Set<string>();
+      for (const s of students) {
+        if (
+          s.classId === cls.id &&
+          (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normYear)
+        ) {
+          secs.add((s.section || '').trim());
+        }
+      }
+      if (secs.size === 0) secs.add('');
+
+      for (const sec of secs) {
+        for (const sub of cls.defaultSubjects || []) {
+          const submission = findMatchingMarkSubmission({
+            markEntrySubmissions,
+            examId: activeExamId,
+            academicYear: normYear,
+            classId: cls.id,
+            section: sec,
+            subjectId: sub.id,
+          });
+          if (submission) continue;
+          const liveStats = computeLiveSubjectMarkStats({
+            students,
+            examRecords,
+            examId: activeExamId,
+            academicYear: normYear,
+            classId: cls.id,
+            section: sec,
+            subjectId: sub.id,
+          });
+          if (liveStats.enteredCount > 0) {
+            pendingKeys.add(
+              buildMarkSubmissionId({
+                examId: activeExamId,
+                academicYear: normYear,
+                classId: cls.id,
+                section: sec,
+                subjectId: sub.id,
+              })
+            );
+          }
+        }
+      }
+    }
+
+    return pendingKeys.size;
+  }, [classes, students, examTerms, examRecords, markEntrySubmissions, selectedExamId, selectedYear]);
+
   const sectionTabs: Array<{ id: FocusSection; label: string }> = isPrincipal
     ? [
         { id: 'all', label: 'সকল বিশ্লেষণ একসাথে' },
@@ -883,7 +960,10 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
           id: 'approvals',
           label: `প্রিন্সিপাল অনুমোদন (${toBengaliNumber(totalPendingApprovals)})`,
         },
-        { id: 'mark_approvals', label: 'মার্ক এন্ট্রি অনুমোদন' },
+        {
+          id: 'mark_approvals',
+          label: `মার্ক এন্ট্রি অনুমোদন (${toBengaliNumber(pendingMarkApprovalCount)})`,
+        },
         { id: 'classroom_tracking', label: 'জাদুর কাগজ ও পাঠ মূল্যায়ন' },
         { id: 'staff', label: 'স্টাফ উপস্থিতি ও সেলারি লজিক' },
         { id: 'finance', label: 'ফি আদায় ও ক্ষতি প্রতিরোধ' },
@@ -898,7 +978,10 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
       ]
     : [
         { id: 'all', label: 'সকল বিশ্লেষণ একসাথে' },
-        { id: 'mark_approvals', label: 'শিক্ষক মার্ক এন্ট্রি ও অনুমোদন' },
+        {
+          id: 'mark_approvals',
+          label: `শিক্ষক মার্ক এন্ট্রি ও অনুমোদন (${toBengaliNumber(pendingMarkApprovalCount)})`,
+        },
         {
           id: 'development',
           label: isEntrepreneur ? 'প্রতিষ্ঠান উন্নয়ন ও প্রস্তাব' : 'রিকুইজিশন ও উন্নয়ন প্রস্তাব',

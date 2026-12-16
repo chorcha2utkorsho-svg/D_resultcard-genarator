@@ -79,7 +79,13 @@ import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
 import { TeacherTermPrepAndAttendancePanel } from './TeacherTermPrepAndAttendancePanel';
 import { TeacherMeritCommentsControlCard } from './TeacherMeritCommentsControlCard';
-import { MARK_SUBMISSION_STATUS_META } from '../utils/markApproval';
+import {
+  MARK_SUBMISSION_STATUS_META,
+  buildMarkSubmissionId,
+  computeLiveSubjectMarkStats,
+  findMatchingMarkSubmission,
+} from '../utils/markApproval';
+import { normalizeAcademicYearKey } from '../utils/examRecordsMerge';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
@@ -478,6 +484,8 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     cancelStaffLeave,
     addStaffActivity,
     deleteStaffActivity,
+    examTerms,
+    examRecords,
     markEntrySubmissions,
     selectedYear,
   } = useSchool();
@@ -653,19 +661,131 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
   }, [staffRequisitions, staffProfile.id]);
 
   const myMarkSubmissions = useMemo(() => {
+    const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+    const byId = new Map<string, import('../types').MarkEntrySubmission>();
+
     const allSubs = Object.values(markEntrySubmissions || {}).filter(
-      (s) => s && (!s.academicYear || s.academicYear === selectedYear)
+      (s) => s && (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normYear)
     );
-    const mine = allSubs.filter(
+    const mineExplicit = allSubs.filter(
       (s) =>
         s.teacherStaffId === staffProfile.id ||
         (staffProfile.staffCode && s.teacherStaffCode === staffProfile.staffCode) ||
         (staffProfile.nameBn && s.teacherNameBn === staffProfile.nameBn)
     );
-    return mine.sort(
+    for (const sub of mineExplicit) {
+      byId.set(sub.id, sub);
+    }
+
+    const myAssignedIds = staffProfile.assignedClassIds || [];
+    const targetClasses =
+      myAssignedIds.length > 0 ? classes.filter((c) => myAssignedIds.includes(c.id)) : classes;
+    const normalizedStaffName = (staffProfile.nameBn || '').trim();
+
+    for (const term of examTerms) {
+      for (const cls of targetClasses) {
+        const secs = new Set<string>();
+        for (const stu of students) {
+          if (
+            stu.classId === cls.id &&
+            (!stu.academicYear || normalizeAcademicYearKey(stu.academicYear) === normYear)
+          ) {
+            secs.add((stu.section || '').trim());
+          }
+        }
+        if (secs.size === 0) secs.add('');
+
+        for (const sec of secs) {
+          for (const sub of cls.defaultSubjects || []) {
+            const liveStats = computeLiveSubjectMarkStats({
+              students,
+              examRecords,
+              examId: term.id,
+              academicYear: normYear,
+              classId: cls.id,
+              section: sec,
+              subjectId: sub.id,
+            });
+            if (liveStats.enteredCount <= 0) continue;
+
+            const existingSub = findMatchingMarkSubmission({
+              markEntrySubmissions,
+              examId: term.id,
+              academicYear: normYear,
+              classId: cls.id,
+              section: sec,
+              subjectId: sub.id,
+            });
+
+            const enteredByMe =
+              (normalizedStaffName &&
+                liveStats.lastUpdatedBy &&
+                liveStats.lastUpdatedBy.includes(normalizedStaffName)) ||
+              (existingSub &&
+                (existingSub.teacherStaffId === staffProfile.id ||
+                  (staffProfile.staffCode &&
+                    existingSub.teacherStaffCode === staffProfile.staffCode) ||
+                  (normalizedStaffName && existingSub.teacherNameBn === normalizedStaffName))) ||
+              myAssignedIds.includes(cls.id);
+
+            if (!enteredByMe) continue;
+
+            const key =
+              existingSub?.id ||
+              buildMarkSubmissionId({
+                examId: term.id,
+                academicYear: normYear,
+                classId: cls.id,
+                section: sec,
+                subjectId: sub.id,
+              });
+            if (!byId.has(key)) {
+              byId.set(key, {
+                id: key,
+                examId: term.id,
+                examNameBn: term.nameBn,
+                academicYear: normYear,
+                classId: cls.id,
+                classNameBn: cls.nameBn,
+                section: sec,
+                subjectId: sub.id,
+                subjectNameBn: sub.nameBn,
+                teacherStaffId: existingSub?.teacherStaffId || staffProfile.id,
+                teacherStaffCode: existingSub?.teacherStaffCode || staffProfile.staffCode,
+                teacherNameBn:
+                  existingSub?.teacherNameBn || liveStats.lastUpdatedBy || staffProfile.nameBn,
+                enteredCount: liveStats.enteredCount,
+                totalStudents: liveStats.totalStudents,
+                status: existingSub?.status || 'pending_approval',
+                submittedAt:
+                  existingSub?.submittedAt || liveStats.lastUpdatedAt || new Date().toISOString(),
+                updatedAt:
+                  liveStats.lastUpdatedAt || existingSub?.updatedAt || new Date().toISOString(),
+                principalComment: existingSub?.principalComment,
+                principalNameBn: existingSub?.principalNameBn,
+                principalDecisionAt: existingSub?.principalDecisionAt,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return Array.from(byId.values()).sort(
       (a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0)
     );
-  }, [markEntrySubmissions, selectedYear, staffProfile.id, staffProfile.staffCode, staffProfile.nameBn]);
+  }, [
+    markEntrySubmissions,
+    examRecords,
+    examTerms,
+    classes,
+    students,
+    selectedYear,
+    staffProfile.id,
+    staffProfile.staffCode,
+    staffProfile.nameBn,
+    staffProfile.assignedClassIds,
+  ]);
   const myApprovedLeavesCount = useMemo(
     () => myLeaves.filter((l) => l.status === 'approved').length,
     [myLeaves]

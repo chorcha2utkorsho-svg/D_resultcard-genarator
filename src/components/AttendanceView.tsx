@@ -24,12 +24,20 @@ import {
   PhoneCall,
   UserCheck,
   QrCode,
+  Upload,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
-import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { generateAbsenceSMS, isValidBDMobile, formatPhoneNumber } from '../utils/smsHelper';
 import { SchoolLogo } from './SchoolLogo';
+import {
+  MAX_ATTENDANCE_CSV_BYTES,
+  buildSampleAttendanceCsv,
+  parseAttendanceCsvText,
+  triggerCsvFileDownload,
+} from '../utils/attendanceCsvParser';
+import { normalizeAcademicYearKey } from '../utils/examRecordsMerge';
 
 const BENGALI_MONTHS = [
   { value: 1, name: 'জানুয়ারি' },
@@ -61,11 +69,13 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
     selectedExamId,
     setSelectedExamId,
     attendanceRecords,
+    examRecords,
     saveDailyAttendance,
     getDailyAttendance,
     getMonthlyAttendance,
     calculateStudentAttendanceMetrics,
     syncAttendanceToExamRecords,
+    saveBatchTermAttendance,
     sendSingleSMS,
     sendBatchSMS,
   } = useSchool();
@@ -103,6 +113,8 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
   // Progress card sync state
   const [customWorkingDays, setCustomWorkingDays] = useState<string>('');
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [isImportingCsv, setIsImportingCsv] = useState<boolean>(false);
+  const csvUploadInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Absent SMS modal state
   const [smsModalOpen, setSmsModalOpen] = useState<boolean>(false);
@@ -304,6 +316,80 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
     }, 4500);
   };
 
+  const handleDownloadSampleAttendanceCsv = () => {
+    const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+    const csv = buildSampleAttendanceCsv({
+      students: currentStudents,
+      examRecords,
+      examId: selectedExamId,
+      academicYear: normYear,
+    });
+    const clsName = (currentClass?.nameBn || 'শ্রেণি').replace(/\s+/g, '_');
+    triggerCsvFileDownload(csv, `হাজিরা_নমুনা_${clsName}_${normYear}.csv`);
+  };
+
+  const handleAttendanceCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_ATTENDANCE_CSV_BYTES) {
+      setSyncFeedback('ফাইলের আকার ২ মেগাবাইটের বেশি হওয়া যাবে না।');
+      return;
+    }
+
+    setIsImportingCsv(true);
+    try {
+      const text = await file.text();
+      const parsed = parseAttendanceCsvText(text, currentStudents);
+      if (parsed.errorMessage) {
+        setSyncFeedback(parsed.errorMessage);
+        return;
+      }
+      if (parsed.entries.length === 0) {
+        setSyncFeedback(
+          'নির্বাচিত শ্রেণি ও শাখার কোনো শিক্ষার্থীর রোল বা নামের সাথে সিএসভি ফাইলের মিল পাওয়া যায়নি।'
+        );
+        return;
+      }
+
+      const saveRes = await saveBatchTermAttendance({
+        examId: selectedExamId,
+        academicYear: selectedYear,
+        classId: selectedClassId,
+        entries: parsed.entries.map((item) => ({
+          studentId: item.studentId,
+          section: item.section,
+          ...(item.workingDays !== undefined ? { workingDays: item.workingDays } : {}),
+          ...(item.attendance !== undefined ? { attendance: item.attendance } : {}),
+        })),
+      });
+
+      const examName = examTerms.find((t) => t.id === selectedExamId)?.nameBn || 'নির্বাচিত পরীক্ষা';
+      const unmatchedNote =
+        parsed.unmatchedRows.length > 0
+          ? ` (মেলেনি ${toBengaliNumber(parsed.unmatchedRows.length)} সারি)`
+          : '';
+      setSyncFeedback(
+        saveRes.synced
+          ? `সফলভাবে ${examName}-এর জন্য CSV থেকে ${toBengaliNumber(
+              saveRes.savedCount
+            )} জন শিক্ষার্থীর উপস্থিতি রিকভার হয়ে প্রোগ্রেস কার্ডে সিঙ্ক হয়েছে!${unmatchedNote}`
+          : `${toBengaliNumber(
+              saveRes.savedCount
+            )} জন শিক্ষার্থীর উপস্থিতি লোকালি রিকভার হয়েছে (সিঙ্ক পেন্ডিং: ${
+              saveRes.message || 'পুনরায় চেষ্টা করুন'
+            })${unmatchedNote}`
+      );
+      setActiveTab('progress_metrics');
+      setTimeout(() => setSyncFeedback(null), 6000);
+    } catch {
+      setSyncFeedback('সিএসভি ফাইল পড়তে সমস্যা হয়েছে। অনুগ্রহ করে সঠিক CSV ফাইল দিন।');
+    } finally {
+      setIsImportingCsv(false);
+    }
+  };
+
   // Print function
   const handlePrint = () => {
     window.print();
@@ -338,6 +424,13 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
   return (
     <div className="space-y-6">
+      <input
+        ref={csvUploadInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        onChange={(e) => void handleAttendanceCsvUpload(e)}
+        className="hidden"
+      />
       {/* MODULE HEADER BAR */}
       <div className="no-print bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -873,7 +966,16 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
               </div>
 
               {/* Print and Export Buttons */}
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isImportingCsv}
+                  onClick={() => csvUploadInputRef.current?.click()}
+                  className="inline-flex items-center px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white transition shadow-xs cursor-pointer"
+                >
+                  <Upload className="w-4 h-4 mr-1.5" />
+                  হাজিরা CSV আপলোড (রিকভার)
+                </button>
                 <button
                   onClick={handleExportCSV}
                   className="inline-flex items-center px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition shadow-xs"
@@ -1176,10 +1278,30 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
                 <button
                   onClick={handleSyncToProgressCards}
-                  className="inline-flex items-center px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition"
+                  className="inline-flex items-center px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 mr-1.5" />
                   প্রোগ্রেস কার্ডে সিঙ্ক করুন
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isImportingCsv}
+                  onClick={() => csvUploadInputRef.current?.click()}
+                  className="inline-flex items-center px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
+                  title="বিগত হাজিরা খাতার CSV ফাইল আপলোড করে রেজাল্ট কার্ডের উপস্থিতি রিকভার করুন"
+                >
+                  <Upload className="w-4 h-4 mr-1.5" />
+                  {isImportingCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleAttendanceCsv}
+                  className="inline-flex items-center px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs shadow-sm transition cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 mr-1" />
+                  নমুনা CSV
                 </button>
 
                 {onNavigateToResults && (
@@ -1230,8 +1352,33 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {currentStudents.map((std) => {
-                    const metrics = calculateStudentAttendanceMetrics(std.id, selectedClassId, selectedYear);
-                    const pct = metrics.totalWorkingDays > 0 ? metrics.percentage : 0;
+                    const normYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+                    const asciiYear = normalizeBengaliDigits(normYear);
+                    const examRec =
+                      examRecords[`${std.id}_${selectedExamId}_${normYear}`] ||
+                      examRecords[`${std.id}_${selectedExamId}_${asciiYear}`] ||
+                      examRecords[`${std.id}_${selectedExamId}_${selectedYear}`];
+                    const metrics = calculateStudentAttendanceMetrics(std.id, selectedClassId, normYear);
+                    const customWd = parseInt(normalizeBengaliDigits(customWorkingDays), 10) || 0;
+
+                    const hasSavedTermAttendance =
+                      examRec?.workingDays !== undefined && examRec.workingDays > 0;
+                    const displayWd = hasSavedTermAttendance
+                      ? examRec!.workingDays!
+                      : metrics.totalWorkingDays > 0
+                      ? metrics.totalWorkingDays
+                      : customWd;
+                    const displayPresent =
+                      examRec?.attendance !== undefined && hasSavedTermAttendance
+                        ? Math.min(displayWd, examRec.attendance)
+                        : metrics.totalWorkingDays > 0
+                        ? metrics.presentDays
+                        : customWd > 0
+                        ? Math.round((customWd * metrics.percentage) / 100)
+                        : 0;
+                    const displayAbsent = displayWd > 0 ? Math.max(0, displayWd - displayPresent) : 0;
+                    const pct =
+                      displayWd > 0 ? parseFloat(((displayPresent / displayWd) * 100).toFixed(1)) : 0;
                     const isHigh = pct >= 90;
                     const isModerate = pct >= 75 && pct < 90;
                     const isLow = pct < 75;
@@ -1261,21 +1408,6 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                       ratingText = 'ঝুঁকিপূর্ণ / সতর্কবার্তা (F)';
                       suggestedRemark = 'অনুপস্থিতির হার বেশি। ক্লাসে নিয়মিত না হলে পড়াশোনায় পিছিয়ে পড়বে।';
                     }
-
-                    const customWd = typeof customWorkingDays === 'number' && customWorkingDays > 0 ? customWorkingDays : 0;
-                    const displayWd = metrics.totalWorkingDays > 0 ? metrics.totalWorkingDays : customWd;
-                    const displayPresent =
-                      metrics.totalWorkingDays > 0
-                        ? metrics.presentDays
-                        : customWd > 0
-                        ? Math.round((customWd * pct) / 100)
-                        : 0;
-                    const displayAbsent =
-                      metrics.totalWorkingDays > 0
-                        ? metrics.absentDays
-                        : customWd > 0
-                        ? customWd - Math.round((customWd * pct) / 100)
-                        : 0;
 
                     return (
                       <tr key={std.id} className="hover:bg-slate-50 transition">

@@ -234,6 +234,7 @@ export function useGatepassRealtime({
     applyScannerDelegationFromServer,
     applyFinalMeritSlipsFromServer,
     upsertMarkSubmissionsFromServer,
+    syncAcademicMarksFromServer,
   } = useSchool();
   const [liveRingingAlert, setLiveRingingAlert] = useState<{
     log: SecurityGatepassLog;
@@ -342,6 +343,7 @@ export function useGatepassRealtime({
   const activeWsRef = useRef<WebSocket | null>(null);
   const lastServerTimeRef = useRef<number>(0);
   const prevServerInstanceIdRef = useRef<string>('');
+  const lastMarksVersionRef = useRef<string>('');
   const hasBaselineRef = useRef<boolean>(false);
   const hasContextLogsBaselineRef = useRef<boolean>(false);
   const ringClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -581,6 +583,8 @@ export function useGatepassRealtime({
   applyFinalMeritSlipsFromServerRef.current = applyFinalMeritSlipsFromServer;
   const upsertMarkSubmissionsFromServerRef = useRef(upsertMarkSubmissionsFromServer);
   upsertMarkSubmissionsFromServerRef.current = upsertMarkSubmissionsFromServer;
+  const syncAcademicMarksFromServerRef = useRef(syncAcademicMarksFromServer);
+  syncAcademicMarksFromServerRef.current = syncAcademicMarksFromServer;
 
   // Pre-warm Bengali voice MP3 cache so incoming alerts play instantaneously (0ms fetch delay)
   useEffect(() => {
@@ -926,6 +930,15 @@ export function useGatepassRealtime({
         hasBaselineRef.current = true;
         if (
           (role === 'official' || role === 'employee') &&
+          typeof rawPayload.marksVersion === 'string' &&
+          rawPayload.marksVersion &&
+          rawPayload.marksVersion !== lastMarksVersionRef.current
+        ) {
+          lastMarksVersionRef.current = rawPayload.marksVersion;
+          void syncAcademicMarksFromServerRef.current();
+        }
+        if (
+          (role === 'official' || role === 'employee') &&
           Array.isArray(rawPayload.authorizedGateScannerIds)
         ) {
           applyScannerDelegationRef.current({
@@ -1211,12 +1224,23 @@ export function useGatepassRealtime({
               staffAttendance: data.staffAttendance,
               staffSummary: data.staffSummary,
               todayStudentAttendance: data.todayStudentAttendance,
+              marksVersion: data.marksVersion,
               serverTime: serverNow,
               serverInstanceId: data.serverInstanceId,
             },
             'polling'
           );
           return;
+        }
+
+        if (
+          (role === 'official' || role === 'employee') &&
+          typeof data.marksVersion === 'string' &&
+          data.marksVersion &&
+          data.marksVersion !== lastMarksVersionRef.current
+        ) {
+          lastMarksVersionRef.current = data.marksVersion;
+          void syncAcademicMarksFromServerRef.current();
         }
 
         if (Array.isArray(data.todayStudentAttendance)) {

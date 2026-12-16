@@ -10,6 +10,8 @@ import {
   Save,
   Sparkles,
   WifiOff,
+  Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PrepExamMarks } from '../types';
@@ -21,6 +23,12 @@ import {
   formatSlipMarkDisplay,
   parseOptionalNumericInput,
 } from '../utils/finalMeritSlip';
+import {
+  MAX_ATTENDANCE_CSV_BYTES,
+  buildSampleAttendanceCsv,
+  parseAttendanceCsvText,
+  triggerCsvFileDownload,
+} from '../utils/attendanceCsvParser';
 
 type PanelTab = 'attendance' | 'past_terms' | 'prep_midterms';
 type PrepScope = 'term_1' | 'term_2' | 'term_annual' | 'all';
@@ -112,7 +120,9 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
   >({});
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isImportingCsv, setIsImportingCsv] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const attendanceCsvInputRef = React.useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!classId && defaultClassId) {
@@ -286,6 +296,91 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
         false,
         'এই শ্রেণির জন্য এখনো দৈনিক হাজিরার রেকর্ড পাওয়া যায়নি। সরাসরি মোট কার্যদিবস ও উপস্থিতি ইনপুট দিন।'
       );
+    }
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const csv = buildSampleAttendanceCsv({
+      students: classStudents,
+      examRecords,
+      examId,
+      academicYear: normalizedSelectedYear,
+    });
+    const clsName = (classes.find((c) => c.id === classId)?.nameBn || 'শ্রেণি').replace(/\s+/g, '_');
+    triggerCsvFileDownload(csv, `হাজিরা_নমুনা_${clsName}_${normalizedSelectedYear}.csv`);
+  };
+
+  const handleAttendanceCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_ATTENDANCE_CSV_BYTES) {
+      showNotice(false, 'ফাইলের আকার ২ মেগাবাইটের বেশি হওয়া যাবে না।');
+      return;
+    }
+
+    setIsImportingCsv(true);
+    try {
+      const text = await file.text();
+      const parsed = parseAttendanceCsvText(text, classStudents);
+      if (parsed.errorMessage) {
+        showNotice(false, parsed.errorMessage);
+        return;
+      }
+      if (parsed.entries.length === 0) {
+        showNotice(
+          false,
+          'নির্বাচিত শ্রেণির কোনো শিক্ষার্থীর রোল বা নামের সাথে সিএসভি ফাইলের মিল পাওয়া যায়নি।'
+        );
+        return;
+      }
+
+      setAttendanceDrafts((prev) => {
+        const next = { ...prev };
+        for (const item of parsed.entries) {
+          const cur = next[item.studentId] || { workingDays: '', attendance: '' };
+          next[item.studentId] = {
+            workingDays: item.workingDays !== undefined ? String(item.workingDays) : cur.workingDays,
+            attendance: item.attendance !== undefined ? String(item.attendance) : cur.attendance,
+          };
+        }
+        return next;
+      });
+
+      const { savedCount, synced, message: syncErrMsg } = await saveBatchTermAttendance({
+        examId,
+        academicYear: normalizedSelectedYear,
+        classId,
+        entries: parsed.entries.map((item) => ({
+          studentId: item.studentId,
+          section: item.section,
+          ...(item.workingDays !== undefined ? { workingDays: item.workingDays } : {}),
+          ...(item.attendance !== undefined ? { attendance: item.attendance } : {}),
+        })),
+      });
+
+      const unmatchedNote =
+        parsed.unmatchedRows.length > 0
+          ? ` (মেলেনি ${toBengaliNumber(parsed.unmatchedRows.length)} সারি)`
+          : '';
+      const examName = examTerms.find((t) => t.id === examId)?.nameBn || 'নির্বাচিত পরীক্ষা';
+      if (synced) {
+        showNotice(
+          true,
+          `${examName}-এ CSV থেকে ${toBengaliNumber(savedCount)} জন শিক্ষার্থীর উপস্থিতি রিকভার হয়ে রেজাল্ট কার্ডে সংরক্ষিত ও সিঙ্ক হয়েছে!${unmatchedNote}`
+        );
+      } else {
+        showNotice(
+          false,
+          syncErrMsg ||
+            `CSV থেকে ${toBengaliNumber(savedCount)} জন শিক্ষার্থীর উপস্থিতি লোড হয়েছে, তবে সার্ভারে সিঙ্ক হয়নি — সংরক্ষণ চাপুন।${unmatchedNote}`
+        );
+      }
+    } catch {
+      showNotice(false, 'সিএসভি ফাইল পড়তে সমস্যা হয়েছে। সঠিক UTF-8 CSV ফাইল দিন।');
+    } finally {
+      setIsImportingCsv(false);
     }
   };
 
@@ -667,6 +762,36 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>দৈনিক হাজিরা থেকে আনুন</span>
+              </button>
+              <input
+                ref={attendanceCsvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleAttendanceCsvUpload(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={isImportingCsv || classStudents.length === 0}
+                onClick={() => attendanceCsvInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="হাজিরা খাতার CSV ফাইল আপলোড করে উপস্থিতি রিকভার করুন"
+              >
+                {isImportingCsv ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>উপস্থিতি CSV আপলোড</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSampleCsv}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="নমুনা হাজিরা CSV ফাইল ডাউনলোড করুন"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>নমুনা CSV</span>
               </button>
             </div>
 

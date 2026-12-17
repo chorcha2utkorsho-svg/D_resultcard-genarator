@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  Eye,
   Loader2,
   MessageSquare,
   Printer,
@@ -25,12 +26,14 @@ interface TeacherMeritCommentsControlCardProps {
   assignedClassIds?: string[];
   staffDisplayName?: string;
   onNavigateToPrint?: () => void;
+  readOnly?: boolean;
 }
 
 export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsControlCardProps> = ({
   assignedClassIds = [],
   staffDisplayName,
   onNavigateToPrint,
+  readOnly = false,
 }) => {
   const {
     classes,
@@ -132,7 +135,7 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
   };
 
   const handleSave = async (overrideGuardianEnabled?: boolean) => {
-    if (!activeSummary) return;
+    if (readOnly || !activeSummary) return;
     setIsSaving(true);
     try {
       const nextEnabled =
@@ -165,7 +168,7 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
   };
 
   const handleBulkToggle = async (enableAll: boolean) => {
-    if (!classId || summaries.length === 0) return;
+    if (readOnly || !classId || summaries.length === 0) return;
     setIsBulkSaving(true);
     try {
       const count = await bulkToggleGuardianCommentForClass({
@@ -217,6 +220,13 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
           </button>
         )}
       </div>
+
+      {readOnly && (
+        <div className="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-950 flex items-center gap-2">
+          <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>শুধুমাত্র দেখুন (View-Only): অফিস পিসি থেকে দেওয়া নম্বর, মেধাক্রম ও মন্তব্য এখানে দেখতে পারবেন; এখান থেকে এডিট বন্ধ রয়েছে।</span>
+        </div>
+      )}
 
       {statusNote && (
         <div
@@ -291,10 +301,11 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
                 <input
                   type="text"
                   inputMode="decimal"
+                  disabled={readOnly}
                   value={sem1OverrideDraft}
                   onChange={(e) => setSem1OverrideDraft(e.target.value)}
                   placeholder={formatSlipMarkDisplay(activeSummary.sem1Auto)}
-                  className="w-full text-center text-xs font-bold border border-slate-300 rounded px-1.5 py-1 bg-white tabular-nums"
+                  className="w-full text-center text-xs font-bold border border-slate-300 rounded px-1.5 py-1 bg-white tabular-nums disabled:bg-slate-100 disabled:text-slate-600"
                 />
               </div>
               <div>
@@ -302,10 +313,11 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
                 <input
                   type="text"
                   inputMode="decimal"
+                  disabled={readOnly}
                   value={sem2OverrideDraft}
                   onChange={(e) => setSem2OverrideDraft(e.target.value)}
                   placeholder={formatSlipMarkDisplay(activeSummary.sem2Auto)}
-                  className="w-full text-center text-xs font-bold border border-slate-300 rounded px-1.5 py-1 bg-white tabular-nums"
+                  className="w-full text-center text-xs font-bold border border-slate-300 rounded px-1.5 py-1 bg-white tabular-nums disabled:bg-slate-100 disabled:text-slate-600"
                 />
               </div>
               <div>
@@ -334,28 +346,30 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={() => void handleSave(!guardianEnabledDraft)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shrink-0 ${
-                    guardianEnabledDraft
-                      ? 'bg-emerald-700 border-emerald-800 text-white'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {guardianEnabledDraft ? (
-                    <>
-                      <ToggleRight className="w-4 h-4" />
-                      <span>সক্রিয় আছে</span>
-                    </>
-                  ) : (
-                    <>
-                      <ToggleLeft className="w-4 h-4" />
-                      <span>সক্রিয় করুন</span>
-                    </>
-                  )}
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => void handleSave(!guardianEnabledDraft)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shrink-0 ${
+                      guardianEnabledDraft
+                        ? 'bg-emerald-700 border-emerald-800 text-white'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {guardianEnabledDraft ? (
+                      <>
+                        <ToggleRight className="w-4 h-4" />
+                        <span>সক্রিয় আছে</span>
+                      </>
+                    ) : (
+                      <>
+                        <ToggleLeft className="w-4 h-4" />
+                        <span>সক্রিয় করুন</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               <div className="pt-2 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -363,24 +377,26 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
                   <Users className="w-3.5 h-3.5 text-slate-500" />
                   শ্রেণিতে সক্রিয়: {toBengaliNumber(enabledInClassCount)}/{toBengaliNumber(summaries.length)}
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={isBulkSaving}
-                    onClick={() => void handleBulkToggle(true)}
-                    className="px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    পুরো শ্রেণি সক্রিয়
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBulkSaving}
-                    onClick={() => void handleBulkToggle(false)}
-                    className="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    বন্ধ করুন
-                  </button>
-                </div>
+                {!readOnly && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBulkSaving}
+                      onClick={() => void handleBulkToggle(true)}
+                      className="px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      পুরো শ্রেণি সক্রিয়
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkSaving}
+                      onClick={() => void handleBulkToggle(false)}
+                      className="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      বন্ধ করুন
+                    </button>
+                  </div>
+                )}
               </div>
 
               {activeSummary.guardianComment && (
@@ -401,44 +417,53 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
               </label>
             </div>
 
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) setTeacherCommentDraft(e.target.value);
-              }}
-              className="w-full text-xs font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
-            >
-              <option value="">-- প্রস্তুতকৃত কমন মন্তব্য নির্বাচন করুন --</option>
-              {COMMON_TEACHER_REMARKS_BN.map((remark, idx) => (
-                <option key={idx} value={remark}>
-                  {remark}
-                </option>
-              ))}
-            </select>
+            {!readOnly && (
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) setTeacherCommentDraft(e.target.value);
+                }}
+                className="w-full text-xs font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+              >
+                <option value="">-- প্রস্তুতকৃত কমন মন্তব্য নির্বাচন করুন --</option>
+                {COMMON_TEACHER_REMARKS_BN.map((remark, idx) => (
+                  <option key={idx} value={remark}>
+                    {remark}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <textarea
               rows={3}
+              disabled={readOnly}
               value={teacherCommentDraft}
               onChange={(e) => setTeacherCommentDraft(e.target.value)}
-              placeholder="এই শিক্ষার্থীর জন্য চূড়ান্ত মেধাক্রম পত্রে দেখানোর মন্তব্য টাইপ করুন..."
-              className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:border-indigo-500"
+              placeholder={
+                readOnly
+                  ? 'অফিস পিসি থেকে সংরক্ষিত মন্তব্য এখানে দেখা যাবে...'
+                  : 'এই শিক্ষার্থীর জন্য চূড়ান্ত মেধাক্রম পত্রে দেখানোর মন্তব্য টাইপ করুন...'
+              }
+              className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-700"
             />
 
-            <div className="flex justify-end">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => void handleSave()}
-                className="inline-flex items-center px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition disabled:opacity-50 cursor-pointer"
-              >
-                {isSaving ? (
-                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                ) : (
-                  <Save className="w-3.5 h-3.5 mr-1.5" />
-                )}
-                শিক্ষকের মন্তব্য সংরক্ষণ করুন
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void handleSave()}
+                  className="inline-flex items-center px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition disabled:opacity-50 cursor-pointer"
+                >
+                  {isSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 mr-1.5" />
+                  )}
+                  শিক্ষকের মন্তব্য সংরক্ষণ করুন
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

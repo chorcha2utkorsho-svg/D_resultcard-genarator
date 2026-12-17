@@ -5,6 +5,7 @@ import {
   CalendarCheck2,
   CheckCircle2,
   ClipboardList,
+  Eye,
   Loader2,
   RefreshCw,
   Save,
@@ -37,12 +38,14 @@ interface TeacherTermPrepAndAttendancePanelProps {
   assignedClassIds?: string[];
   staffDisplayName?: string;
   initialTab?: PanelTab;
+  readOnly?: boolean;
 }
 
 export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAttendancePanelProps> = ({
   assignedClassIds = [],
   staffDisplayName,
   initialTab = 'attendance',
+  readOnly = false,
 }) => {
   const {
     classes,
@@ -531,7 +534,12 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
             <h3 className="text-base sm:text-lg font-serif font-bold text-[#0F1E3D]">
               টার্ম নম্বর, প্রস্তুতিমূলক (মিডটার্ম) ও শিক্ষার্থীর উপস্থিতি এন্ট্রি
             </h3>
-            {marksSyncStatus === 'error' ? (
+            {readOnly ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-950">
+                <Eye className="w-3 h-3" />
+                শুধুমাত্র দেখুন
+              </span>
+            ) : marksSyncStatus === 'error' ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-50 border border-rose-300 text-[11px] font-bold text-rose-800">
                 <WifiOff className="w-3 h-3" />
                 সিঙ্ক বাকি ({toBengaliNumber(pendingMarksCount)})
@@ -676,7 +684,14 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
         )}
       </div>
 
-      {(marksSyncStatus === 'error' && marksSyncError) && (
+      {readOnly && (
+        <div className="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-950 flex items-center gap-2">
+          <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>শুধুমাত্র দেখার মোড: অফিস পিসি থেকে সংরক্ষিত উপস্থিতি, বিগত টার্ম ও মিডটার্ম নম্বর দেখতে পারবেন (এডিট বন্ধ)।</span>
+        </div>
+      )}
+
+      {(!readOnly && marksSyncStatus === 'error' && marksSyncError) && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -737,83 +752,92 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
       {/* TAB 1: STUDENT TERM ATTENDANCE ENTRY */}
       {activeTab === 'attendance' && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-slate-700">সকলের মোট কার্যদিবস:</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={bulkWorkingDays}
-                onChange={(e) => setBulkWorkingDays(e.target.value)}
-                placeholder="যেমন: ৮৫"
-                className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center tabular-nums"
-              />
-              <button
-                type="button"
-                onClick={handleApplyBulkWorkingDays}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
-              >
-                সবাইকে প্রয়োগ করুন
-              </button>
-              <button
-                type="button"
-                onClick={handlePullFromDailyAttendance}
-                className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>দৈনিক হাজিরা থেকে আনুন</span>
-              </button>
-              <input
-                ref={attendanceCsvInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={(e) => void handleAttendanceCsvUpload(e)}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={isImportingCsv || classStudents.length === 0}
-                onClick={() => attendanceCsvInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                title="হাজিরা খাতার CSV ফাইল আপলোড করে উপস্থিতি রিকভার করুন"
-              >
-                {isImportingCsv ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>উপস্থিতি CSV আপলোড</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadSampleCsv}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                title="নমুনা হাজিরা CSV ফাইল ডাউনলোড করুন"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>নমুনা CSV</span>
-              </button>
-            </div>
+          {!readOnly ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-700">সকলের মোট কার্যদিবস:</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={bulkWorkingDays}
+                  onChange={(e) => setBulkWorkingDays(e.target.value)}
+                  placeholder="যেমন: ৮৫"
+                  className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center tabular-nums"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyBulkWorkingDays}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                >
+                  সবাইকে প্রয়োগ করুন
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePullFromDailyAttendance}
+                  className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>দৈনিক হাজিরা থেকে আনুন</span>
+                </button>
+                <input
+                  ref={attendanceCsvInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => void handleAttendanceCsvUpload(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={isImportingCsv || classStudents.length === 0}
+                  onClick={() => attendanceCsvInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  title="হাজিরা খাতার CSV ফাইল আপলোড করে উপস্থিতি রিকভার করুন"
+                >
+                  {isImportingCsv ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>উপস্থিতি CSV আপলোড</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleCsv}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  title="নমুনা হাজিরা CSV ফাইল ডাউনলোড করুন"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>নমুনা CSV</span>
+                </button>
+              </div>
 
-            <div className="flex items-center gap-3">
-              <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
-                এন্ট্রিকৃত: {toBengaliNumber(attendanceEnteredCount)}/{toBengaliNumber(classStudents.length)} জন
-              </span>
-              <button
-                type="button"
-                disabled={isSaving || classStudents.length === 0}
-                onClick={() => void handleSaveAttendance()}
-                className="inline-flex items-center px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-              >
-                {isSaving ? (
-                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                ) : (
-                  <Save className="w-3.5 h-3.5 mr-1.5" />
-                )}
-                উপস্থিতি সংরক্ষণ ও সিঙ্ক করুন
-              </button>
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
+                  এন্ট্রিকৃত: {toBengaliNumber(attendanceEnteredCount)}/{toBengaliNumber(classStudents.length)} জন
+                </span>
+                <button
+                  type="button"
+                  disabled={isSaving || classStudents.length === 0}
+                  onClick={() => void handleSaveAttendance()}
+                  className="inline-flex items-center px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {isSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5 mr-1.5" />
+                  )}
+                  উপস্থিতি সংরক্ষণ ও সিঙ্ক করুন
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-700 tabular-nums">
+              <span>{selectedClassObj?.nameBn} · রেজাল্ট কার্ডের উপস্থিতি তথ্য (শুধুমাত্র দেখুন)</span>
+              <span className="font-semibold">
+                সংরক্ষিত: {toBengaliNumber(attendanceEnteredCount)}/{toBengaliNumber(classStudents.length)} জন
+              </span>
+            </div>
+          )}
 
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-xs text-left">
@@ -862,6 +886,7 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                           <input
                             type="text"
                             inputMode="numeric"
+                            disabled={readOnly}
                             placeholder="ফাঁকা"
                             value={draft.workingDays}
                             onChange={(e) =>
@@ -870,13 +895,14 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                                 [stu.id]: { ...draft, workingDays: e.target.value },
                               }))
                             }
-                            className="w-24 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-indigo-500"
+                            className="w-24 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-700"
                           />
                         </td>
                         <td className="py-2 px-3 text-center">
                           <input
                             type="text"
                             inputMode="numeric"
+                            disabled={readOnly}
                             placeholder="ফাঁকা"
                             value={draft.attendance}
                             onChange={(e) =>
@@ -885,7 +911,7 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                                 [stu.id]: { ...draft, attendance: e.target.value },
                               }))
                             }
-                            className="w-24 text-center font-bold border border-emerald-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600"
+                            className="w-24 text-center font-bold border border-emerald-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-700"
                           />
                         </td>
                         <td className="py-2 px-3 text-center font-bold text-slate-700">
@@ -923,21 +949,23 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-xs text-emerald-950">
             <span>
-              বিগত <strong>১ম সাময়িক</strong> ও <strong>২য় সাময়িক</strong> পরীক্ষার প্রাপ্ত মোট নম্বর সরাসরি এখানে লিখুন। বিষয়ভিত্তিক নম্বর আগে এন্ট্রি করা থাকলে স্বয়ংক্রিয় মান নিচে দেখানো আছে।
+              বিগত <strong>১ম সাময়িক</strong> ও <strong>২য় সাময়িক</strong> পরীক্ষার প্রাপ্ত মোট নম্বর। বিষয়ভিত্তিক নম্বর আগে এন্ট্রি করা থাকলে স্বয়ংক্রিয় মান নিচে দেখানো আছে।
             </span>
-            <button
-              type="button"
-              disabled={isSaving || classStudents.length === 0}
-              onClick={() => void handleSavePastTerms()}
-              className="inline-flex items-center px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
-            >
-              {isSaving ? (
-                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <Save className="w-3.5 h-3.5 mr-1.5" />
-              )}
-              টার্ম মোট নম্বর সংরক্ষণ করুন
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={isSaving || classStudents.length === 0}
+                onClick={() => void handleSavePastTerms()}
+                className="inline-flex items-center px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                টার্ম মোট নম্বর সংরক্ষণ করুন
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -990,6 +1018,7 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                           <input
                             type="text"
                             inputMode="decimal"
+                            disabled={readOnly}
                             placeholder={
                               sumInfo?.sem1Auto !== null && sumInfo?.sem1Auto !== undefined
                                 ? `স্বয়ং: ${formatSlipMarkDisplay(sumInfo.sem1Auto)}`
@@ -1002,13 +1031,14 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                                 [stu.id]: { ...draft, sem1: e.target.value },
                               }))
                             }
-                            className="w-28 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600"
+                            className="w-28 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-700"
                           />
                         </td>
                         <td className="py-2 px-3 text-center">
                           <input
                             type="text"
                             inputMode="decimal"
+                            disabled={readOnly}
                             placeholder={
                               sumInfo?.sem2Auto !== null && sumInfo?.sem2Auto !== undefined
                                 ? `স্বয়ং: ${formatSlipMarkDisplay(sumInfo.sem2Auto)}`
@@ -1021,13 +1051,14 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                                 [stu.id]: { ...draft, sem2: e.target.value },
                               }))
                             }
-                            className="w-28 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600"
+                            className="w-28 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-700"
                           />
                         </td>
                         <td className="py-2 px-3 text-center">
                           <input
                             type="text"
                             inputMode="decimal"
+                            disabled={readOnly}
                             placeholder={
                               sumInfo?.sem3Auto !== null && sumInfo?.sem3Auto !== undefined
                                 ? `স্বয়ং: ${formatSlipMarkDisplay(sumInfo.sem3Auto)}`
@@ -1040,7 +1071,7 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                                 [stu.id]: { ...draft, sem3: e.target.value },
                               }))
                             }
-                            className="w-28 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600"
+                            className="w-28 text-center font-bold border border-slate-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-700"
                           />
                         </td>
                         <td className="py-2 px-3 text-center font-extrabold text-[#0F1E3D]">
@@ -1061,21 +1092,23 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs text-indigo-950">
             <span>
-              প্রতিটি টার্মের (১ম সাময়িক, ২য় সাময়িক ও বার্ষিক) পূর্বে সব বিষয় মিলিয়ে ১-দিনের একটি প্রশ্নপত্রে যে <strong>২টি করে প্রস্তুতিমূলক (মিডটার্ম)</strong> পরীক্ষা হয়, তার প্রাপ্ত মোট নম্বর এন্ট্রি করুন।
+              প্রতিটি টার্মের (১ম সাময়িক, ২য় সাময়িক ও বার্ষিক) পূর্বে সব বিষয় মিলিয়ে ১-দিনের একটি প্রশ্নপত্রে যে <strong>২টি করে প্রস্তুতিমূলক (মিডটার্ম)</strong> পরীক্ষা হয়, তার প্রাপ্ত মোট নম্বর।
             </span>
-            <button
-              type="button"
-              disabled={isSaving || classStudents.length === 0}
-              onClick={() => void handleSavePrepMidterms()}
-              className="inline-flex items-center px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
-            >
-              {isSaving ? (
-                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <Save className="w-3.5 h-3.5 mr-1.5" />
-              )}
-              মিডটার্ম নম্বর সংরক্ষণ করুন
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={isSaving || classStudents.length === 0}
+                onClick={() => void handleSavePrepMidterms()}
+                className="inline-flex items-center px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                মিডটার্ম নম্বর সংরক্ষণ করুন
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -1159,20 +1192,22 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                disabled={readOnly}
                                 placeholder="প্রাপ্ত মোট"
                                 value={d.term1Mid1}
                                 onChange={(e) => updateField('term1Mid1', e.target.value)}
-                                className="w-24 text-center font-bold border border-sky-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-sky-600"
+                                className="w-24 text-center font-bold border border-sky-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-sky-600 disabled:bg-slate-100 disabled:text-slate-700"
                               />
                             </td>
                             <td className="py-2 px-2 text-center">
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                disabled={readOnly}
                                 placeholder="প্রাপ্ত মোট"
                                 value={d.term1Mid2}
                                 onChange={(e) => updateField('term1Mid2', e.target.value)}
-                                className="w-24 text-center font-bold border border-sky-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-sky-600"
+                                className="w-24 text-center font-bold border border-sky-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-sky-600 disabled:bg-slate-100 disabled:text-slate-700"
                               />
                             </td>
                           </>
@@ -1184,20 +1219,22 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                disabled={readOnly}
                                 placeholder="প্রাপ্ত মোট"
                                 value={d.term2Mid1}
                                 onChange={(e) => updateField('term2Mid1', e.target.value)}
-                                className="w-24 text-center font-bold border border-amber-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-amber-600"
+                                className="w-24 text-center font-bold border border-amber-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-amber-600 disabled:bg-slate-100 disabled:text-slate-700"
                               />
                             </td>
                             <td className="py-2 px-2 text-center">
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                disabled={readOnly}
                                 placeholder="প্রাপ্ত মোট"
                                 value={d.term2Mid2}
                                 onChange={(e) => updateField('term2Mid2', e.target.value)}
-                                className="w-24 text-center font-bold border border-amber-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-amber-600"
+                                className="w-24 text-center font-bold border border-amber-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-amber-600 disabled:bg-slate-100 disabled:text-slate-700"
                               />
                             </td>
                           </>
@@ -1209,20 +1246,22 @@ export const TeacherTermPrepAndAttendancePanel: React.FC<TeacherTermPrepAndAtten
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                disabled={readOnly}
                                 placeholder="প্রাপ্ত মোট"
                                 value={d.annualMid1}
                                 onChange={(e) => updateField('annualMid1', e.target.value)}
-                                className="w-24 text-center font-bold border border-emerald-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600"
+                                className="w-24 text-center font-bold border border-emerald-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-700"
                               />
                             </td>
                             <td className="py-2 px-2 text-center">
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                disabled={readOnly}
                                 placeholder="প্রাপ্ত মোট"
                                 value={d.annualMid2}
                                 onChange={(e) => updateField('annualMid2', e.target.value)}
-                                className="w-24 text-center font-bold border border-emerald-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600"
+                                className="w-24 text-center font-bold border border-emerald-300 rounded-lg py-1.5 px-2 bg-white focus:outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-700"
                               />
                             </td>
                           </>

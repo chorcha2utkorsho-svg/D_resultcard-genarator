@@ -25,6 +25,7 @@ import {
   Upload,
   FileSpreadsheet,
   Loader2,
+  Eye,
 } from 'lucide-react';
 import { useSchool, PendingMarkDelta } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
@@ -49,9 +50,10 @@ import {
 
 interface MarkEntryViewProps {
   onNavigate?: (tab: string) => void;
+  readOnly?: boolean;
 }
 
-export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
+export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate, readOnly = false }) => {
   const {
     classes,
     examTerms,
@@ -65,6 +67,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     lastMarksSyncedAt,
     lastRemoteMarksUpdate,
     flushPendingMarksSync,
+    syncAcademicMarksFromServer,
     exportPendingMarksBackup,
     saveMarkRecord,
     bulkSaveSubjectMarks,
@@ -603,8 +606,21 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
     }, 3000);
   };
 
-  const handleExplicitSaveAndSync = async () => {
+  const handleRefreshServerMarks = async () => {
     if (isManualSyncing) return;
+    setIsManualSyncing(true);
+    try {
+      const ok = await syncAcademicMarksFromServer();
+      triggerSavedFeedback(
+        ok ? 'সর্বশেষ তথ্য রিফ্রেশ হয়েছে ✓' : 'সার্ভার থেকে তথ্য রিফ্রেশ করা যায়নি'
+      );
+    } finally {
+      setIsManualSyncing(false);
+    }
+  };
+
+  const handleExplicitSaveAndSync = async () => {
+    if (readOnly || isManualSyncing) return;
     setIsManualSyncing(true);
     try {
       const nowIso = new Date().toISOString();
@@ -1102,57 +1118,96 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900 font-serif">
-                মার্ক এন্ট্রি ফরম (বিষয় ও শ্রেণিভিত্তিক)
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-bold text-slate-900 font-serif">
+                  {readOnly
+                    ? 'নম্বর ও ফলাফল তালিকা (শুধুমাত্র দেখুন)'
+                    : 'মার্ক এন্ট্রি ফরম (বিষয় ও শ্রেণিভিত্তিক)'}
+                </h2>
+                {readOnly && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                    <Eye className="w-3 h-3" />
+                    শুধুমাত্র দেখুন
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500">
-                খাতা দেখার পর সরাসরি প্রাপ্ত নম্বর এন্ট্রি করুন। ৮০% ও ২০% অটোমেটিক হিসাব হয়ে যাবে।
+                {readOnly
+                  ? 'অফিস পিসি থেকে এন্ট্রি করা প্রাপ্ত নম্বর, ৮০% + ২০% হিসাব এবং উপস্থিতি এখান থেকে সরাসরি দেখতে পারবেন।'
+                  : 'খাতা দেখার পর সরাসরি প্রাপ্ত নম্বর এন্ট্রি করুন। ৮০% ও ২০% অটোমেটিক হিসাব হয়ে যাবে।'}
               </p>
             </div>
           </div>
 
           {/* Real-Time Multi-Device Sync Controls & Status */}
           <div className="flex flex-wrap items-center gap-2">
-            {marksSyncStatus === 'error' ? (
-              <button
-                type="button"
-                onClick={handleExplicitSaveAndSync}
-                className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200 transition cursor-pointer"
-              >
-                <WifiOff className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-                <span>সিঙ্ক ব্যর্থ ({toBengaliNumber(pendingMarksCount)}টি বাকি) — পুনরায় পাঠান</span>
-              </button>
-            ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' || isManualSyncing ? (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300">
-                <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                সার্ভারে সিঙ্ক হচ্ছে... ({toBengaliNumber(pendingMarksCount)})
-              </span>
-            ) : saveStatus ? (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                {saveStatus}
-              </span>
-            ) : marksSyncStatus === 'synced' && lastMarksSyncedAt ? (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                কেন্দ্রীয় সার্ভারে সিঙ্ক সম্পন্ন ({lastMarksSyncedAt})
-              </span>
+            {readOnly ? (
+              <>
+                {saveStatus ? (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    {saveStatus}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300">
+                    <Eye className="w-3.5 h-3.5 mr-1.5 text-amber-700" />
+                    অফিস পিসি লাইভ ডাটা (View-Only)
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRefreshServerMarks}
+                  disabled={isManualSyncing}
+                  className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white shadow-xs transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isManualSyncing ? 'animate-spin' : ''}`} />
+                  <span>{isManualSyncing ? 'রিফ্রেশ হচ্ছে...' : 'সর্বশেষ তথ্য রিফ্রেশ করুন'}</span>
+                </button>
+              </>
             ) : (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                <Radio className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
-                রিয়েল-টাইম ক্লাউড সিঙ্ক চালু
-              </span>
-            )}
+              <>
+                {marksSyncStatus === 'error' ? (
+                  <button
+                    type="button"
+                    onClick={handleExplicitSaveAndSync}
+                    className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200 transition cursor-pointer"
+                  >
+                    <WifiOff className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                    <span>সিঙ্ক ব্যর্থ ({toBengaliNumber(pendingMarksCount)}টি বাকি) — পুনরায় পাঠান</span>
+                  </button>
+                ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' || isManualSyncing ? (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300">
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    সার্ভারে সিঙ্ক হচ্ছে... ({toBengaliNumber(pendingMarksCount)})
+                  </span>
+                ) : saveStatus ? (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    {saveStatus}
+                  </span>
+                ) : marksSyncStatus === 'synced' && lastMarksSyncedAt ? (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    কেন্দ্রীয় সার্ভারে সিঙ্ক সম্পন্ন ({lastMarksSyncedAt})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                    <Radio className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+                    রিয়েল-টাইম ক্লাউড সিঙ্ক চালু
+                  </span>
+                )}
 
-            <button
-              type="button"
-              onClick={handleExplicitSaveAndSync}
-              disabled={isManualSyncing}
-              className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white shadow-xs transition cursor-pointer"
-            >
-              <CloudUpload className="w-3.5 h-3.5 mr-1.5" />
-              <span>{isManualSyncing ? 'পাঠানো হচ্ছে...' : 'সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleExplicitSaveAndSync}
+                  disabled={isManualSyncing}
+                  className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white shadow-xs transition cursor-pointer"
+                >
+                  <CloudUpload className="w-3.5 h-3.5 mr-1.5" />
+                  <span>{isManualSyncing ? 'পাঠানো হচ্ছে...' : 'সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
+                </button>
+              </>
+            )}
 
             {/* Mode switch */}
             <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
@@ -1162,7 +1217,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                   entryMode === 'subject_wise' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-slate-600'
                 }`}
               >
-                বিষয়ভিত্তিক এন্ট্রি
+                {readOnly ? 'বিষয়ভিত্তিক' : 'বিষয়ভিত্তিক এন্ট্রি'}
               </button>
               <button
                 onClick={() => setEntryMode('student_wise')}
@@ -1170,14 +1225,23 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                   entryMode === 'student_wise' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-slate-600'
                 }`}
               >
-                শিক্ষার্থীভিত্তিক এন্ট্রি
+                {readOnly ? 'শিক্ষার্থীভিত্তিক' : 'শিক্ষার্থীভিত্তিক এন্ট্রি'}
               </button>
             </div>
           </div>
         </div>
 
+        {readOnly && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2">
+            <Eye className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              <strong>শুধুমাত্র দেখুন (View-Only Mode):</strong> অফিস পিসি থেকে এন্ট্রি করা নম্বর ও উপস্থিতি আপনি সরাসরি দেখতে পারবেন। একই শ্রেণির তথ্যের নিরাপত্তা নিশ্চিত করতে শিক্ষক আইডি থেকে নম্বর এডিট বা সেভ আপাতত বন্ধ রয়েছে।
+            </span>
+          </div>
+        )}
+
         {/* Live Remote Sync / Error Alert Strip */}
-        {(marksSyncStatus === 'error' && marksSyncError) && (
+        {(!readOnly && marksSyncStatus === 'error' && marksSyncError) && (
           <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1315,7 +1379,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                   <BookOpen className="w-3.5 h-3.5 inline mr-1 text-indigo-600" />
                   বিষয় নির্বাচন
                 </label>
-                {onNavigate && (
+                {!readOnly && onNavigate && (
                   <button
                     type="button"
                     onClick={() => onNavigate('subjects')}
@@ -1365,6 +1429,48 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
             </div>
           )}
         </div>
+
+        {/* Top-Level Attendance CSV Recovery Strip (Visible immediately on mobile & desktop) */}
+        {!readOnly && (
+          <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-amber-50/70 border border-amber-200 rounded-xl px-3.5 py-2.5">
+            <div className="text-xs text-amber-950">
+              <span className="font-black">হাজিরা খাতার উপস্থিতি রিকভার (CSV): </span>
+              <span>
+                পুরনো উপস্থিতির CSV ফাইল আপলোড করলে রেজাল্ট কার্ডের &ldquo;মোট কার্য দিবস, উপস্থিতি ও অনুপস্থিতি&rdquo; সেলে যুক্ত হবে।
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                ref={attCsvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleUploadAttendanceCsv(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={handleDownloadSampleAttCsv}
+                className="inline-flex items-center px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 text-xs font-bold transition cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
+                নমুনা CSV
+              </button>
+              <button
+                type="button"
+                disabled={isImportingAttCsv || filteredStudents.length === 0}
+                onClick={() => attCsvInputRef.current?.click()}
+                className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black shadow-xs transition cursor-pointer"
+              >
+                {isImportingAttCsv ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                <span>{isImportingAttCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Saved Database Marks Quick Summary & Navigator */}
         {savedMarksOverview.totalSavedAllExams > 0 && (
@@ -1517,35 +1623,37 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-              <input
-                type="text"
-                value={teacherNoteInput}
-                onChange={(e) => setTeacherNoteInput(e.target.value)}
-                placeholder="অধ্যক্ষের জন্য নোট (ঐচ্ছিক)..."
-                className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white min-w-[200px]"
-              />
-              <button
-                type="button"
-                onClick={handleSubmitForPrincipalApproval}
-                disabled={isSubmittingApproval}
-                className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172B54] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                {isSubmittingApproval ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Send className="w-3.5 h-3.5 text-amber-300" />
-                )}
-                <span>
-                  {activeSubjectSubmission?.status === 'disapproved'
-                    ? 'সংশোধন করে পুনরায় জমা দিন'
-                    : 'অধ্যক্ষের অনুমোদনের জন্য জমা দিন'}
-                </span>
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <input
+                  type="text"
+                  value={teacherNoteInput}
+                  onChange={(e) => setTeacherNoteInput(e.target.value)}
+                  placeholder="অধ্যক্ষের জন্য নোট (ঐচ্ছিক)..."
+                  className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white min-w-[200px]"
+                />
+                <button
+                  type="button"
+                  onClick={handleSubmitForPrincipalApproval}
+                  disabled={isSubmittingApproval}
+                  className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172B54] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  {isSubmittingApproval ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>
+                    {activeSubjectSubmission?.status === 'disapproved'
+                      ? 'সংশোধন করে পুনরায় জমা দিন'
+                      : 'অধ্যক্ষের অনুমোদনের জন্য জমা দিন'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
-          {approvalSubmitMsg && (
+          {!readOnly && approvalSubmitMsg && (
             <div
               className={`text-xs font-semibold px-3 py-2 rounded-lg border flex items-center gap-2 ${
                 approvalSubmitMsg.ok
@@ -1561,184 +1669,186 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
       )}
 
       {/* WEB SPEECH API: VOICE ATTENDANCE & MARK ENTRY DOCK */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
-                isListening
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-              }`}
-            >
-              {isListening ? <Volume2 className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif">
-                  ভয়েস কমান্ড এন্ট্রি (হাজিরা ও নম্বর)
-                </h3>
-                {isListening ? (
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                    মাইক্রোফোন সক্রিয় — কথা বলুন
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
-                    Web Speech API
-                  </span>
-                )}
+      {!readOnly && (
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition ${
+                  isListening
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                }`}
+              >
+                {isListening ? <Volume2 className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                ক্লাসরুমে বসে মুখে বললেই রোল নম্বর অনুযায়ী হাজিরা ও পরীক্ষার নম্বর স্বয়ংক্রিয়ভাবে এন্ট্রি হয়ে যাবে।
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Speech Recognition Language Selector */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setSpeechLang('bn-BD');
-                  if (isListening) startVoiceListening('bn-BD');
-                }}
-                className={`px-2.5 py-1.5 rounded-md font-semibold transition cursor-pointer ${
-                  speechLang === 'bn-BD' ? 'bg-white text-indigo-800 shadow-sm font-bold' : 'text-slate-600'
-                }`}
-              >
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSpeechLang('en-US');
-                  if (isListening) startVoiceListening('en-US');
-                }}
-                className={`px-2.5 py-1.5 rounded-md font-semibold transition cursor-pointer ${
-                  speechLang === 'en-US' ? 'bg-white text-indigo-800 shadow-sm font-bold' : 'text-slate-600'
-                }`}
-              >
-                English
-              </button>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif">
+                    ভয়েস কমান্ড এন্ট্রি (হাজিরা ও নম্বর)
+                  </h3>
+                  {isListening ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                      মাইক্রোফোন সক্রিয় — কথা বলুন
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                      Web Speech API
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ক্লাসরুমে বসে মুখে বললেই রোল নম্বর অনুযায়ী হাজিরা ও পরীক্ষার নম্বর স্বয়ংক্রিয়ভাবে এন্ট্রি হয়ে যাবে।
+                </p>
+              </div>
             </div>
 
-            {isListening ? (
-              <button
-                type="button"
-                onClick={stopVoiceListening}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer"
-              >
-                <MicOff className="w-4 h-4" />
-                <span>ভয়েস বন্ধ করুন</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!speechSupported}
-                onClick={() => startVoiceListening()}
-                className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer"
-              >
-                <Mic className="w-4 h-4" />
-                <span>ভয়েস এন্ট্রি চালু করুন</span>
-              </button>
-            )}
-          </div>
-        </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Speech Recognition Language Selector */}
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpeechLang('bn-BD');
+                    if (isListening) startVoiceListening('bn-BD');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+                    speechLang === 'bn-BD' ? 'bg-white text-indigo-800 shadow-sm font-bold' : 'text-slate-600'
+                  }`}
+                >
+                  বাংলা
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpeechLang('en-US');
+                    if (isListening) startVoiceListening('en-US');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+                    speechLang === 'en-US' ? 'bg-white text-indigo-800 shadow-sm font-bold' : 'text-slate-600'
+                  }`}
+                >
+                  English
+                </button>
+              </div>
 
-        {!speechSupported && (
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
-            <span>
-              আপনার বর্তমান ব্রাউজার Web Speech Recognition সাপোর্ট করে না। ভয়েস এন্ট্রি ব্যবহারের জন্য Google Chrome বা Microsoft Edge ব্যবহার করুন। তবে নিচের উদাহরণগুলোতে ক্লিক করে দ্রুত পরীক্ষা করতে পারবেন।
-            </span>
-          </div>
-        )}
-
-        {voiceError && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-            <span>{voiceError}</span>
-          </div>
-        )}
-
-        {/* Live Transcript + Clickable Command Samples */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
-          <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-center">
-            <div className="text-[11px] font-semibold text-slate-500 mb-1">লাইভ শ্রুত কমান্ড:</div>
-            <div className="text-xs sm:text-sm font-medium text-slate-900 min-h-[20px]">
-              {voiceInterim ? (
-                <span className="text-indigo-700 italic">{voiceInterim}...</span>
-              ) : voiceTranscript ? (
-                <span>&ldquo;{voiceTranscript}&rdquo;</span>
+              {isListening ? (
+                <button
+                  type="button"
+                  onClick={stopVoiceListening}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer"
+                >
+                  <MicOff className="w-4 h-4" />
+                  <span>ভয়েস বন্ধ করুন</span>
+                </button>
               ) : (
-                <span className="text-slate-400">
-                  যেমন বলুন: &ldquo;রোল ১ নম্বর ৮৮&rdquo; অথবা &ldquo;রোল ২ উপস্থিত&rdquo;
-                </span>
+                <button
+                  type="button"
+                  disabled={!speechSupported}
+                  onClick={() => startVoiceListening()}
+                  className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer"
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>ভয়েস এন্ট্রি চালু করুন</span>
+                </button>
               )}
             </div>
           </div>
 
-          <div className="lg:col-span-7 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-slate-500 mr-1">নমুনা কমান্ড (ক্লিকেও চলবে):</span>
-            {[
-              'রোল ১ নম্বর ৮৫',
-              'রোল ১ মাসিক ১৮',
-              'রোল ১ উপস্থিত',
-              'রোল ২ অনুপস্থিত',
-              'রোল ৩ উপস্থিতি ১১৪',
-            ].map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => {
-                  setVoiceTranscript(sample);
-                  executeVoiceTranscript(sample);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-800 border border-slate-200 hover:border-indigo-200 text-xs font-medium text-slate-700 transition cursor-pointer"
-              >
-                {sample}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Recent Voice Actions Log with 1-click Undo */}
-        {voiceHistory.length > 0 && (
-          <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-slate-500">সর্বশেষ কমান্ড:</span>
-              <span
-                className={`px-2.5 py-1 rounded-lg font-medium border ${
-                  voiceHistory[0].ok
-                    ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                    : 'bg-amber-50 text-amber-900 border-amber-200'
-                }`}
-              >
-                {voiceHistory[0].summary}
+          {!speechSupported && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+              <span>
+                আপনার বর্তমান ব্রাউজার Web Speech Recognition সাপোর্ট করে না। ভয়েস এন্ট্রি ব্যবহারের জন্য Google Chrome বা Microsoft Edge ব্যবহার করুন। তবে নিচের উদাহরণগুলোতে ক্লিক করে দ্রুত পরীক্ষা করতে পারবেন।
               </span>
-              <span className="text-[11px] text-slate-400 tabular-nums">{voiceHistory[0].time}</span>
+            </div>
+          )}
+
+          {voiceError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>{voiceError}</span>
+            </div>
+          )}
+
+          {/* Live Transcript + Clickable Command Samples */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
+            <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-center">
+              <div className="text-[11px] font-semibold text-slate-500 mb-1">লাইভ শ্রুত কমান্ড:</div>
+              <div className="text-xs sm:text-sm font-medium text-slate-900 min-h-[20px]">
+                {voiceInterim ? (
+                  <span className="text-indigo-700 italic">{voiceInterim}...</span>
+                ) : voiceTranscript ? (
+                  <span>&ldquo;{voiceTranscript}&rdquo;</span>
+                ) : (
+                  <span className="text-slate-400">
+                    যেমন বলুন: &ldquo;রোল ১ নম্বর ৮৮&rdquo; অথবা &ldquo;রোল ২ উপস্থিত&rdquo;
+                  </span>
+                )}
+              </div>
             </div>
 
-            {voiceHistory[0].undo && (
-              <button
-                type="button"
-                onClick={() => {
-                  const fn = voiceHistory[0].undo;
-                  if (fn) {
-                    fn();
-                    setVoiceHistory((prev) => prev.slice(1));
-                  }
-                }}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>পূর্বাবস্থায় ফিরুন</span>
-              </button>
-            )}
+            <div className="lg:col-span-7 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">নমুনা কমান্ড (ক্লিকেও চলবে):</span>
+              {[
+                'রোল ১ নম্বর ৮৫',
+                'রোল ১ মাসিক ১৮',
+                'রোল ১ উপস্থিত',
+                'রোল ২ অনুপস্থিত',
+                'রোল ৩ উপস্থিতি ১১৪',
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => {
+                    setVoiceTranscript(sample);
+                    executeVoiceTranscript(sample);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-800 border border-slate-200 hover:border-indigo-200 text-xs font-medium text-slate-700 transition cursor-pointer"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* Recent Voice Actions Log with 1-click Undo */}
+          {voiceHistory.length > 0 && (
+            <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-slate-500">সর্বশেষ কমান্ড:</span>
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-medium border ${
+                    voiceHistory[0].ok
+                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                      : 'bg-amber-50 text-amber-900 border-amber-200'
+                  }`}
+                >
+                  {voiceHistory[0].summary}
+                </span>
+                <span className="text-[11px] text-slate-400 tabular-nums">{voiceHistory[0].time}</span>
+              </div>
+
+              {voiceHistory[0].undo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = voiceHistory[0].undo;
+                    if (fn) {
+                      fn();
+                      setVoiceHistory((prev) => prev.slice(1));
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>পূর্বাবস্থায় ফিরুন</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* SUBJECT-WISE ENTRY TABLE (All Students of this Class for Selected Subject) */}
       {entryMode === 'subject_wise' && (
@@ -1759,27 +1869,31 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
 
             {/* Quick bulk fill helper & Term Attendance Toggle */}
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-600 font-medium hidden sm:inline">
-                মাসিক ২০% কুইক ফিল:
-              </span>
-              <button
-                onClick={() => handleBulkFillMonthly(18)}
-                className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded text-slate-700 font-semibold"
-              >
-                ১৮
-              </button>
-              <button
-                onClick={() => handleBulkFillMonthly(17)}
-                className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded text-slate-700 font-semibold"
-              >
-                ১৭
-              </button>
-              <button
-                onClick={() => handleBulkFillMonthly(16)}
-                className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded text-slate-700 font-semibold"
-              >
-                ১৬
-              </button>
+              {!readOnly && (
+                <>
+                  <span className="text-slate-600 font-medium hidden sm:inline">
+                    মাসিক ২০% কুইক ফিল:
+                  </span>
+                  <button
+                    onClick={() => handleBulkFillMonthly(18)}
+                    className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded text-slate-700 font-semibold"
+                  >
+                    ১৮
+                  </button>
+                  <button
+                    onClick={() => handleBulkFillMonthly(17)}
+                    className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded text-slate-700 font-semibold"
+                  >
+                    ১৭
+                  </button>
+                  <button
+                    onClick={() => handleBulkFillMonthly(16)}
+                    className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded text-slate-700 font-semibold"
+                  >
+                    ১৬
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -1790,43 +1904,44 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     : 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
                 }`}
               >
-                {showTermAttendanceCols ? 'উপস্থিতি কলাম লুকান' : 'রেজাল্ট কার্ড উপস্থিতি এন্ট্রি ✓'}
+                {showTermAttendanceCols
+                  ? 'উপস্থিতি কলাম লুকান'
+                  : readOnly
+                  ? 'রেজাল্ট কার্ড উপস্থিতি দেখুন'
+                  : 'রেজাল্ট কার্ড উপস্থিতি এন্ট্রি ✓'}
               </button>
 
-              <input
-                ref={attCsvInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={(e) => void handleUploadAttendanceCsv(e)}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={isImportingAttCsv || filteredStudents.length === 0}
-                onClick={() => attCsvInputRef.current?.click()}
-                className="ml-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1 transition cursor-pointer"
-                title="হাজিরা খাতার CSV ফাইল আপলোড করে রেজাল্ট কার্ডের উপস্থিতি রিকভার করুন"
-              >
-                {isImportingAttCsv ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>উপস্থিতি CSV আপলোড</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadSampleAttCsv}
-                className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center gap-1 transition cursor-pointer"
-                title="নমুনা হাজিরা CSV ডাউনলোড করুন"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>নমুনা CSV</span>
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isImportingAttCsv || filteredStudents.length === 0}
+                    onClick={() => attCsvInputRef.current?.click()}
+                    className="ml-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                    title="হাজিরা খাতার CSV ফাইল আপলোড করে রেজাল্ট কার্ডের উপস্থিতি রিকভার করুন"
+                  >
+                    {isImportingAttCsv ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>উপস্থিতি CSV আপলোড</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSampleAttCsv}
+                    className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                    title="নমুনা হাজিরা CSV ডাউনলোড করুন"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>নমুনা CSV</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          {showTermAttendanceCols && (
+          {!readOnly && showTermAttendanceCols && (
             <div className="bg-teal-50/70 border-b border-teal-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-teal-950">
                 নিচের সারণিতে প্রতিটি শিক্ষার্থীর <strong>মোট কার্যদিবস</strong> ও <strong>উপস্থিতির দিন</strong> দিন (অথবা CSV আপলোড করুন) — এটিই রেজাল্ট কার্ডের নিচে দেখাবে।
@@ -1954,8 +2069,11 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                               <button
                                 key={st.id}
                                 type="button"
+                                disabled={readOnly}
                                 onClick={() => handleDailyAttendanceToggle(std.id, st.id)}
-                                className={`px-1.5 py-1 rounded text-[11px] font-bold border transition cursor-pointer ${
+                                className={`px-1.5 py-1 rounded text-[11px] font-bold border transition ${
+                                  readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                                } ${
                                   todayStatus === st.id
                                     ? st.active
                                     : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
@@ -1975,6 +2093,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             max={fullMarks}
                             step="any"
                             placeholder="০-১০০"
+                            disabled={readOnly}
                             value={examVal}
                             onFocus={() => {
                               activeEditingFieldRef.current = `${std.id}:examMarks`;
@@ -1985,7 +2104,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                               }
                             }}
                             onChange={(e) => handleExamMarkChange(std.id, e.target.value)}
-                            className="w-24 text-center font-bold text-base border-2 border-amber-300 rounded-lg py-1 px-2 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 focus:outline-none bg-white text-slate-950"
+                            className="w-24 text-center font-bold text-base border-2 border-amber-300 rounded-lg py-1 px-2 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 focus:outline-none bg-white text-slate-950 disabled:bg-slate-100 disabled:text-slate-700 disabled:border-slate-200 disabled:cursor-not-allowed"
                           />
                         </td>
 
@@ -2007,6 +2126,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                               max="20"
                               step="any"
                               placeholder="০-২০"
+                              disabled={readOnly}
                               value={monthlyVal}
                               onFocus={() => {
                                 activeEditingFieldRef.current = `${std.id}:monthly20`;
@@ -2017,7 +2137,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                                 }
                               }}
                               onChange={(e) => handleMonthlyMarkChange(std.id, e.target.value)}
-                              className="w-20 text-center font-semibold text-sm border border-blue-300 rounded-lg py-1 px-1.5 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-blue-950"
+                              className="w-20 text-center font-semibold text-sm border border-blue-300 rounded-lg py-1 px-1.5 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-blue-950 disabled:bg-slate-100 disabled:text-slate-700 disabled:border-slate-200 disabled:cursor-not-allowed"
                             />
                           )}
                         </td>
@@ -2058,6 +2178,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                                 type="text"
                                 inputMode="numeric"
                                 placeholder="দিন"
+                                disabled={readOnly}
                                 value={localMarks[std.id]?.workingDays || ''}
                                 onFocus={() => {
                                   activeEditingFieldRef.current = `${std.id}:workingDays`;
@@ -2068,7 +2189,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                                   }
                                 }}
                                 onChange={(e) => handleTermWorkingDaysChange(std.id, e.target.value)}
-                                className="w-16 text-center text-xs font-bold border border-teal-300 rounded-md py-1 px-1 bg-white tabular-nums"
+                                className="w-16 text-center text-xs font-bold border border-teal-300 rounded-md py-1 px-1 bg-white tabular-nums disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
                               />
                             </td>
                             <td className="py-2.5 px-2 text-center bg-teal-50/30">
@@ -2076,6 +2197,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                                 type="text"
                                 inputMode="numeric"
                                 placeholder="উপস্থিত"
+                                disabled={readOnly}
                                 value={localMarks[std.id]?.attendance || ''}
                                 onFocus={() => {
                                   activeEditingFieldRef.current = `${std.id}:attendance`;
@@ -2086,7 +2208,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                                   }
                                 }}
                                 onChange={(e) => handleTermAttendanceChange(std.id, e.target.value)}
-                                className="w-16 text-center text-xs font-bold border border-teal-300 rounded-md py-1 px-1 bg-white tabular-nums"
+                                className="w-16 text-center text-xs font-bold border border-teal-300 rounded-md py-1 px-1 bg-white tabular-nums disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
                               />
                             </td>
                           </>
@@ -2096,7 +2218,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                         <td className="py-2.5 px-3">
                           <input
                             type="text"
-                            placeholder="মন্তব্য লিখুন..."
+                            placeholder={readOnly ? '—' : 'মন্তব্য লিখুন...'}
+                            disabled={readOnly}
                             value={remarksVal}
                             onFocus={() => {
                               activeEditingFieldRef.current = `${std.id}:remarks`;
@@ -2107,7 +2230,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                               }
                             }}
                             onChange={(e) => handleRemarksChange(std.id, e.target.value)}
-                            className="w-full text-xs border border-slate-300 rounded-md py-1 px-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                            className="w-full text-xs border border-slate-300 rounded-md py-1 px-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
                           />
                         </td>
                       </tr>
@@ -2119,7 +2242,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
           </div>
 
           {/* Bottom Explicit Sync Footer Bar */}
-          {filteredStudents.length > 0 && (
+          {!readOnly && filteredStudents.length > 0 && (
             <div className="bg-slate-50 border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-600 flex items-center gap-2">
                 {marksSyncStatus === 'error' ? (
@@ -2158,7 +2281,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
           <div className="flex flex-wrap items-center justify-between pb-3 border-b border-slate-200">
             <div>
               <span className="text-xs text-indigo-600 font-bold uppercase tracking-wider">
-                একক শিক্ষার্থী এন্ট্রি মোড
+                {readOnly ? 'একক শিক্ষার্থী ফলাফল (শুধুমাত্র দেখুন)' : 'একক শিক্ষার্থী এন্ট্রি মোড'}
               </span>
               <h3 className="text-xl font-bold text-slate-900 font-serif">
                 {filteredStudents.find((s) => s.id === activeStudentId)?.nameBn || 'শিক্ষার্থী'} (রোল:{' '}
@@ -2181,8 +2304,11 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     <button
                       key={st.id}
                       type="button"
+                      disabled={readOnly}
                       onClick={() => handleDailyAttendanceToggle(activeStudentId, st.id)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold border transition cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-[11px] font-bold border transition ${
+                        readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                      } ${
                         todayAttendanceMap[activeStudentId]?.status === st.id
                           ? st.active
                           : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
@@ -2266,6 +2392,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                           max={sub.fullMarks}
                           step="any"
                           placeholder="০"
+                          disabled={readOnly}
                           value={examMarks}
                           onChange={(e) => {
                             const val = parseClampedMark(e.target.value, sub.fullMarks);
@@ -2279,7 +2406,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                               { examMarks: val }
                             );
                           }}
-                          className="w-20 text-center font-bold text-sm border-2 border-amber-300 rounded py-1 px-1 bg-white"
+                          className="w-20 text-center font-bold text-sm border-2 border-amber-300 rounded py-1 px-1 bg-white disabled:bg-slate-100 disabled:text-slate-700 disabled:border-slate-200 disabled:cursor-not-allowed"
                         />
                       </td>
                       <td className="py-2 px-2 text-center font-bold text-slate-700">
@@ -2297,6 +2424,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                             max="20"
                             step="any"
                             placeholder="০"
+                            disabled={readOnly}
                             value={monthly20}
                             onChange={(e) => {
                               const val = parseClampedMark(e.target.value, 20);
@@ -2310,7 +2438,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                                 { monthlyMarks20: val }
                               );
                             }}
-                            className="w-16 text-center font-semibold text-sm border border-blue-300 rounded py-1 px-1 bg-white"
+                            className="w-16 text-center font-semibold text-sm border border-blue-300 rounded py-1 px-1 bg-white disabled:bg-slate-100 disabled:text-slate-700 disabled:border-slate-200 disabled:cursor-not-allowed"
                           />
                         )}
                       </td>
@@ -2342,6 +2470,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                 min="0"
                 max="366"
                 placeholder="যেমন: ৮৫"
+                disabled={readOnly}
                 value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.workingDays ?? ''}
                 onChange={(e) => {
                   const raw = e.target.value.trim();
@@ -2358,7 +2487,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     { workingDays: val }
                   );
                 }}
-                className="w-full text-sm border border-slate-300 rounded-lg p-2 tabular-nums"
+                className="w-full text-sm border border-slate-300 rounded-lg p-2 tabular-nums disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
               />
             </div>
             <div>
@@ -2368,6 +2497,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                 min="0"
                 max="366"
                 placeholder="যেমন: ৭৮"
+                disabled={readOnly}
                 value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.attendance ?? ''}
                 onChange={(e) => {
                   const raw = e.target.value.trim();
@@ -2384,7 +2514,7 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     { attendance: val }
                   );
                 }}
-                className="w-full text-sm border border-slate-300 rounded-lg p-2 tabular-nums"
+                className="w-full text-sm border border-slate-300 rounded-lg p-2 tabular-nums disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
               />
             </div>
             <div>
@@ -2403,7 +2533,8 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
               <label className="block text-xs font-bold text-slate-700 mb-1">শিক্ষকের মন্তব্য</label>
               <input
                 type="text"
-                placeholder="লেখাপড়ায় মনোযোগী..."
+                placeholder={readOnly ? '—' : 'লেখাপড়ায় মনোযোগী...'}
+                disabled={readOnly}
                 value={examRecords[`${activeStudentId}_${selectedExamId}_${selectedYear}`]?.teacherRemarks || ''}
                 onChange={(e) => {
                   saveMarkRecord(
@@ -2417,39 +2548,41 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate }) => {
                     { teacherRemarks: e.target.value }
                   );
                 }}
-                className="w-full text-sm border border-slate-300 rounded-lg p-2"
+                className="w-full text-sm border border-slate-300 rounded-lg p-2 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
               />
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-slate-600">
-              {marksSyncStatus === 'error' ? (
-                <span className="text-rose-700 font-semibold">
-                  {marksSyncError || 'সিঙ্ক ব্যর্থ হয়েছে — পুনরায় পাঠান'}
-                </span>
-              ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' ? (
-                <span className="text-amber-700 font-semibold">
-                  {toBengaliNumber(pendingMarksCount)}টি পরিবর্তন সার্ভারে পাঠানো হচ্ছে...
-                </span>
-              ) : lastMarksSyncedAt ? (
-                <span className="text-emerald-700 font-semibold">
-                  সর্বশেষ সিঙ্ক: {lastMarksSyncedAt} • অফিস কম্পিউটারে লাইভ দৃশ্যমান
-                </span>
-              ) : (
-                <span>নম্বর এন্ট্রি করার সাথে সাথেই কেন্দ্রীয় সার্ভারে সিঙ্ক হয়।</span>
-              )}
+          {!readOnly && (
+            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600">
+                {marksSyncStatus === 'error' ? (
+                  <span className="text-rose-700 font-semibold">
+                    {marksSyncError || 'সিঙ্ক ব্যর্থ হয়েছে — পুনরায় পাঠান'}
+                  </span>
+                ) : marksSyncStatus === 'syncing' || marksSyncStatus === 'pending' ? (
+                  <span className="text-amber-700 font-semibold">
+                    {toBengaliNumber(pendingMarksCount)}টি পরিবর্তন সার্ভারে পাঠানো হচ্ছে...
+                  </span>
+                ) : lastMarksSyncedAt ? (
+                  <span className="text-emerald-700 font-semibold">
+                    সর্বশেষ সিঙ্ক: {lastMarksSyncedAt} • অফিস কম্পিউটারে লাইভ দৃশ্যমান
+                  </span>
+                ) : (
+                  <span>নম্বর এন্ট্রি করার সাথে সাথেই কেন্দ্রীয় সার্ভারে সিঙ্ক হয়।</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleExplicitSaveAndSync}
+                disabled={isManualSyncing}
+                className="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+              >
+                <Save className="w-4 h-4 mr-1.5" />
+                <span>{isManualSyncing ? 'সার্ভারে পাঠানো হচ্ছে...' : 'সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleExplicitSaveAndSync}
-              disabled={isManualSyncing}
-              className="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
-            >
-              <Save className="w-4 h-4 mr-1.5" />
-              <span>{isManualSyncing ? 'সার্ভারে পাঠানো হচ্ছে...' : 'সার্ভারে সেভ ও সিঙ্ক করুন'}</span>
-            </button>
-          </div>
+          )}
         </div>
       )}
     </div>

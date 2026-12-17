@@ -45,6 +45,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import {
   isDelegatedGateScannerAccount,
   isPrincipalAccount,
+  isTeacherReadOnlyAccount,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
 import { toBengaliNumber } from '../utils/bengali';
@@ -89,11 +90,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     serverSyncStatus,
     forceServerSync,
     cloudUser,
+    cloudConnectionStatus,
     cloudSyncError,
     cloudUnauthorizedDomain,
     connectCloudSync,
     disconnectCloudSync,
   } = useSchool();
+  const isCloudHealthy = Boolean(cloudUser?.emailVerified) && cloudConnectionStatus === 'connected';
+  const isSyncConnected = serverSyncStatus === 'synced' || isCloudHealthy;
+  const isActivelySyncing =
+    isServerSyncing || cloudConnectionStatus === 'connecting' || cloudConnectionStatus === 'reconnecting';
   const isPrincipalOfficial =
     session.role === 'official' &&
     isPrincipalAccount({
@@ -197,6 +203,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   );
 
   const isDelegatedGateScanner = isDelegatedGateScannerAccount(session.accountId, schoolInfo);
+  const isReadOnlyTeacherNav = isTeacherReadOnlyAccount(session);
 
   const employeeNavItems =
     employeeCategoryKey === 'accountant_clerk'
@@ -228,7 +235,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             ? [{ id: 'employee_scanner', label: 'গেটপাস স্ক্যানার (অনুমোদিত)', icon: QrCode }]
             : []),
           { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
-          { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
+          { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
           { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
           { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
           { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
@@ -251,7 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const teacherQuickNavItems = [
     { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
-    { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
+    { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
     { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
     { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
@@ -408,13 +415,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                   }}
                   title="সকল সংযুক্ত ডিভাইস ও কম্পিউটারের সাথে ডাটা সিঙ্ক করুন"
                   className={`inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
-                    serverSyncStatus === 'synced'
+                    isSyncConnected
                       ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/50 hover:bg-emerald-900/80'
                       : 'bg-amber-950/70 text-amber-300 border-amber-500/50 hover:bg-amber-900/80'
                   }`}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isServerSyncing ? 'animate-spin text-amber-400' : 'text-emerald-400'}`} />
-                  <span>{serverSyncStatus === 'synced' ? 'সিঙ্ক সংযুক্ত' : 'সিঙ্ক হচ্ছে...'}</span>
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isActivelySyncing ? 'animate-spin text-amber-400' : isSyncConnected ? 'text-emerald-400' : 'text-amber-300'}`} />
+                  <span>
+                    {isSyncConnected
+                      ? 'সিঙ্ক সংযুক্ত'
+                      : isActivelySyncing
+                      ? 'সিঙ্ক হচ্ছে...'
+                      : 'সিঙ্ক অফলাইন'}
+                  </span>
                 </button>
                 <button
                   onClick={exportDatabaseBackup}

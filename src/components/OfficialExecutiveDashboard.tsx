@@ -43,9 +43,11 @@ import {
   calculateGrade,
   getOverallGradeFromGpa,
   getStudentPortalId,
+  normalizeBengaliDigits,
   toBengaliNumber,
   toBengaliRoll,
 } from '../utils/bengali';
+import { buildFinalMeritSlipId } from '../utils/finalMeritSlip';
 import {
   LEAVE_TYPE_LABELS,
   REQUISITION_CATEGORY_LABELS,
@@ -204,6 +206,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     students,
     examTerms,
     examRecords,
+    finalMeritSlips,
     markEntrySubmissions,
     attendanceRecords,
     feeInvoices,
@@ -565,12 +568,49 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         }
       }
 
-      const hasExamData = markedSubjects > 0 && totalFull > 0;
-      const averagePct = hasExamData ? Math.round((totalObtained / totalFull) * 100) : 0;
-      const rawGpa = markedSubjects > 0 ? Number((totalGp / markedSubjects).toFixed(2)) : 0;
-      const gpa = failedSubjects.length > 0 ? 0 : rawGpa;
+      const normWeakYear = normalizeAcademicYearKey(selectedYear) || '২০২৬';
+      const asciiWeakYear = normalizeBengaliDigits(normWeakYear);
+      const slipRec =
+        finalMeritSlips[buildFinalMeritSlipId(std.id, normWeakYear)] ||
+        finalMeritSlips[buildFinalMeritSlipId(std.id, selectedYear)] ||
+        (asciiWeakYear !== normWeakYear
+          ? finalMeritSlips[buildFinalMeritSlipId(std.id, asciiWeakYear)]
+          : undefined);
+      const overrideTotalRaw =
+        weakExamId === 'term_1'
+          ? slipRec?.sem1TotalOverride
+          : weakExamId === 'term_2'
+          ? slipRec?.sem2TotalOverride
+          : weakExamId === 'term_annual'
+          ? slipRec?.sem3TotalOverride
+          : undefined;
+      const classFullTotal = subjects.reduce((sum, s) => sum + (s.fullMarks || 0), 0);
+      const hasOverrideTotal =
+        markedSubjects === 0 &&
+        overrideTotalRaw !== undefined &&
+        overrideTotalRaw !== null &&
+        Number.isFinite(Number(overrideTotalRaw)) &&
+        classFullTotal > 0;
+
+      const hasExamData = (markedSubjects > 0 && totalFull > 0) || hasOverrideTotal;
+      const effectiveObtained = hasOverrideTotal ? Number(overrideTotalRaw) : totalObtained;
+      const effectiveFull = hasOverrideTotal ? classFullTotal : totalFull;
+      const averagePct = hasExamData ? Math.round((effectiveObtained / effectiveFull) * 100) : 0;
+      const overrideGrade = hasOverrideTotal ? calculateGrade(effectiveObtained, effectiveFull) : null;
+      const rawGpa = hasOverrideTotal
+        ? overrideGrade?.gradePoint || 0
+        : markedSubjects > 0
+        ? Number((totalGp / markedSubjects).toFixed(2))
+        : 0;
+      const gpa = failedSubjects.length > 0 || overrideGrade?.letterGrade === 'F' ? 0 : rawGpa;
       const overallGrade =
-        failedSubjects.length > 0 ? 'F' : hasExamData ? getOverallGradeFromGpa(gpa) : '-';
+        failedSubjects.length > 0
+          ? 'F'
+          : hasOverrideTotal
+          ? overrideGrade?.letterGrade || '-'
+          : hasExamData
+          ? getOverallGradeFromGpa(gpa)
+          : '-';
 
       const att = calculateStudentAttendanceMetrics(std.id, std.classId, selectedYear);
       const hasAttendanceData = att.totalWorkingDays > 0;
@@ -622,6 +662,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     weakExamId,
     selectedYear,
     examRecords,
+    finalMeritSlips,
     calculateStudentAttendanceMetrics,
     financeOverview.dueByStudent,
   ]);

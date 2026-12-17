@@ -78,8 +78,8 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const currentExam = examTerms.find((e) => e.id === selectedExamId) || examTerms[0];
 
-  // 1. Current Class Calculated Results
-  const currentClassResults: CalculatedStudentResult[] = useMemo(() => {
+  // 1. Current Class Calculated Results (only students with entered marks for analytics)
+  const rawClassResults: CalculatedStudentResult[] = useMemo(() => {
     return getCalculatedResultsForClass(
       selectedClassId,
       selectedSection,
@@ -87,6 +87,19 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
       selectedYear
     );
   }, [selectedClassId, selectedSection, selectedExamId, selectedYear, getCalculatedResultsForClass]);
+
+  const currentClassResults: CalculatedStudentResult[] = useMemo(() => {
+    return rawClassResults.filter(
+      (r) =>
+        r.hasAnyMarks ||
+        r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
+    );
+  }, [rawClassResults]);
+
+  const isTotalMarksOnlyExam = useMemo(
+    () => currentClassResults.length > 0 && currentClassResults.every((r) => r.isTotalMarksOnly),
+    [currentClassResults]
+  );
 
   // Overall Class Stats
   const totalStudents = currentClassResults.length;
@@ -214,11 +227,16 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
   const crossClassData = useMemo(() => {
     return classes.map((cls) => {
       const results = getCalculatedResultsForClass(cls.id, '', selectedExamId, selectedYear);
-      const total = results.length;
-      const passed = results.filter((r) => r.isPassed).length;
+      const evaluated = results.filter(
+        (r) =>
+          r.hasAnyMarks ||
+          r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
+      );
+      const total = evaluated.length;
+      const passed = evaluated.filter((r) => r.isPassed).length;
       const cPassRate = total > 0 ? Number(((passed / total) * 100).toFixed(1)) : 0;
       const cAvgGpa = total > 0
-        ? Number((results.reduce((sum, r) => sum + r.gpa, 0) / total).toFixed(2))
+        ? Number((evaluated.reduce((sum, r) => sum + r.gpa, 0) / total).toFixed(2))
         : 0;
 
       return {
@@ -238,14 +256,22 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
   const examTermTrendsData = useMemo(() => {
     return examTerms.map((term) => {
       const results = getCalculatedResultsForClass(selectedClassId, selectedSection, term.id, selectedYear);
-      const total = results.length;
-      const passed = results.filter((r) => r.isPassed).length;
+      const evaluated = results.filter(
+        (r) =>
+          r.hasAnyMarks ||
+          r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
+      );
+      const total = evaluated.length;
+      const passed = evaluated.filter((r) => r.isPassed).length;
       const tPassRate = total > 0 ? Number(((passed / total) * 100).toFixed(1)) : 0;
       const tAvgGpa = total > 0
-        ? Number((results.reduce((sum, r) => sum + r.gpa, 0) / total).toFixed(2))
+        ? Number((evaluated.reduce((sum, r) => sum + r.gpa, 0) / total).toFixed(2))
         : 0;
       const tAvgMarks = total > 0
-        ? Math.round(results.reduce((sum, r) => sum + r.grandTotalObtained, 0) / total)
+        ? Math.round(evaluated.reduce((sum, r) => sum + r.grandTotalObtained, 0) / total)
+        : 0;
+      const tAvgPct = total > 0
+        ? Number((evaluated.reduce((sum, r) => sum + r.averageMarks, 0) / total).toFixed(1))
         : 0;
 
       return {
@@ -257,6 +283,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
         passRate: tPassRate,
         avgGpa: tAvgGpa,
         avgMarks: tAvgMarks,
+        avgPct: tAvgPct,
       };
     });
   }, [examTerms, selectedClassId, selectedSection, selectedYear, getCalculatedResultsForClass]);
@@ -650,12 +677,12 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
 
                   {/* Highlights */}
                   <div className="flex items-center space-x-2 text-xs">
-                    {bestSubject && (
+                    {!isTotalMarksOnlyExam && bestSubject && (
                       <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
                         ✨ সেরা বিষয়: <strong>{bestSubject.name}</strong> (গড় {toBengaliNumber(bestSubject.average)})
                       </span>
                     )}
-                    {toughestSubject && (
+                    {!isTotalMarksOnlyExam && toughestSubject && (
                       <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-medium">
                         ⚠️ নজর প্রয়োজন: <strong>{toughestSubject.name}</strong> (গড় {toBengaliNumber(toughestSubject.average)})
                       </span>
@@ -663,6 +690,12 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                   </div>
                 </div>
 
+                {isTotalMarksOnlyExam ? (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-medium">
+                    এই সাময়িক পরীক্ষায় শুধুমাত্র সামগ্রিক প্রাপ্ত মোট নম্বর এন্ট্রি করা হয়েছে (বিষয়ভিত্তিক বিভাজন ছাড়া)। উপরের পাসের হার, গ্রেড বিন্যাস, শ্রেণি গড় নম্বর, শীর্ষ মেধাক্রম এবং সাময়িক ট্রেন্ড চার্টে উক্ত নম্বর সম্পূর্ণভাবে হিসাব করা হয়েছে।
+                  </div>
+                ) : (
+                  <>
                 {/* Subject Average Bar Chart */}
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
@@ -769,6 +802,8 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                     </tbody>
                   </table>
                 </div>
+                  </>
+                )}
               </div>
 
               {/* Row 3: Score Range Brackets & Top Merit Rankers */}
@@ -1020,12 +1055,16 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                   <YAxis stroke="#64748b" fontSize={11} domain={[0, 100]} tickLine={false} />
                   <Tooltip
                     formatter={(value: any, name: any) => [
-                      name === 'passRate' ? `${toBengaliNumber(value)}%` : toBengaliNumber(value),
-                      name === 'passRate' ? 'পাসের হার' : 'গড় নম্বর',
+                      `${toBengaliNumber(value)}%`,
+                      name === 'passRate' ? 'পাসের হার (%)' : 'গড় নম্বর (%)',
                     ]}
                     labelFormatter={(label) => `পরীক্ষা: ${label}`}
                   />
-                  <Legend verticalAlign="top" align="right" />
+                  <Legend
+                    verticalAlign="top"
+                    align="right"
+                    formatter={(value) => (value === 'passRate' ? 'পাসের হার (%)' : 'গড় নম্বর (%)')}
+                  />
                   <Line
                     type="monotone"
                     dataKey="passRate"
@@ -1034,6 +1073,15 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                     strokeWidth={3}
                     dot={{ r: 6, fill: '#059669' }}
                     activeDot={{ r: 8 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="avgPct"
+                    name="avgPct"
+                    stroke="#4f46e5"
+                    strokeWidth={3}
+                    dot={{ r: 5, fill: '#4f46e5' }}
+                    activeDot={{ r: 7 }}
                   />
                 </LineChart>
               </ResponsiveContainer>
@@ -1045,6 +1093,12 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                 <div key={term.termId} className="bg-slate-50/80 p-4 rounded-xl border border-slate-200 space-y-2">
                   <div className="text-xs font-bold text-slate-800">{term.termName}</div>
                   <div className="flex items-center justify-between text-xs pt-1">
+                    <span className="text-slate-500">গড় প্রাপ্ত নম্বর:</span>
+                    <span className="font-bold text-slate-900">
+                      {term.totalStudents > 0 ? `${toBengaliNumber(term.avgMarks)} (${toBengaliNumber(term.avgPct)}%)` : '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-500">পাসের হার:</span>
                     <span className="font-bold text-emerald-700">{toBengaliNumber(term.passRate)}%</span>
                   </div>

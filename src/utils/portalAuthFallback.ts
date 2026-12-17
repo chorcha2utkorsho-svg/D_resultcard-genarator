@@ -14,6 +14,7 @@ import { getStudentPortalId, normalizeBengaliDigits } from './bengali';
 import { CANONICAL_STAFF_ROSTER, mergeCanonicalStaffRoster } from './staffDirectorySeed';
 import {
   getDesignationMeta,
+  isTeacherReadOnlyAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from './staffDesignations';
@@ -257,6 +258,28 @@ export function getStaffOrOfficialAuthHeaders(): Record<string, string> {
     // Ignore storage read errors
   }
   return headers;
+}
+
+export function isActiveSessionTeacherReadOnly(): boolean {
+  try {
+    const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return isTeacherReadOnlyAccount(parsed);
+    }
+    for (const lockKey of ['dlikon_locked_device_v2', 'dlikon_locked_device_v1']) {
+      const lockedRaw = localStorage.getItem(lockKey);
+      if (!lockedRaw) continue;
+      const lockedParsed = JSON.parse(lockedRaw);
+      const lockedSession = lockedParsed?.session;
+      if (lockedSession) {
+        return isTeacherReadOnlyAccount(lockedSession);
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return false;
 }
 
 const collapseSpaces = (val: string): string =>

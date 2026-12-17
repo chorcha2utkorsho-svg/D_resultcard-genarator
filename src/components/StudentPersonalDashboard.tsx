@@ -494,7 +494,11 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   }, [getCalculatedResultsForClass, student, selectedTermId, selectedYear]);
 
   const hasEnteredMarks = useMemo(
-    () => Boolean(termResult && termResult.subjectRows.some((r) => r.totalObtained !== null)),
+    () =>
+      Boolean(
+        termResult &&
+          (termResult.hasAnyMarks || termResult.subjectRows.some((r) => r.totalObtained !== null))
+      ),
     [termResult]
   );
 
@@ -517,7 +521,10 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
           );
           found = allSec.find((r) => r.student.id === student.id) || null;
         }
-        const hasMarks = Boolean(found && found.subjectRows.some((sr) => sr.totalObtained !== null));
+        const hasMarks = Boolean(
+          found &&
+            (found.hasAnyMarks || found.subjectRows.some((sr) => sr.totalObtained !== null))
+        );
         return found && hasMarks
           ? { termId: term.id, termName: term.nameBn, result: found }
           : null;
@@ -2310,58 +2317,89 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
 
               {hasEnteredMarks && termResult ? (
                 <div className="space-y-5">
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={subjectChartData} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
-                        <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
-                        <Tooltip
-                          contentStyle={{
-                            borderRadius: '10px',
-                            border: '1px solid #cbd5e1',
-                            fontSize: '12px',
-                          }}
-                        />
-                        <Legend wrapperStyle={{ fontSize: '12px' }} />
-                        <Bar dataKey="প্রাপ্ত" fill="#1e3a8a" radius={[6, 6, 0, 0]} />
-                        <Bar dataKey="সর্বোচ্চ" fill="#cbd5e1" radius={[6, 6, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  {termResult.isTotalMarksOnly ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 tabular-nums">
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-500">প্রাপ্ত মোট নম্বর</div>
+                        <div className="text-lg font-extrabold text-indigo-950">
+                          {toBengaliNumber(termResult.grandTotalObtained)} / {toBengaliNumber(termResult.totalFullMarks)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-500">শতকরা হার</div>
+                        <div className="text-lg font-extrabold text-slate-900">
+                          {toBengaliNumber(termResult.averageMarks)}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-500">জিপিএ ও গ্রেড</div>
+                        <div className="text-lg font-extrabold text-emerald-700">
+                          {toBengaliNumber(termResult.gpa.toFixed(2))} ({termResult.overallGrade})
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-500">শ্রেণি মেধাক্রম</div>
+                        <div className="text-lg font-extrabold text-amber-800">
+                          {termResult.meritPositionBn}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="h-64 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={subjectChartData} margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} />
+                            <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
+                            <Tooltip
+                              contentStyle={{
+                                borderRadius: '10px',
+                                border: '1px solid #cbd5e1',
+                                fontSize: '12px',
+                              }}
+                            />
+                            <Legend wrapperStyle={{ fontSize: '12px' }} />
+                            <Bar dataKey="প্রাপ্ত" fill="#1e3a8a" radius={[6, 6, 0, 0]} />
+                            <Bar dataKey="সর্বোচ্চ" fill="#cbd5e1" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
 
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-slate-600 font-semibold">
-                          <th className="py-2.5 px-2">বিষয়ের নাম</th>
-                          <th className="py-2.5 px-2 text-center">পূর্ণমান</th>
-                          <th className="py-2.5 px-2 text-center">প্রাপ্ত নম্বর</th>
-                          <th className="py-2.5 px-2 text-center">শ্রেণি সর্বোচ্চ</th>
-                          <th className="py-2.5 px-2 text-center">গ্রেড</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 tabular-nums">
-                        {termResult.subjectRows.map((row) => (
-                          <tr key={row.subject.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 px-2 font-semibold text-slate-900">{row.subject.nameBn}</td>
-                            <td className="py-2.5 px-2 text-center font-mono text-slate-600">
-                              {toBengaliNumber(row.fullMarks)}
-                            </td>
-                            <td className="py-2.5 px-2 text-center font-mono font-bold text-indigo-900">
-                              {row.totalObtained !== null ? toBengaliNumber(row.totalObtained) : '-'}
-                            </td>
-                            <td className="py-2.5 px-2 text-center font-mono text-slate-500">
-                              {row.classHighest !== null ? toBengaliNumber(row.classHighest) : '-'}
-                            </td>
-                            <td className="py-2.5 px-2 text-center font-bold text-emerald-700">
-                              {row.letterGrade}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-slate-600 font-semibold">
+                              <th className="py-2.5 px-2">বিষয়ের নাম</th>
+                              <th className="py-2.5 px-2 text-center">পূর্ণমান</th>
+                              <th className="py-2.5 px-2 text-center">প্রাপ্ত নম্বর</th>
+                              <th className="py-2.5 px-2 text-center">শ্রেণি সর্বোচ্চ</th>
+                              <th className="py-2.5 px-2 text-center">গ্রেড</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 tabular-nums">
+                            {termResult.subjectRows.map((row) => (
+                              <tr key={row.subject.id} className="hover:bg-slate-50">
+                                <td className="py-2.5 px-2 font-semibold text-slate-900">{row.subject.nameBn}</td>
+                                <td className="py-2.5 px-2 text-center font-mono text-slate-600">
+                                  {toBengaliNumber(row.fullMarks)}
+                                </td>
+                                <td className="py-2.5 px-2 text-center font-mono font-bold text-indigo-900">
+                                  {row.totalObtained !== null ? toBengaliNumber(row.totalObtained) : '-'}
+                                </td>
+                                <td className="py-2.5 px-2 text-center font-mono text-slate-500">
+                                  {row.classHighest !== null ? toBengaliNumber(row.classHighest) : '-'}
+                                </td>
+                                <td className="py-2.5 px-2 text-center font-bold text-emerald-700">
+                                  {row.letterGrade}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
 
                   <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700">
                     <strong className="text-slate-900">শ্রেণি শিক্ষকের মন্তব্য: </strong>

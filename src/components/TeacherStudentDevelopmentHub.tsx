@@ -21,6 +21,7 @@ import {
   Users,
   X,
   XCircle,
+  Eye,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import {
@@ -47,6 +48,7 @@ interface TeacherStudentDevelopmentHubProps {
   teacherNameBn: string;
   assignedClassIds?: string[];
   isDualRole?: boolean;
+  readOnly?: boolean;
 }
 
 type HubWorkMode = 'attendance_jadur' | 'evaluation_no_attendance';
@@ -116,6 +118,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
   teacherNameBn,
   assignedClassIds = [],
   isDualRole = false,
+  readOnly = false,
 }) => {
   const {
     classes,
@@ -818,12 +821,23 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                 <span>দ্বৈত ভূমিকা সক্রিয়</span>
               </>
             )}
+            {readOnly && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                  <Eye className="w-3 h-3" />
+                  শুধুমাত্র দেখুন
+                </span>
+              </>
+            )}
           </div>
           <h2 className="text-lg sm:text-xl font-serif font-bold text-[#0F1E3D]">
             শ্রেণিভিত্তিক হাজিরা, জাদুর কাগজ ও শিক্ষার্থী উন্নয়ন বোর্ড
           </h2>
           <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
-            যেকোনো শ্রেণি সিলেক্ট করে হাজিরা সম্পন্ন করুন, জাদুর কাগজ আনা ও সঠিকভাবে পূরণ করার ইভেন্ট কাউন্ট করুন, অথবা হাজিরা না নিয়েই পড়া পারা/না পারা, হাতের লেখা ও হোমওয়ার্ক টার্গেট চিহ্নিত করুন। সকল তথ্য প্রিন্সিপাল, সহ-শিক্ষক ও অভিভাবকের ড্যাশবোর্ডে তাৎক্ষণিক পৌঁছে যাবে।
+            {readOnly
+              ? 'যেকোনো শ্রেণি বা শিক্ষার্থী সিলেক্ট করে অফিস পিসি থেকে সংরক্ষিত হাজিরা, জাদুর কাগজ ইভেন্ট ও ৩৬০° উন্নয়ন স্কেলিং সরাসরি দেখতে পারবেন।'
+              : 'যেকোনো শ্রেণি সিলেক্ট করে হাজিরা সম্পন্ন করুন, জাদুর কাগজ আনা ও সঠিকভাবে পূরণ করার ইভেন্ট কাউন্ট করুন, অথবা হাজিরা না নিয়েই পড়া পারা/না পারা, হাতের লেখা ও হোমওয়ার্ক টার্গেট চিহ্নিত করুন। সকল তথ্য প্রিন্সিপাল, সহ-শিক্ষক ও অভিভাবকের ড্যাশবোর্ডে তাৎক্ষণিক পৌঁছে যাবে।'}
           </p>
         </div>
 
@@ -855,6 +869,15 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
           </button>
         </div>
       </div>
+
+      {readOnly && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
+          <Eye className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>
+            <strong>শুধুমাত্র দেখুন (View-Only Mode):</strong> শিক্ষার্থীর হাজিরা, জাদুর কাগজ ও উন্নয়ন প্রোফাইল দেখতে পারবেন; তবে শিক্ষক আইডি থেকে নতুন ইভেন্ট বা স্কেল পরিবর্তন বন্ধ রাখা হয়েছে।
+          </span>
+        </div>
+      )}
 
       {/* Controls Bar: Class Dropdown, Section, Date, Subject, Direct Student Dropdown */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 bg-slate-50/80 border border-slate-200 rounded-xl p-3.5">
@@ -1087,7 +1110,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             />
           </div>
 
-          {workMode === 'attendance_jadur' && classStudents.length > 0 && (
+          {!readOnly && workMode === 'attendance_jadur' && classStudents.length > 0 && (
             <>
               <button
                 type="button"
@@ -1286,8 +1309,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                               <button
                                 key={btn.status}
                                 type="button"
+                                disabled={readOnly}
                                 onClick={() => handleSetAttendanceStatus(std.id, btn.status)}
-                                className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition ${
+                                  readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                                } ${
                                   active
                                     ? btn.activeClass
                                     : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -1305,9 +1331,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={busyStudentKey === `${std.id}_brought`}
+                            disabled={readOnly || busyStudentKey === `${std.id}_brought`}
                             onClick={() => handleJadurButton(std, 'brought')}
-                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                              readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                            } ${
                               daily?.jadurKagojBrought
                                 ? 'bg-indigo-700 text-white border-indigo-700'
                                 : 'bg-indigo-50/70 hover:bg-indigo-100 text-indigo-950 border-indigo-200'
@@ -1321,9 +1349,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                           <button
                             type="button"
-                            disabled={busyStudentKey === `${std.id}_completed`}
+                            disabled={readOnly || busyStudentKey === `${std.id}_completed`}
                             onClick={() => handleJadurButton(std, 'completed')}
-                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                              readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                            } ${
                               daily?.jadurKagojCompleted
                                 ? 'bg-emerald-700 text-white border-emerald-700'
                                 : 'bg-emerald-50/70 hover:bg-emerald-100 text-emerald-950 border-emerald-200'
@@ -1337,10 +1367,12 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                           <button
                             type="button"
-                            disabled={busyStudentKey === `${std.id}_missed`}
+                            disabled={readOnly || busyStudentKey === `${std.id}_missed`}
                             onClick={() => handleJadurButton(std, 'missed')}
                             title="ওই দিন যাদুর কাগজ জমা না দিলে চাপ দিন — ৫-মাত্রিক স্কেল কমে যাবে ও টার্গেট সক্রিয় হবে"
-                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                              readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                            } ${
                               daily?.jadurKagojMissed && !daily?.jadurKagojBrought
                                 ? 'bg-rose-700 text-white border-rose-700'
                                 : 'bg-rose-50/70 hover:bg-rose-100 text-rose-900 border-rose-200'
@@ -1356,10 +1388,12 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                           <button
                             type="button"
-                            disabled={busyStudentKey === `${std.id}_returned`}
+                            disabled={readOnly || busyStudentKey === `${std.id}_returned`}
                             onClick={() => handleJadurButton(std, 'returned')}
                             title="ডেটা এন্ট্রি টিম এন্ট্রি দিয়ে ক্লাসে ফিরিয়ে দিলে চাপ দিন"
-                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                            className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                              readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                            } ${
                               daily?.jadurKagojDataEntered
                                 ? 'bg-teal-700 text-white border-teal-700'
                                 : 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200'
@@ -1378,9 +1412,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         {/* Lesson Pass / Miss */}
                         <button
                           type="button"
-                          disabled={busyStudentKey === `${std.id}_lesson`}
+                          disabled={readOnly || busyStudentKey === `${std.id}_lesson`}
                           onClick={() => handleLessonStatus(std, 'passed')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                          } ${
                             daily?.lessonStatus === 'passed'
                               ? 'bg-emerald-700 text-white border-emerald-700'
                               : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-200'
@@ -1392,9 +1428,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                         <button
                           type="button"
-                          disabled={busyStudentKey === `${std.id}_lesson`}
+                          disabled={readOnly || busyStudentKey === `${std.id}_lesson`}
                           onClick={() => handleLessonStatus(std, 'missed')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                          } ${
                             daily?.lessonStatus === 'missed'
                               ? 'bg-rose-700 text-white border-rose-700'
                               : 'bg-slate-50 hover:bg-rose-50 text-slate-700 border-slate-200'
@@ -1407,9 +1445,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         {/* Homework Done / Missed */}
                         <button
                           type="button"
-                          disabled={busyStudentKey === `${std.id}_hw_work`}
+                          disabled={readOnly || busyStudentKey === `${std.id}_hw_work`}
                           onClick={() => handleHomeworkStatus(std, 'done')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition ${
+                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                          } ${
                             daily?.homeworkStatus === 'done'
                               ? 'bg-teal-700 text-white border-teal-700'
                               : 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200'
@@ -1420,9 +1460,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                         <button
                           type="button"
-                          disabled={busyStudentKey === `${std.id}_hw_work`}
+                          disabled={readOnly || busyStudentKey === `${std.id}_hw_work`}
                           onClick={() => handleHomeworkStatus(std, 'missed')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition ${
+                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                          } ${
                             daily?.homeworkStatus === 'missed'
                               ? 'bg-amber-600 text-white border-amber-600'
                               : 'bg-slate-50 hover:bg-amber-50 text-slate-700 border-slate-200'
@@ -1434,14 +1476,16 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         {/* Handwriting Target / Good */}
                         <button
                           type="button"
-                          disabled={busyStudentKey === `${std.id}_handwriting`}
+                          disabled={readOnly || busyStudentKey === `${std.id}_handwriting`}
                           onClick={() =>
                             handleHandwritingQuickFlag(
                               std,
                               isHwTarget ? 'satisfactory' : 'below_standard'
                             )
                           }
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                          } ${
                             isHwTarget
                               ? 'bg-rose-700 text-white border-rose-700'
                               : 'bg-slate-50 hover:bg-rose-50 text-slate-700 border-slate-200'
@@ -1456,9 +1500,11 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         {/* Positive Prep Praise */}
                         <button
                           type="button"
-                          disabled={busyStudentKey === `${std.id}_positive`}
+                          disabled={readOnly || busyStudentKey === `${std.id}_positive`}
                           onClick={() => handlePositivePrepToggle(std)}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
+                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                          } ${
                             daily?.positivePrep
                               ? 'bg-amber-400 text-slate-950 border-amber-500'
                               : 'bg-slate-50 hover:bg-amber-50 text-slate-800 border-slate-200'
@@ -1475,12 +1521,13 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                       {workMode === 'evaluation_no_attendance' && (
                         <input
                           type="text"
+                          disabled={readOnly}
                           value={noteDrafts[std.id] ?? daily?.noteBn ?? ''}
                           onChange={(e) =>
                             setNoteDrafts((prev) => ({ ...prev, [std.id]: e.target.value }))
                           }
-                          placeholder="ছোট মন্তব্য..."
-                          className="w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
+                          placeholder={readOnly ? '—' : 'ছোট মন্তব্য...'}
+                          className="w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700 disabled:bg-slate-100 disabled:cursor-not-allowed"
                         />
                       )}
                       <button
@@ -1643,7 +1690,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                                 </span>{' '}
                                 · এন্ট্রি ফেরত: <strong>{toBengaliNumber(inspectedStats.jadurKagojDataEnteredCount)}</strong>
                               </span>
-                              {autoJadurScale !== null && (
+                              {!readOnly && autoJadurScale !== null && (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1666,10 +1713,13 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                             <button
                               key={lvl}
                               type="button"
+                              disabled={readOnly}
                               onClick={() =>
                                 setScaleDraft((prev) => ({ ...prev, [axis.key]: lvl }))
                               }
-                              className={`py-1.5 rounded-md text-xs font-bold border transition cursor-pointer tabular-nums ${
+                              className={`py-1.5 rounded-md text-xs font-bold border transition tabular-nums ${
+                                readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
+                              } ${
                                 curVal === lvl
                                   ? lvl <= 2
                                     ? 'bg-rose-700 text-white border-rose-700'
@@ -1694,24 +1744,31 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                   </label>
                   <textarea
                     rows={2}
+                    disabled={readOnly}
                     value={goalNoteDraft}
                     onChange={(e) => setGoalNoteDraft(e.target.value)}
-                    placeholder="যেমন: আগামী ১৫ দিন প্রতিদিন বাংলা ১ পৃষ্ঠা হাতের লেখা ও জাদুর কাগজ চেক করা হবে..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs resize-none focus:outline-none focus:ring-2 focus:ring-teal-700"
+                    placeholder={
+                      readOnly
+                        ? 'কোনো পরামর্শ সংরক্ষিত নেই'
+                        : 'যেমন: আগামী ১৫ দিন প্রতিদিন বাংলা ১ পৃষ্ঠা হাতের লেখা ও জাদুর কাগজ চেক করা হবে...'
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs resize-none focus:outline-none focus:ring-2 focus:ring-teal-700 disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
                   />
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isSavingScales}
-                  onClick={handleSaveStudentScales}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                >
-                  <Save className="w-4 h-4 text-amber-300" />
-                  <span>
-                    {isSavingScales ? 'সংরক্ষণ হচ্ছে...' : '৫-মাত্রিক স্কেলিং ও লক্ষ্য সংরক্ষণ করুন'}
-                  </span>
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={isSavingScales}
+                    onClick={handleSaveStudentScales}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Save className="w-4 h-4 text-amber-300" />
+                    <span>
+                      {isSavingScales ? 'সংরক্ষণ হচ্ছে...' : '৫-মাত্রিক স্কেলিং ও লক্ষ্য সংরক্ষণ করুন'}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* Right: Shared Cross-Teacher Targets & History */}
@@ -1727,13 +1784,15 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                     </p>
                   </div>
 
-                  <input
-                    type="text"
-                    value={targetNoteInput}
-                    onChange={(e) => setTargetNoteInput(e.target.value)}
-                    placeholder="টার্গেটের নির্দিষ্ট কারণ বা নির্দেশনা লিখুন (ঐচ্ছিক)..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
-                  />
+                  {!readOnly && (
+                    <input
+                      type="text"
+                      value={targetNoteInput}
+                      onChange={(e) => setTargetNoteInput(e.target.value)}
+                      placeholder="টার্গেটের নির্দিষ্ট কারণ বা নির্দেশনা লিখুন (ঐচ্ছিক)..."
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
+                    />
+                  )}
 
                   <div className="space-y-2">
                     {(Object.keys(TARGET_AREA_META) as StudentTargetAreaKey[]).map((areaKey) => {
@@ -1764,27 +1823,39 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                               </div>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleStudentTargetFlag({
-                                studentId: inspectedStudent.id,
-                                classId: inspectedStudent.classId,
-                                area: areaKey,
-                                active: !isActive,
-                                noteBn: targetNoteInput.trim() || undefined,
-                                teacherId,
-                                teacherNameBn,
-                              })
-                            }
-                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer transition ${
-                              isActive
-                                ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700'
-                                : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
-                            }`}
-                          >
-                            {isActive ? 'উন্নতি হয়েছে ✓' : '+ টার্গেট যুক্ত'}
-                          </button>
+                          {readOnly ? (
+                            <span
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 ${
+                                isActive
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : 'bg-slate-50 text-slate-500 border-slate-200'
+                              }`}
+                            >
+                              {isActive ? 'সক্রিয় টার্গেট' : 'স্বাভাবিক'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                toggleStudentTargetFlag({
+                                  studentId: inspectedStudent.id,
+                                  classId: inspectedStudent.classId,
+                                  area: areaKey,
+                                  active: !isActive,
+                                  noteBn: targetNoteInput.trim() || undefined,
+                                  teacherId,
+                                  teacherNameBn,
+                                })
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer transition ${
+                                isActive
+                                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
+                              }`}
+                            >
+                              {isActive ? 'উন্নতি হয়েছে ✓' : '+ টার্গেট যুক্ত'}
+                            </button>
+                          )}
                         </div>
                       );
                     })}

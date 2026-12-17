@@ -86,6 +86,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     serverSyncStatus,
     syncErrorMessage,
     cloudUser,
+    cloudConnectionStatus,
     connectCloudSync,
     syncAllPhotosToCloud,
     isCloudPhotoSyncing,
@@ -722,13 +723,14 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const studentsWithPhotoCount = students.filter((s) => Boolean(s.avatarUrl)).length;
+  const isCloudReady = Boolean(cloudUser?.emailVerified) && cloudConnectionStatus === 'connected';
 
   return (
     <div className="space-y-6">
       {/* Photo Persistence & Cloud Backup Strip */}
       <div
         className={`rounded-xl border p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 ${
-          syncErrorMessage || serverSyncStatus === 'error' || (photoSyncBanner && !photoSyncBannerOk)
+          syncErrorMessage || (serverSyncStatus === 'error' && !isCloudReady) || (photoSyncBanner && !photoSyncBannerOk)
             ? 'bg-rose-50 border-rose-300 text-rose-900'
             : cloudUser
             ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
@@ -746,9 +748,11 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
               <span className="px-2 py-0.5 rounded bg-white/80 border border-current/20 text-[11px]">
                 {serverSyncStatus === 'synced'
                   ? 'সার্ভার সিঙ্ক ✓'
+                  : isCloudReady
+                  ? 'ক্লাউড সিঙ্ক ✓'
                   : serverSyncStatus === 'syncing'
                   ? 'সার্ভারে সেভ হচ্ছে...'
-                  : 'সার্ভার ত্রুটি!'}
+                  : 'সিঙ্ক বিচ্ছিন্ন'}
               </span>
             </div>
             <p className="text-[11px] opacity-85 mt-0.5">
@@ -757,8 +761,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
                 : photoSyncBanner
                 ? photoSyncBanner
                 : cloudUser
-                ? `গুগল ক্লাউড (${cloudUser.email}) সক্রিয় — ছবি চাঙ্ক আকারে সার্ভার ও ক্লাউডে স্থায়ীভাবে সংরক্ষিত হয়।`
-                : 'ছবি স্থায়ীভাবে হারাতে না চাইলে "ক্লাউডে স্থায়ী সেভ" বাটনে ক্লিক করে গুগল দিয়ে সাইন ইন রাখুন এবং কাজ শেষে JSON ব্যাকআপ ডাউনলোড করুন।'}
+                ? `গুগল ক্লাউড (${cloudUser.email}) সক্রিয় — ছবি ও তথ্য সার্ভার ও ক্লাউডে স্থায়ীভাবে সংরক্ষিত হয়।`
+                : 'ছবি ও তথ্য স্থায়ীভাবে সিঙ্ক রাখতে "ক্লাউডে স্থায়ী সেভ" বাটনে ক্লিক করে গুগল দিয়ে সাইন ইন রাখুন এবং কাজ শেষে JSON ব্যাকআপ ডাউনলোড করুন।'}
             </p>
           </div>
         </div>
@@ -773,6 +777,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
                 if (!ok) return;
               }
               const res = await syncAllPhotosToCloud();
+              setPhotoSyncBannerOk(res.ok);
               setPhotoSyncBanner(res.message);
               setTimeout(() => setPhotoSyncBanner(null), 6000);
             }}

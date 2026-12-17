@@ -8,6 +8,7 @@ interface EmployeeDashboardViewProps {
   isDeviceLocked?: boolean;
   onLogout?: () => void;
   onRequestOfficeUnlock?: () => void;
+  readOnly?: boolean;
 }
 
 export const EmployeeDashboardView: React.FC<EmployeeDashboardViewProps> = ({
@@ -16,6 +17,7 @@ export const EmployeeDashboardView: React.FC<EmployeeDashboardViewProps> = ({
   isDeviceLocked = false,
   onLogout,
   onRequestOfficeUnlock,
+  readOnly = false,
 }) => {
   return (
     <CategoryStaffDashboardView
@@ -24,6 +26,7 @@ export const EmployeeDashboardView: React.FC<EmployeeDashboardViewProps> = ({
       isDeviceLocked={isDeviceLocked}
       onLogout={onLogout}
       onRequestOfficeUnlock={onRequestOfficeUnlock}
+      readOnly={readOnly}
     />
   );
 };

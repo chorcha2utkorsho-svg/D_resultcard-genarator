@@ -60,6 +60,7 @@ import {
   isDelegatedGateScannerAccount,
   isDeveloperOfficialAccount,
   isPrincipalAccount,
+  isTeacherReadOnlyAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
@@ -93,6 +94,7 @@ interface CategoryStaffDashboardViewProps {
   isDeviceLocked?: boolean;
   onLogout?: () => void;
   onRequestOfficeUnlock?: () => void;
+  readOnly?: boolean;
 }
 
 interface CategoryModuleItem {
@@ -467,6 +469,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
   isDeviceLocked = false,
   onLogout,
   onRequestOfficeUnlock,
+  readOnly = false,
 }) => {
   const {
     schoolInfo,
@@ -560,6 +563,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
   const isDualTeacher = Boolean(
     (staffProfile.isAlsoTeacher || session.isAlsoTeacher) && categoryKey !== 'teacher'
   );
+  const isReadOnlyTeacher = Boolean(readOnly || isTeacherReadOnlyAccount(staffProfile));
 
   const isDelegatedGateScanner = isDelegatedGateScannerAccount(staffProfile.id, schoolInfo);
 
@@ -1257,6 +1261,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           teacherNameBn={staffProfile.nameBn}
           assignedClassIds={assignedClassIds}
           isDualRole={isDualTeacher}
+          readOnly={isReadOnlyTeacher}
         />
       )}
 
@@ -1265,6 +1270,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         <TeacherTermPrepAndAttendancePanel
           assignedClassIds={assignedClassIds}
           staffDisplayName={staffProfile.nameBn}
+          readOnly={isReadOnlyTeacher}
         />
       )}
 
@@ -1274,6 +1280,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           assignedClassIds={assignedClassIds}
           staffDisplayName={staffProfile.nameBn}
           onNavigateToPrint={() => onNavigate('final_merit_slip')}
+          readOnly={isReadOnlyTeacher}
         />
       )}
 
@@ -1287,7 +1294,9 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                 <span>আমার মার্ক এন্ট্রি ও অধ্যক্ষ অনুমোদন অবস্থা</span>
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
-                আপনার এন্ট্রিকৃত বিষয়গুলোর অনুমোদন অবস্থা এবং অধ্যক্ষ মহোদয়ের মন্তব্য বা নির্দেশনা এখানে লাইভ দেখা যাবে।
+                {isReadOnlyTeacher
+                  ? 'অফিস পিসি থেকে এন্ট্রিকৃত বিষয়গুলোর অবস্থা ও অধ্যক্ষ মহোদয়ের অনুমোদন এখানে লাইভ দেখা যাবে (শুধুমাত্র দেখুন)।'
+                  : 'আপনার এন্ট্রিকৃত বিষয়গুলোর অনুমোদন অবস্থা এবং অধ্যক্ষ মহোদয়ের মন্তব্য বা নির্দেশনা এখানে লাইভ দেখা যাবে।'}
               </p>
             </div>
             <button
@@ -1295,14 +1304,16 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
               onClick={() => onNavigate('marks_entry')}
               className="px-3 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#172B54] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>মার্ক এন্ট্রিতে যান</span>
+              <span>{isReadOnlyTeacher ? 'মার্ক ও ফলাফল দেখুন' : 'মার্ক এন্ট্রিতে যান'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
           {myMarkSubmissions.length === 0 ? (
             <div className="text-xs text-slate-500 py-2">
-              এই শিক্ষাবর্ষে এখনো আপনার কোনো বিষয়ের মার্ক এন্ট্রি জমা হয়নি। &quot;মার্ক এন্ট্রি ও হাজিরা&quot; থেকে নম্বর এন্ট্রি শুরু করুন।
+              {isReadOnlyTeacher
+                ? 'এই শিক্ষাবর্ষে এখনো অফিস পিসি থেকে এই শ্রেণির মার্ক এন্ট্রি সম্পন্ন হয়নি। &quot;মার্ক ও ফলাফল দেখুন&quot; থেকে লাইভ তথ্য দেখতে পারবেন।'
+                : 'এই শিক্ষাবর্ষে এখনো আপনার কোনো বিষয়ের মার্ক এন্ট্রি জমা হয়নি। &quot;মার্ক এন্ট্রি ও হাজিরা&quot; থেকে নম্বর এন্ট্রি শুরু করুন।'}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

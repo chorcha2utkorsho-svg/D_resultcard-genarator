@@ -278,6 +278,27 @@ export function isPrincipalAccount(
   return resolveStaffCategoryKey(staff) === 'principal';
 }
 
+export function isTeacherReadOnlyAccount(
+  account?: {
+    role?: string | null;
+    categoryKey?: StaffCategoryKey;
+    designationBn?: string | null;
+    subLabel?: string | null;
+    isAlsoTeacher?: boolean;
+  } | null
+): boolean {
+  if (!account || account.role !== 'employee') return false;
+  const cat = resolveStaffCategoryKey(
+    {
+      categoryKey: account.categoryKey,
+      designationBn: account.designationBn || account.subLabel || '',
+      role: 'employee',
+    },
+    account.designationBn || account.subLabel || ''
+  );
+  return cat === 'teacher' || Boolean(account.isAlsoTeacher);
+}
+
 export function isDeveloperOfficialAccount(
   account?: {
     id?: string | null;

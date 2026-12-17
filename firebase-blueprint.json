@@ -123,6 +123,26 @@
           "type": "string",
           "maxLength": 180000
         },
+        "parentsCoupleAvatarUrl": {
+          "type": "string",
+          "maxLength": 180000
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "fatherNameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "motherNameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "presentAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
         "photoUpdatedAt": {
           "type": "string",
           "maxLength": 64
@@ -1349,6 +1369,91 @@
       },
       "required": ["id", "submissionKey", "examId", "academicYear", "classId", "subjectId", "teacherStaffId", "teacherNameBn", "enteredCount", "totalStudents", "status", "submittedAt", "ownerUid", "createdAt", "updatedAt"]
     },
+    "AuthorizedStaffEmail": {
+      "title": "AuthorizedStaffEmail",
+      "description": "Admin-authorized staff email roles granting school-wide read or Principal/Official write permissions.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["principal", "official", "employee", "teacher"],
+          "maxLength": 24
+        },
+        "nameBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "staffCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "SchoolSyncMeta": {
+      "title": "SchoolSyncMeta",
+      "description": "Synchronized school configuration including classes, subjects, fullMarks, exam terms, and institution profile.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classesJson": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "examTermsJson": {
+          "type": "string",
+          "maxLength": 30000
+        },
+        "schoolInfoJson": {
+          "type": "string",
+          "maxLength": 600000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerUid", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -1365,6 +1470,10 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Stores verified administrator UIDs."
+    },
+    "/authorizedStaffEmails/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedStaffEmail" },
+      "description": "Stores admin-approved staff emails and role permissions for multi-device Firestore sync."
     },
     "/schools/{schoolId}": {
       "schema": { "$ref": "#/entities/SchoolProfile" },
@@ -1425,6 +1534,10 @@
     "/schools/{schoolId}/markEntrySubmissions/{submissionId}": {
       "schema": { "$ref": "#/entities/MarkEntrySubmission" },
       "description": "Stores teacher mark-entry progress and Principal approval decisions."
+    },
+    "/schools/{schoolId}/syncMeta/{docId}": {
+      "schema": { "$ref": "#/entities/SchoolSyncMeta" },
+      "description": "Stores synchronized classes, subjects, exam terms, and school profile config."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

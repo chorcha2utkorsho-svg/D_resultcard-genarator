@@ -278,6 +278,14 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                 </tr>
               ))}
 
+              {result.isTotalMarksOnly && (
+                <tr className="bg-amber-50/50 text-[11px] text-slate-700 italic">
+                  <td colSpan={7} className="py-1 px-2 text-center">
+                    এই সাময়িক পরীক্ষায় বিষয়ভিত্তিক বিভাজন ছাড়া সরাসরি সামগ্রিক প্রাপ্ত মোট নম্বর ({toBengaliNumber(grandTotalObtained)}) সংরক্ষিত আছে।
+                  </td>
+                </tr>
+              )}
+
               {/* TOTAL MARKS SUMMARY ROW */}
               <tr className="border-t-2 border-black font-bold bg-slate-50/70">
                 <td className="border-r border-black py-1 px-2 text-left">মোট নম্বর</td>
@@ -288,7 +296,7 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                 <td className="border-r border-black py-1 px-1"></td>
                 <td className="border-r border-black py-1 px-1"></td>
                 <td className="border-r border-black py-1 px-1 text-sm sm:text-base">
-                  {grandTotalObtained > 0 ? toBengaliNumber(grandTotalObtained) : ''}
+                  {result.hasAnyMarks || grandTotalObtained > 0 ? toBengaliNumber(grandTotalObtained) : ''}
                 </td>
                 <td className="py-1 px-1"></td>
               </tr>
@@ -340,13 +348,15 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                   মোট নম্বর
                 </td>
                 <td className="border-r border-black py-1.5 px-2 text-center font-bold">
-                  {grandTotalObtained > 0 ? toBengaliNumber(grandTotalObtained) : ''}
+                  {result.hasAnyMarks || grandTotalObtained > 0 ? toBengaliNumber(grandTotalObtained) : ''}
                 </td>
                 <td className="border-r border-black py-1.5 px-2 font-bold bg-slate-50/50">
                   জিপি এ
                 </td>
                 <td className="border-r border-black py-1.5 px-2 text-center font-bold text-sm">
-                  {toBengaliNumber(gpa.toFixed(2))} ({result.overallGrade})
+                  {result.hasAnyMarks || grandTotalObtained > 0
+                    ? `${toBengaliNumber(gpa.toFixed(2))} (${result.overallGrade})`
+                    : '—'}
                 </td>
                 <td className="border-r border-black py-1.5 px-2 font-bold bg-slate-50/50">
                   মেধাক্রম
@@ -355,6 +365,44 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                   {meritPositionBn}
                 </td>
               </tr>
+
+              {/* Optional Row: 1st & 2nd Terminal Totals (when entered) */}
+              {((result.sem1TotalObtained !== null && result.sem1TotalObtained !== undefined) ||
+                (result.sem2TotalObtained !== null && result.sem2TotalObtained !== undefined)) && (
+                <tr className="border-b border-black">
+                  <td className="border-r border-black py-1 px-2 font-bold bg-slate-50/50">
+                    সাময়িক মোট
+                  </td>
+                  <td colSpan={5} className="py-1 px-2 text-left font-medium text-xs tabular-nums">
+                    <span>
+                      ১ম সাময়িক প্রাপ্ত মোট:{' '}
+                      <strong>
+                        {result.sem1TotalObtained !== null && result.sem1TotalObtained !== undefined
+                          ? toBengaliNumber(result.sem1TotalObtained)
+                          : '—'}
+                      </strong>
+                    </span>
+                    <span className="mx-3 text-slate-400">|</span>
+                    <span>
+                      ২য় সাময়িক প্রাপ্ত মোট:{' '}
+                      <strong>
+                        {result.sem2TotalObtained !== null && result.sem2TotalObtained !== undefined
+                          ? toBengaliNumber(result.sem2TotalObtained)
+                          : '—'}
+                      </strong>
+                    </span>
+                    {result.sem3TotalObtained !== null && result.sem3TotalObtained !== undefined && (
+                      <>
+                        <span className="mx-3 text-slate-400">|</span>
+                        <span>
+                          বার্ষিক প্রাপ্ত মোট:{' '}
+                          <strong>{toBengaliNumber(result.sem3TotalObtained)}</strong>
+                        </span>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              )}
 
               {/* Optional Row: Preparatory / Midterm Combined Exams (when entered) */}
               {((result.prepMid1 !== null && result.prepMid1 !== undefined) ||

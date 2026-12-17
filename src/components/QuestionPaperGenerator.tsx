@@ -5,7 +5,7 @@ import { QuestionPaper, QuestionPaperQuestion } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { toBengaliNumber } from '../utils/bengali';
 
-export const QuestionPaperGenerator: React.FC = () => {
+export const QuestionPaperGenerator: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const { schoolInfo, classes, questionPapers, addQuestionPaper, deleteQuestionPaper, selectedClassId, setSelectedClassId } = useSchool();
   const [activePaperId, setActivePaperId] = useState<string>(questionPapers[0]?.id || '');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -96,20 +96,27 @@ export const QuestionPaperGenerator: React.FC = () => {
             <h2 className="text-xl font-bold text-slate-900 font-serif flex items-center">
               <HelpCircle className="w-5 h-5 mr-2 text-indigo-600" />
               প্রশ্নপত্র প্রস্তুতকারক (Question Paper Builder)
+              {readOnly && (
+                <span className="ml-2 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-bold border border-amber-300">
+                  শুধুমাত্র দেখুন
+                </span>
+              )}
             </h2>
             <p className="text-xs text-slate-500">
-              অফিসিয়াল স্কুল স্ট্যান্ডার্ড ফরমেটে সাময়িক ও বার্ষিক পরীক্ষার প্রশ্নপত্র তৈরি ও প্রিন্ট করুন।
+              অফিসিয়াল স্কুল স্ট্যান্ডার্ড ফরমেটে সাময়িক ও বার্ষিক পরীক্ষার প্রশ্নপত্র {readOnly ? 'দেখুন ও প্রিন্ট করুন।' : 'তৈরি ও প্রিন্ট করুন।'}
             </p>
           </div>
 
           <div className="flex items-center space-x-2">
-            <button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-xs transition"
-            >
-              <Plus className="w-4 h-4 mr-1.5" />
-              নতুন প্রশ্নপত্র তৈরি করুন
-            </button>
+            {!readOnly && (
+              <button
+                onClick={() => setIsCreateModalOpen(true)}
+                className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-xs transition"
+              >
+                <Plus className="w-4 h-4 mr-1.5" />
+                নতুন প্রশ্নপত্র তৈরি করুন
+              </button>
+            )}
             <button
               onClick={handlePrint}
               disabled={!activePaper}
@@ -233,7 +240,7 @@ export const QuestionPaperGenerator: React.FC = () => {
       )}
 
       {/* CREATE QUESTION PAPER MODAL */}
-      {isCreateModalOpen && (
+      {!readOnly && isCreateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-slate-900 font-serif mb-4 pb-2 border-b border-slate-200">

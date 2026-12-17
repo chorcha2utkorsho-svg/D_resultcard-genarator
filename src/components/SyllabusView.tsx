@@ -5,7 +5,7 @@ import { SyllabusItem } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { toBengaliNumber } from '../utils/bengali';
 
-export const SyllabusView: React.FC = () => {
+export const SyllabusView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const { schoolInfo, classes, examTerms, syllabi, addSyllabus, deleteSyllabus, selectedClassId, setSelectedClassId } = useSchool();
   const [selectedTermId, setSelectedTermId] = useState<string>('term_2');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -78,19 +78,26 @@ export const SyllabusView: React.FC = () => {
             <h2 className="text-xl font-bold text-slate-900 font-serif flex items-center">
               <BookOpen className="w-5 h-5 mr-2 text-indigo-600" />
               সিলেবাস প্রণয়ন ও ব্যবস্থাপনা
+              {readOnly && (
+                <span className="ml-2 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-bold border border-amber-300">
+                  শুধুমাত্র দেখুন
+                </span>
+              )}
             </h2>
             <p className="text-xs text-slate-500">
-              সকল শ্রেণি ও বিষয়ের সাময়িক ও বার্ষিক পরীক্ষার সিলেবাস তৈরি, সম্পাদন ও প্রিন্ট করুন।
+              সকল শ্রেণি ও বিষয়ের সাময়িক ও বার্ষিক পরীক্ষার সিলেবাস {readOnly ? 'দেখুন ও প্রিন্ট করুন।' : 'তৈরি, সম্পাদন ও প্রিন্ট করুন।'}
             </p>
           </div>
 
-          <button
-            onClick={() => setIsCreateOpen(true)}
-            className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition"
-          >
-            <Plus className="w-4 h-4 mr-1.5" />
-            নতুন সিলেবাস তৈরি করুন
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => setIsCreateOpen(true)}
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              নতুন সিলেবাস তৈরি করুন
+            </button>
+          )}
         </div>
 
         {/* Filters */}
@@ -165,17 +172,19 @@ export const SyllabusView: React.FC = () => {
                     >
                       <Printer className="w-4 h-4" />
                     </button>
-                    <button
-                      onClick={() => {
-                        if (confirm('আপনি কি এই সিলেবাসটি মুছে ফেলতে চান?')) {
-                          deleteSyllabus(item.id);
-                        }
-                      }}
-                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
-                      title="মুছুন"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        onClick={() => {
+                          if (confirm('আপনি কি এই সিলেবাসটি মুছে ফেলতে চান?')) {
+                            deleteSyllabus(item.id);
+                          }
+                        }}
+                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
+                        title="মুছুন"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -209,7 +218,7 @@ export const SyllabusView: React.FC = () => {
       </div>
 
       {/* CREATE SYLLABUS MODAL */}
-      {isCreateOpen && (
+      {!readOnly && isCreateOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-slate-900 font-serif mb-4 pb-2 border-b border-slate-200">

@@ -57,6 +57,7 @@ import {
   isDeveloperOfficialAccount,
   isOfficialAuthorizerAccount,
   isPrincipalAccount,
+  isTeacherReadOnlyAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from './utils/staffDesignations';
@@ -653,6 +654,15 @@ function MainContent() {
   const isDelegatedGateScanner = isDelegatedGateScannerAccount(
     effectiveSession?.accountId,
     schoolInfo
+  );
+  const isTeacherReadOnlyView = Boolean(
+    effectiveSession &&
+      isTeacherReadOnlyAccount({
+        role: effectiveSession.role,
+        categoryKey: effectiveSession.categoryKey,
+        designationBn: effectiveSession.designationBn || effectiveSession.subLabel,
+        isAlsoTeacher: effectiveIsAlsoTeacher,
+      })
   );
 
   const {
@@ -1662,6 +1672,14 @@ function MainContent() {
         {/* ================= 2. EMPLOYEE / TEACHER WORKSPACE ================= */}
         {effectiveSession.role === 'employee' && (
           <>
+            {isTeacherReadOnlyView && (
+              <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 flex items-center gap-2.5">
+                <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  <strong>শুধুমাত্র দেখার মোড (Read-Only):</strong> অফিস পিসি থেকে এন্ট্রি করা সকল নম্বর, উপস্থিতি ও তথ্য এখানে সরাসরি দেখতে পারবেন। শিক্ষক আইডি থেকে কোনো এডিট বা নতুন এন্ট্রি সাময়িকভাবে বন্ধ রাখা হয়েছে।
+                </span>
+              </div>
+            )}
             {currentTab === 'dashboard' && (
               <EmployeeDashboardView
                 session={effectiveSession}
@@ -1669,15 +1687,24 @@ function MainContent() {
                 isDeviceLocked={isPreviewingRole ? false : isDeviceLocked}
                 onLogout={handleLogout}
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
+                readOnly={isTeacherReadOnlyView}
               />
             )}
             {currentTab === 'attendance' && (
-              <AttendanceView onNavigateToResults={() => setCurrentTab('marks_entry')} />
+              <AttendanceView
+                onNavigateToResults={() => setCurrentTab('marks_entry')}
+                readOnly={isTeacherReadOnlyView}
+              />
             )}
             {currentTab === 'marks_entry' && (
-              <MarkEntryView onNavigate={(tab) => setCurrentTab(tab)} />
+              <MarkEntryView
+                onNavigate={(tab) => setCurrentTab(tab)}
+                readOnly={isTeacherReadOnlyView}
+              />
             )}
-            {currentTab === 'final_merit_slip' && <FinalMeritSlipView />}
+            {currentTab === 'final_merit_slip' && (
+              <FinalMeritSlipView readOnly={isTeacherReadOnlyView} />
+            )}
             {currentTab === 'employee_scanner' && (() => {
               const empCategory = resolveStaffCategoryKey(
                 {
@@ -1734,17 +1761,21 @@ function MainContent() {
                 )}
               </>
             )}
-            {currentTab === 'syllabus' && <SyllabusView />}
-            {currentTab === 'question_papers' && <QuestionPaperGenerator />}
-            {currentTab === 'notes' && <NotesView />}
+            {currentTab === 'syllabus' && <SyllabusView readOnly={isTeacherReadOnlyView} />}
+            {currentTab === 'question_papers' && (
+              <QuestionPaperGenerator readOnly={isTeacherReadOnlyView} />
+            )}
+            {currentTab === 'notes' && <NotesView readOnly={isTeacherReadOnlyView} />}
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
-                mode="manage"
+                mode={isTeacherReadOnlyView ? 'student' : 'manage'}
                 uploaderName={effectiveSession.displayName}
                 uploaderRole="employee"
               />
             )}
-            {currentTab === 'party_badge' && <ClassPartyBadgeView />}
+            {currentTab === 'party_badge' && (
+              <ClassPartyBadgeView readOnly={isTeacherReadOnlyView} />
+            )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
             {currentTab === 'my_children' && effectiveLinkedChildren.length > 0 && (
               <div className="space-y-4">

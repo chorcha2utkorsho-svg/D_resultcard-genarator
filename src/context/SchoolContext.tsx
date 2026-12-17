@@ -113,14 +113,18 @@ import {
   acknowledgeSecurityLogInFirestore,
   authorizeScannerUidInFirestore,
   batchPushStudentsToFirestore,
-  checkCloudScannerAuthorization,
+  checkCloudStaffAccess,
+  CloudStaffAccessStatus,
   deleteLibraryMaterialFromFirestore,
   deleteStaffLeaveFromFirestore,
+  deleteStudentsFromFirestore,
   ensureSchoolDocument,
+  pullAllAcademicDataFromFirestore,
   pullLatestCloudDailyAttendance,
   pullLatestCloudSecurityLogs,
   pullLatestCloudStaffAttendance,
   pullLibraryMaterialsFromFirestore,
+  pullSchoolConfigFromFirestore,
   pullStaffAccountsFromFirestore,
   pullStaffActivitiesFromFirestore,
   pullStaffLeavesFromFirestore,
@@ -133,10 +137,13 @@ import {
   registerGuardianSubscription,
   subscribeBootstrapGuardianSubscribersMirror,
   subscribeCloudDailyAttendance,
+  subscribeCloudSchoolConfig,
   subscribeCloudSecurityLogs,
   subscribeCloudStaffAttendance,
   subscribeCloudStaffLeaves,
+  subscribeCloudStudents,
   subscribeSchoolLockPolicy,
+  syncAuthorizedStaffEmailsToFirestore,
   syncLibraryMaterialToFirestore,
   syncSchoolLockPolicyToFirestore,
   syncStaffAccountToFirestore,
@@ -147,12 +154,14 @@ import {
   subscribeCloudDevicePresence,
   subscribeCloudGuardianSubscribersForAdmin,
   upsertFinalMeritSlipInFirestore,
+  upsertFinalMeritSlipsBatchInFirestore,
   updateGuardianMeritCommentInFirestore,
   subscribeCloudFinalMeritSlips,
   upsertExamRecordsInFirestore,
   subscribeCloudExamRecords,
   upsertMarkSubmissionsInFirestore,
   subscribeCloudMarkEntrySubmissions,
+  upsertSchoolConfigInFirestore,
 } from '../services/firestoreSyncService';
 import { parseJsonApiResponse } from '../utils/apiResponse';
 import {
@@ -169,6 +178,7 @@ import {
   getLocalStaffRequisitions,
   getOfficialAuthHeaders,
   getStaffOrOfficialAuthHeaders,
+  isActiveSessionTeacherReadOnly,
   safeFetchJson,
   saveLocalStaffAccounts,
   saveLocalStaffActivities,
@@ -755,6 +765,7 @@ interface SchoolContextType {
   cloudSyncError: string | null;
   cloudUnauthorizedDomain: string | null;
   cloudPushAuthorized: boolean | null;
+  cloudStaffAccess: CloudStaffAccessStatus;
   cloudConnectionStatus: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
   cloudGuardianBindingState: {
     status: 'idle' | 'binding' | 'bound' | 'needs_official_init' | 'error';
@@ -1087,7 +1098,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
-  const [examTerms] = useState<ExamTerm[]>(DEFAULT_EXAM_TERMS);
+  const [examTerms, setExamTerms] = useState<ExamTerm[]>(DEFAULT_EXAM_TERMS);
 
   const [students, setStudents] = useState<Student[]>(() => {
     try {
@@ -1616,6 +1627,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [cloudUnauthorizedDomain, setCloudUnauthorizedDomain] = useState<string | null>(null);
   const [cloudPushAuthorized, setCloudPushAuthorized] = useState<boolean | null>(null);
+  const [cloudStaffAccess, setCloudStaffAccess] = useState<CloudStaffAccessStatus>({
+    authorized: false,
+    isSchoolWideReader: false,
+    canApproveOrWrite: false,
+    isAdmin: false,
+    role: 'none',
+  });
+  const cloudStaffAccessRef = useRef<CloudStaffAccessStatus>(cloudStaffAccess);
+  cloudStaffAccessRef.current = cloudStaffAccess;
+  const skipNextCloudConfigPushRef = useRef<boolean>(false);
+  const recentlyDeletedStudentIdsRef = useRef<Set<string>>(new Set());
   const [cloudConnectionStatus, setCloudConnectionStatus] = useState<
     'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error'
   >('idle');
@@ -1663,6 +1685,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         hasAutoSyncedCloudSessionRef.current = null;
         hasCloudInvitesBaselineRef.current = false;
         setCloudPushAuthorized(null);
+        setCloudStaffAccess({
+          authorized: false,
+          isSchoolWideReader: false,
+          canApproveOrWrite: false,
+          isAdmin: false,
+          role: 'none',
+        });
         setCloudConnectionStatus('idle');
         setCloudGuardianBindingState({ status: 'idle' });
       }
@@ -1679,13 +1708,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     const cloudMap = new Map<string, Partial<Student>>();
     for (const cr of cloudRecords) {
-      if (cr && cr.id) cloudMap.set(cr.id, cr);
+      if (!cr || !cr.id) continue;
+      if (['std_4_01', 'std_4_02', 'std_4_03', 'std_4_04', 'std_4_05'].includes(cr.id)) continue;
+      if (cr.classId === 'class_kg') continue;
+      if (recentlyDeletedStudentIdsRef.current.has(cr.id)) continue;
+      cloudMap.set(cr.id, cr);
     }
 
     let pulledCount = 0;
     const pulledStudents: Student[] = [];
     const currentList = latestStateRef.current.students;
-    const mergedList = currentList.map((localStd) => {
+    const seenIds = new Set<string>();
+    const preferCloudMeta = !cloudStaffAccessRef.current.isAdmin;
+
+    const mergedExisting = currentList.map((localStd) => {
+      seenIds.add(localStd.id);
       const cloudStd = cloudMap.get(localStd.id);
       if (!cloudStd) return localStd;
 
@@ -1703,19 +1740,84 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextAvatar = pickPhoto(localStd.avatarUrl, cloudStd.avatarUrl);
       const nextFather = pickPhoto(localStd.fatherAvatarUrl, cloudStd.fatherAvatarUrl);
       const nextMother = pickPhoto(localStd.motherAvatarUrl, cloudStd.motherAvatarUrl);
+      const nextCouple = pickPhoto(localStd.parentsCoupleAvatarUrl, cloudStd.parentsCoupleAvatarUrl);
+
+      const pickStr = (localVal?: string, cloudVal?: string) => {
+        const cStr = typeof cloudVal === 'string' ? cloudVal.trim() : '';
+        const lStr = typeof localVal === 'string' ? localVal.trim() : '';
+        if (!cStr) return localVal;
+        if (!lStr) return cloudVal;
+        if (preferCloudMeta || cloudTime > localTime) return cloudVal;
+        return localVal;
+      };
+
+      const nextNameBn = pickStr(localStd.nameBn, cloudStd.nameBn) || localStd.nameBn;
+      const nextRoll =
+        typeof cloudStd.roll === 'number' &&
+        Number.isFinite(cloudStd.roll) &&
+        cloudStd.roll > 0 &&
+        (preferCloudMeta || cloudTime > localTime || !localStd.roll)
+          ? cloudStd.roll
+          : localStd.roll;
+      const nextClassId = pickStr(localStd.classId, cloudStd.classId) || localStd.classId;
+      const nextSection =
+        cloudStd.section !== undefined && (preferCloudMeta || cloudTime > localTime || !localStd.section)
+          ? cloudStd.section
+          : localStd.section;
+      const nextYear = pickStr(localStd.academicYear, cloudStd.academicYear) || localStd.academicYear;
+      const nextFatherNameBn = pickStr(localStd.fatherNameBn, cloudStd.fatherNameBn);
+      const nextMotherNameBn = pickStr(localStd.motherNameBn, cloudStd.motherNameBn);
+      const nextPresentAddr = pickStr(localStd.presentAddress, cloudStd.presentAddress);
+      const nextGuardianPhone = pickStr(localStd.guardianPhone, cloudStd.guardianPhone);
+      const nextGuardianName = pickStr(localStd.guardianName, cloudStd.guardianName);
+      const nextGuardianPin = pickStr(localStd.guardianPin, cloudStd.guardianPin);
+      const nextPortalId = pickStr(localStd.portalUserId, cloudStd.portalUserId);
+      const nextUnlockEpoch =
+        typeof cloudStd.unlockEpoch === 'number' &&
+        cloudStd.unlockEpoch > (Number(localStd.unlockEpoch) || 0)
+          ? cloudStd.unlockEpoch
+          : localStd.unlockEpoch;
 
       const changed =
         nextAvatar !== (localStd.avatarUrl || '') ||
         nextFather !== (localStd.fatherAvatarUrl || '') ||
-        nextMother !== (localStd.motherAvatarUrl || '');
+        nextMother !== (localStd.motherAvatarUrl || '') ||
+        nextCouple !== (localStd.parentsCoupleAvatarUrl || '') ||
+        nextNameBn !== localStd.nameBn ||
+        nextRoll !== localStd.roll ||
+        nextClassId !== localStd.classId ||
+        (nextSection || '') !== (localStd.section || '') ||
+        (nextYear || '') !== (localStd.academicYear || '') ||
+        (nextFatherNameBn || '') !== (localStd.fatherNameBn || '') ||
+        (nextMotherNameBn || '') !== (localStd.motherNameBn || '') ||
+        (nextPresentAddr || '') !== (localStd.presentAddress || '') ||
+        (nextGuardianPhone || '') !== (localStd.guardianPhone || '') ||
+        (nextGuardianName || '') !== (localStd.guardianName || '') ||
+        (nextGuardianPin || '') !== (localStd.guardianPin || '') ||
+        (nextPortalId || '') !== (localStd.portalUserId || '') ||
+        Number(nextUnlockEpoch || 0) !== Number(localStd.unlockEpoch || 0);
 
       if (!changed) return localStd;
       pulledCount++;
       const mergedStd: Student = {
         ...localStd,
+        nameBn: nextNameBn,
+        roll: nextRoll,
+        classId: nextClassId,
+        ...(nextSection !== undefined ? { section: nextSection } : {}),
+        ...(nextYear !== undefined ? { academicYear: nextYear } : {}),
+        ...(nextFatherNameBn !== undefined ? { fatherNameBn: nextFatherNameBn } : {}),
+        ...(nextMotherNameBn !== undefined ? { motherNameBn: nextMotherNameBn } : {}),
+        ...(nextPresentAddr !== undefined ? { presentAddress: nextPresentAddr } : {}),
+        ...(nextGuardianPhone !== undefined ? { guardianPhone: nextGuardianPhone } : {}),
+        ...(nextGuardianName !== undefined ? { guardianName: nextGuardianName } : {}),
+        ...(nextGuardianPin !== undefined ? { guardianPin: nextGuardianPin } : {}),
+        ...(nextPortalId !== undefined ? { portalUserId: nextPortalId } : {}),
+        ...(nextUnlockEpoch !== undefined ? { unlockEpoch: nextUnlockEpoch } : {}),
         avatarUrl: nextAvatar,
         fatherAvatarUrl: nextFather,
         motherAvatarUrl: nextMother,
+        parentsCoupleAvatarUrl: nextCouple,
         photoUpdatedAt:
           cloudTime > localTime
             ? cloudStd.photoUpdatedAt
@@ -1725,13 +1827,58 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return mergedStd;
     });
 
+    const addedCloudStudents: Student[] = [];
+    for (const cloudStd of cloudMap.values()) {
+      if (!cloudStd.id || seenIds.has(cloudStd.id)) continue;
+      if (!cloudStd.nameBn || !cloudStd.classId) continue;
+      const constructed: Student = {
+        id: cloudStd.id,
+        nameBn: cloudStd.nameBn,
+        roll: Number(cloudStd.roll) || 1,
+        classId: cloudStd.classId,
+        section: cloudStd.section || '',
+        academicYear: cloudStd.academicYear || '২০২৬',
+        guardianPhone: cloudStd.guardianPhone || '',
+        guardianName: cloudStd.guardianName || '',
+        ...(cloudStd.fatherNameBn ? { fatherNameBn: cloudStd.fatherNameBn } : {}),
+        ...(cloudStd.motherNameBn ? { motherNameBn: cloudStd.motherNameBn } : {}),
+        ...(cloudStd.presentAddress ? { presentAddress: cloudStd.presentAddress } : {}),
+        ...(cloudStd.guardianPin ? { guardianPin: cloudStd.guardianPin } : {}),
+        ...(cloudStd.portalUserId ? { portalUserId: cloudStd.portalUserId } : {}),
+        ...(typeof cloudStd.unlockEpoch === 'number' ? { unlockEpoch: cloudStd.unlockEpoch } : {}),
+        ...(isValidImageReference(cloudStd.avatarUrl) ? { avatarUrl: cloudStd.avatarUrl } : {}),
+        ...(isValidImageReference(cloudStd.fatherAvatarUrl) ? { fatherAvatarUrl: cloudStd.fatherAvatarUrl } : {}),
+        ...(isValidImageReference(cloudStd.motherAvatarUrl) ? { motherAvatarUrl: cloudStd.motherAvatarUrl } : {}),
+        ...(isValidImageReference(cloudStd.parentsCoupleAvatarUrl)
+          ? { parentsCoupleAvatarUrl: cloudStd.parentsCoupleAvatarUrl }
+          : {}),
+        ...(cloudStd.photoUpdatedAt ? { photoUpdatedAt: cloudStd.photoUpdatedAt } : {}),
+      };
+      addedCloudStudents.push(constructed);
+      pulledStudents.push(constructed);
+      pulledCount++;
+    }
+
+    const mergedList =
+      pulledCount > 0
+        ? ensureUniqueStudentCredentials([...mergedExisting, ...addedCloudStudents])
+        : currentList;
+
     if (pulledCount > 0) {
+      suppressNextAutoPushRef.current = true;
       setStudents(mergedList);
       idbSet(`${STORAGE_KEY}_students`, mergedList);
       const nextMap: Record<string, StudentPhotoRegistryEntry> = { ...studentPhotoMapRef.current };
       const nowIso = new Date().toISOString();
       for (const ps of mergedList) {
-        if (ps && ps.id && (isValidImageReference(ps.avatarUrl) || isValidImageReference(ps.fatherAvatarUrl) || isValidImageReference(ps.motherAvatarUrl))) {
+        if (
+          ps &&
+          ps.id &&
+          (isValidImageReference(ps.avatarUrl) ||
+            isValidImageReference(ps.fatherAvatarUrl) ||
+            isValidImageReference(ps.motherAvatarUrl) ||
+            isValidImageReference(ps.parentsCoupleAvatarUrl))
+        ) {
           nextMap[ps.id] = {
             studentId: ps.id,
             classId: ps.classId,
@@ -1741,6 +1888,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ...(isValidImageReference(ps.avatarUrl) ? { avatarUrl: ps.avatarUrl } : {}),
             ...(isValidImageReference(ps.fatherAvatarUrl) ? { fatherAvatarUrl: ps.fatherAvatarUrl } : {}),
             ...(isValidImageReference(ps.motherAvatarUrl) ? { motherAvatarUrl: ps.motherAvatarUrl } : {}),
+            ...(isValidImageReference(ps.parentsCoupleAvatarUrl)
+              ? { parentsCoupleAvatarUrl: ps.parentsCoupleAvatarUrl }
+              : {}),
             photoUpdatedAt: ps.photoUpdatedAt || nowIso,
             updatedAt: nowIso,
           };
@@ -1775,9 +1925,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsCloudPhotoSyncing(true);
       setCloudSyncError(null);
       try {
-        await ensureSchoolDocument(targetUser, latestStateRef.current.schoolInfo);
+        const staffAccess = await checkCloudStaffAccess(targetUser);
+        if (staffAccess.isAdmin) {
+          await ensureSchoolDocument(targetUser, latestStateRef.current.schoolInfo);
+        }
 
-        // Step 1: Pull any photos already saved in Firestore so we don't lose other devices' uploads
+        // Step 1: Pull any records & photos already saved in Firestore so we don't lose other devices' updates
         let pulledCount = 0;
         let workingStudents = latestStateRef.current.students;
         try {
@@ -1806,13 +1959,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           console.warn('Firestore pull warning (proceeding with push):', pullErr);
         }
 
-        // Step 2: Push ONLY changed student records + photos to Firestore in safe chunks of 10
-        const { pushedCount, failedCount } = await batchPushStudentsToFirestore(
-          workingStudents,
-          targetUser,
-          latestStateRef.current.schoolInfo,
-          (done, total) => setCloudPhotoSyncProgress({ done, total })
-        );
+        // Step 2: Push ONLY changed student records + photos to Firestore if user has write authority
+        let pushedCount = 0;
+        let failedCount = 0;
+        if (staffAccess.canApproveOrWrite && !isActiveSessionTeacherReadOnly()) {
+          const pushRes = await batchPushStudentsToFirestore(
+            workingStudents,
+            targetUser,
+            latestStateRef.current.schoolInfo,
+            (done, total) => setCloudPhotoSyncProgress({ done, total })
+          );
+          pushedCount = pushRes.pushedCount;
+          failedCount = pushRes.failedCount;
+        }
 
         setCloudPhotoSyncProgress(null);
         setLastSyncedTime(
@@ -3266,6 +3425,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       subjectId: string;
       teacherNote?: string;
     }): Promise<{ ok: boolean; message: string; submission?: MarkEntrySubmission }> => {
+      if (isActiveSessionTeacherReadOnly()) {
+        return {
+          ok: false,
+          message:
+            'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া জমা বা এডিট করা যাবে না।',
+        };
+      }
       try {
         // Flush any buffered mark edits first so server stats & records are 100% up-to-date
         if (pendingMarksQueueRef.current.size > 0) {
@@ -3309,7 +3475,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         // Static SPA host fallback via verified Cloud Firestore
         if (
-          parsed.staticHostNoBackend &&
+          (parsed.staticHostNoBackend || parsed.status === 404 || parsed.status === 405) &&
           cloudUserRef.current?.emailVerified &&
           !isFirestoreWriteQuotaExhausted()
         ) {
@@ -3454,11 +3620,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           };
         }
 
-        if (
-          parsed.staticHostNoBackend &&
-          cloudUserRef.current?.emailVerified &&
-          !isFirestoreWriteQuotaExhausted()
-        ) {
+        if (parsed.staticHostNoBackend || parsed.status === 404 || parsed.status === 405) {
+          if (!cloudUserRef.current?.emailVerified) {
+            return {
+              ok: false,
+              message:
+                'ক্লাউড সিঙ্ক চালু নেই — সিদ্ধান্ত সংরক্ষণের জন্য উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে প্রিন্সিপাল Gmail দিয়ে সাইন ইন করুন।',
+            };
+          }
+          if (isFirestoreWriteQuotaExhausted()) {
+            return {
+              ok: false,
+              message: 'আজকের Firebase ক্লাউড রাইট কোটা সাময়িকভাবে পূর্ণ হয়েছে।',
+            };
+          }
           const stateSnap = latestStateRef.current;
           const nowIso = new Date().toISOString();
           const principalNameBn = getActiveActorDisplayName();
@@ -3477,19 +3652,76 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 : '');
             if (!subId) continue;
             const existing = stateSnap.markEntrySubmissions[subId];
-            if (!existing) continue;
-            updatedMap[subId] = {
-              ...existing,
-              status: params.status,
-              principalDecisionAt: nowIso,
-              principalNameBn,
-              ...(params.principalComment ? { principalComment: params.principalComment } : {}),
-              updatedAt: nowIso,
-            };
+            if (existing) {
+              updatedMap[subId] = {
+                ...existing,
+                status: params.status,
+                principalDecisionAt: nowIso,
+                principalNameBn,
+                ...(params.principalComment ? { principalComment: params.principalComment } : {}),
+                updatedAt: nowIso,
+              };
+            } else if (item.examId && item.academicYear && item.classId && item.subjectId) {
+              const clsObj = stateSnap.classes.find((c) => c.id === item.classId);
+              const subObj = clsObj?.defaultSubjects.find((s) => s.id === item.subjectId);
+              const termObj = examTerms.find((t) => t.id === item.examId);
+              const normYr = normalizeAcademicYearKey(item.academicYear) || '২০২৬';
+              const classStudents = stateSnap.students.filter(
+                (s) =>
+                  s.classId === item.classId &&
+                  (!item.section || item.section === 'all' || s.section === item.section) &&
+                  (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normYr)
+              );
+              let enteredCount = 0;
+              let teacherUpdatedBy = '';
+              for (const stu of classStudents) {
+                const rec = stateSnap.examRecords[`${stu.id}_${item.examId}_${normYr}`];
+                const m = rec?.marks?.[item.subjectId];
+                if (m && (m.examMarks !== null || m.monthlyMarks20 !== null)) {
+                  enteredCount++;
+                  if (!teacherUpdatedBy && (m.updatedBy || rec?.updatedBy)) {
+                    teacherUpdatedBy = m.updatedBy || rec?.updatedBy || '';
+                  }
+                }
+              }
+              updatedMap[subId] = {
+                id: subId,
+                examId: item.examId,
+                academicYear: normYr,
+                classId: item.classId,
+                section: item.section || '',
+                subjectId: item.subjectId,
+                subjectNameBn: subObj?.nameBn || item.subjectId,
+                classNameBn: clsObj?.nameBn || item.classId,
+                examNameBn: termObj?.nameBn || item.examId,
+                teacherStaffId: 'cloud_teacher',
+                teacherNameBn: teacherUpdatedBy || 'শিক্ষক / অফিস পিসি',
+                enteredCount,
+                totalStudents: classStudents.length,
+                status: params.status,
+                submittedAt: nowIso,
+                principalDecisionAt: nowIso,
+                principalNameBn,
+                ...(params.principalComment ? { principalComment: params.principalComment } : {}),
+                updatedAt: nowIso,
+              };
+            }
           }
           const updatedList = Object.values(updatedMap);
           if (updatedList.length > 0) {
-            await upsertMarkSubmissionsInFirestore(updatedList, cloudUserRef.current, stateSnap.schoolInfo);
+            const fsRes = await upsertMarkSubmissionsInFirestore(
+              updatedList,
+              cloudUserRef.current,
+              stateSnap.schoolInfo
+            );
+            if (!fsRes.ok) {
+              return {
+                ok: false,
+                message:
+                  fsRes.error ||
+                  'ক্লাউডে অনুমোদন সংরক্ষণ করা যায়নি — অনুগ্রহ করে প্রিন্সিপাল Gmail দিয়ে ক্লাউড সিঙ্ক চালু আছে কিনা দেখুন।',
+              };
+            }
             upsertMarkSubmissionsFromServer(updatedMap, { suppressAutoPush: true });
             broadcastMarkSubmissionsLocally(
               updatedMap,
@@ -3524,7 +3756,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       }
     },
-    [upsertMarkSubmissionsFromServer, broadcastMarkSubmissionsLocally]
+    [upsertMarkSubmissionsFromServer, broadcastMarkSubmissionsLocally, examTerms]
   );
 
   const saveFinalMeritSlip = useCallback(
@@ -3545,10 +3777,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       issueDateBn?: string;
       updatedBy?: string;
     }): Promise<StudentFinalMeritSlip> => {
-      const nowIso = new Date().toISOString();
-      const actorName = params.updatedBy?.trim() || getActiveActorDisplayName();
       const slipId = buildFinalMeritSlipId(params.studentId, params.academicYear);
       const existing = latestStateRef.current.finalMeritSlips[slipId];
+      if (isActiveSessionTeacherReadOnly()) {
+        return (
+          existing || {
+            id: slipId,
+            studentId: params.studentId,
+            classId: params.classId,
+            academicYear: params.academicYear,
+            updatedAt: new Date().toISOString(),
+          }
+        );
+      }
+      const nowIso = new Date().toISOString();
+      const actorName = params.updatedBy?.trim() || getActiveActorDisplayName();
 
       const mergedPrepExams: PrepExamMarks | undefined = params.prepExams
         ? {
@@ -3659,6 +3902,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedBy?: string;
       }>
     ): Promise<number> => {
+      if (isActiveSessionTeacherReadOnly()) return 0;
       if (!Array.isArray(items) || items.length === 0) return 0;
       const nowIso = new Date().toISOString();
       const updatedMap: Record<string, StudentFinalMeritSlip> = {};
@@ -3733,17 +3977,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       let cloudSyncedOnStatic = false;
-      if (cloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
-        for (const slip of slipList.slice(0, 80)) {
-          const stu = latestStateRef.current.students.find((s) => s.id === slip.studentId);
-          void upsertFinalMeritSlipInFirestore(
-            slip,
-            stu,
-            cloudUser,
-            latestStateRef.current.schoolInfo
-          ).catch(() => {});
-        }
-        cloudSyncedOnStatic = true;
+      if (
+        cloudUser?.emailVerified &&
+        cloudStaffAccessRef.current.canApproveOrWrite &&
+        !isFirestoreWriteQuotaExhausted()
+      ) {
+        const fsRes = await upsertFinalMeritSlipsBatchInFirestore(
+          slipList,
+          latestStateRef.current.students,
+          cloudUser,
+          latestStateRef.current.schoolInfo
+        ).catch(() => ({ ok: false }));
+        cloudSyncedOnStatic = Boolean(fsRes.ok);
       }
 
       if (res.authRedirected) {
@@ -3807,6 +4052,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       enabled: boolean;
       updatedBy?: string;
     }): Promise<number> => {
+      if (isActiveSessionTeacherReadOnly()) return 0;
       const nowIso = new Date().toISOString();
       const actorName = params.updatedBy?.trim() || getActiveActorDisplayName();
       const classStudents = latestStateRef.current.students.filter(
@@ -3855,16 +4101,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }),
       }).catch(() => {});
 
-      if (cloudUser?.emailVerified) {
-        for (const slip of slipList.slice(0, 80)) {
-          const stu = classStudents.find((s) => s.id === slip.studentId);
-          void upsertFinalMeritSlipInFirestore(
-            slip,
-            stu,
-            cloudUser,
-            latestStateRef.current.schoolInfo
-          ).catch(() => {});
-        }
+      if (
+        cloudUser?.emailVerified &&
+        cloudStaffAccessRef.current.canApproveOrWrite &&
+        !isFirestoreWriteQuotaExhausted()
+      ) {
+        void upsertFinalMeritSlipsBatchInFirestore(
+          slipList,
+          classStudents,
+          cloudUser,
+          latestStateRef.current.schoolInfo
+        ).catch(() => {});
       }
 
       return slipList.length;
@@ -3956,6 +4203,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       handwritingAssessment?: StudentHandwritingAssessment;
       studentId?: string;
     }) => {
+      if (isActiveSessionTeacherReadOnly()) return;
       try {
         if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
           const ch = new BroadcastChannel('dlikon_gatepass_live');
@@ -3971,7 +4219,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       await safeFetchJson('/api/student-tracking/action', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify(actionPayload),
       }).catch(() => {});
     },
@@ -3995,6 +4243,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       autoTarget?: StudentTargetAreaKey | null;
       autoResolveTarget?: StudentTargetAreaKey | null;
     }) => {
+      if (isActiveSessionTeacherReadOnly()) return;
       const nowIso = new Date().toISOString();
       const key = `${params.date}__${params.studentId}`;
       const existingDaily = latestStateRef.current.studentDailyTrackers[key];
@@ -4238,6 +4487,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       teacherId?: string;
       teacherNameBn: string;
     }) => {
+      if (isActiveSessionTeacherReadOnly()) return;
       const nowIso = new Date().toISOString();
       const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
       const clampedScales: StudentDevelopmentScales = {
@@ -4301,6 +4551,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       teacherId?: string;
       teacherNameBn: string;
     }) => {
+      if (isActiveSessionTeacherReadOnly()) return;
       const nowIso = new Date().toISOString();
       const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
       const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
@@ -4766,13 +5017,63 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     let unsubLockPolicy: () => void = () => {};
+    let unsubStudentsCloud: () => void = () => {};
+    let unsubSchoolConfigCloud: () => void = () => {};
     let academicBackfillTimer: ReturnType<typeof setTimeout> | null = null;
+    const applyPulledSchoolConfig = (cfg: {
+      classes?: SchoolClass[];
+      examTerms?: ExamTerm[];
+      schoolInfo?: SchoolInfo;
+    }) => {
+      if (cancelled) return;
+      if (Array.isArray(cfg.classes) && cfg.classes.length > 0) {
+        const normalizedClasses = normalizeSchoolClassesSubjects(cfg.classes);
+        if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
+          skipNextCloudConfigPushRef.current = true;
+          suppressNextAutoPushRef.current = true;
+          setClasses(normalizedClasses);
+        }
+      }
+      if (Array.isArray(cfg.examTerms) && cfg.examTerms.length > 0) {
+        if (JSON.stringify(latestExamMetaRef.current.examTerms) !== JSON.stringify(cfg.examTerms)) {
+          skipNextCloudConfigPushRef.current = true;
+          setExamTerms(cfg.examTerms);
+        }
+      }
+      if (cfg.schoolInfo && cfg.schoolInfo.name) {
+        const curInfo = latestStateRef.current.schoolInfo;
+        const nextInfo: SchoolInfo = {
+          ...curInfo,
+          ...cfg.schoolInfo,
+          alwaysLockDevices:
+            typeof cfg.schoolInfo.alwaysLockDevices === 'boolean'
+              ? cfg.schoolInfo.alwaysLockDevices
+              : curInfo.alwaysLockDevices,
+        };
+        if (JSON.stringify(curInfo) !== JSON.stringify(nextInfo)) {
+          skipNextCloudConfigPushRef.current = true;
+          suppressNextAutoPushRef.current = true;
+          setSchoolInfo(nextInfo);
+          try {
+            localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(nextInfo));
+          } catch {
+            // Ignore storage error
+          }
+        }
+      }
+    };
+
     const runAuthorizationAndSync = () => {
-      checkCloudScannerAuthorization(cloudUser)
-        .then((authStatus) => {
+      checkCloudStaffAccess(cloudUser)
+        .then((staffAccess) => {
           if (cancelled) return;
-          setCloudPushAuthorized(authStatus.authorized);
-          if (authStatus.authorized) {
+          setCloudStaffAccess(staffAccess);
+          setCloudPushAuthorized(staffAccess.authorized);
+          if (staffAccess.authorized) {
+            setCloudConnectionStatus('connected');
+            setServerSyncStatus('synced');
+            setSyncErrorMessage(null);
+
             unsubLockPolicy();
             unsubLockPolicy = subscribeSchoolLockPolicy(cloudUser, (alwaysLocked) => {
               if (cancelled) return;
@@ -4787,7 +5088,28 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 return next;
               });
             });
-            ensureSchoolDocument(cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+
+            if (staffAccess.isAdmin) {
+              ensureSchoolDocument(cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+              void syncAuthorizedStaffEmailsToFirestore(
+                staffAccountsRef.current,
+                cloudUser,
+                latestStateRef.current.schoolInfo
+              ).catch(() => {});
+            }
+
+            pullSchoolConfigFromFirestore(cloudUser)
+              .then((cfg) => applyPulledSchoolConfig(cfg))
+              .catch(() => {});
+
+            pullStudentsFromFirestore(cloudUser)
+              .then((cloudStudents) => {
+                if (!cancelled && cloudStudents.length > 0) {
+                  mergeCloudStudentPhotos(cloudStudents);
+                }
+              })
+              .catch(() => {});
+
             pullStaffAccountsFromFirestore(cloudUser)
               .then((cloudStaff) => {
                 if (cancelled || cloudStaff.length === 0) return;
@@ -4803,7 +5125,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 saveLocalStaffAccounts(merged);
                 setStaffAccounts(merged);
 
-                if (!isFirestoreWriteQuotaExhausted()) {
+                if (staffAccess.isAdmin && !isFirestoreWriteQuotaExhausted()) {
                   for (const partnerId of ['staff_ent_mosharraf', 'staff_ent_altaf']) {
                     const cloudPartner = cloudStaff.find((s) => s?.id === partnerId);
                     const mergedPartner = merged.find((s) => s?.id === partnerId);
@@ -4862,131 +5184,143 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 });
               })
               .catch(() => {});
+            pullLibraryMaterialsFromFirestore(cloudUser)
+              .then((cloudMats) => {
+                if (cancelled || cloudMats.length === 0) return;
+                setLibraryMaterials((prev) => {
+                  const merged = new Map<string, LibraryMaterial>();
+                  for (const item of prev) merged.set(item.id, item);
+                  for (const cm of cloudMats) {
+                    const ex = merged.get(cm.id);
+                    if (!ex || new Date(cm.updatedAt).getTime() > new Date(ex.updatedAt).getTime()) {
+                      merged.set(cm.id, {
+                        ...cm,
+                        downloadsCount: Math.max(cm.downloadsCount || 0, ex?.downloadsCount || 0),
+                      });
+                    }
+                  }
+                  return Array.from(merged.values()).sort(
+                    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+                  );
+                });
+              })
+              .catch(() => {});
+
             if (hasAutoSyncedCloudSessionRef.current !== cloudUser.uid) {
               hasAutoSyncedCloudSessionRef.current = cloudUser.uid;
-              const sessionSyncKey = `dlikon_auto_photo_sync_v1:${cloudUser.uid}`;
-              let alreadySyncedInBrowserSession = false;
-              if (typeof window !== 'undefined') {
-                try {
-                  alreadySyncedInBrowserSession =
-                    window.sessionStorage.getItem(sessionSyncKey) === 'done';
-                } catch {
-                  alreadySyncedInBrowserSession = false;
-                }
-              }
-              if (!alreadySyncedInBrowserSession && !isFirestoreWriteQuotaExhausted()) {
+              const canWriteCloud = staffAccess.canApproveOrWrite && !isActiveSessionTeacherReadOnly();
+              if (canWriteCloud) {
+                const sessionSyncKey = `dlikon_auto_photo_sync_v1:${cloudUser.uid}`;
+                let alreadySyncedInBrowserSession = false;
                 if (typeof window !== 'undefined') {
                   try {
-                    window.sessionStorage.setItem(sessionSyncKey, 'done');
+                    alreadySyncedInBrowserSession =
+                      window.sessionStorage.getItem(sessionSyncKey) === 'done';
                   } catch {
-                    // Ignore storage error
+                    alreadySyncedInBrowserSession = false;
                   }
                 }
-                syncAllPhotosToCloudWithUser(cloudUser).catch(() => {});
-              }
-              const academicSyncSessionKey = `dlikon_auto_academic_cloud_sync_v1:${cloudUser.uid}`;
-              let alreadyAcademicSynced = false;
-              if (typeof window !== 'undefined') {
-                try {
-                  alreadyAcademicSynced =
-                    window.sessionStorage.getItem(academicSyncSessionKey) === 'done';
-                } catch {
-                  alreadyAcademicSynced = false;
+                if (!alreadySyncedInBrowserSession && !isFirestoreWriteQuotaExhausted()) {
+                  syncAllPhotosToCloudWithUser(cloudUser)
+                    .then((res) => {
+                      if (res.ok && typeof window !== 'undefined') {
+                        try {
+                          window.sessionStorage.setItem(sessionSyncKey, 'done');
+                        } catch {
+                          // Ignore storage error
+                        }
+                      }
+                    })
+                    .catch(() => {});
                 }
-              }
-              if (!alreadyAcademicSynced && !isFirestoreWriteQuotaExhausted()) {
-                academicBackfillTimer = setTimeout(() => {
-                  academicBackfillTimer = null;
-                  if (cancelled || isFirestoreWriteQuotaExhausted()) return;
-                  if (typeof window !== 'undefined') {
-                    try {
-                      window.sessionStorage.setItem(academicSyncSessionKey, 'done');
-                    } catch {
-                      // Ignore storage error
-                    }
-                  }
-                  const snap = latestStateRef.current;
-                  const recordsToBackfill: StudentExamRecord[] = [];
-                  for (const rec of Object.values(snap.examRecords || {})) {
-                    if (!rec?.id || !rec?.studentId) continue;
-                    const knownTs = cloudKnownExamIdsRef.current.get(rec.id);
-                    const localMs = Date.parse(rec.updatedAt || '') || 0;
-                    const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
-                    if (knownTs === undefined || localMs > knownMs) {
-                      recordsToBackfill.push(rec);
-                    }
-                    if (recordsToBackfill.length >= 150) break;
-                  }
-                  if (recordsToBackfill.length > 0) {
-                    void upsertExamRecordsInFirestore(
-                      recordsToBackfill,
-                      cloudUser,
-                      snap.schoolInfo
-                    ).catch(() => {});
-                  }
 
-                  const subsToBackfill: MarkEntrySubmission[] = [];
-                  for (const sub of Object.values(snap.markEntrySubmissions || {})) {
-                    if (!sub?.id || !sub?.examId || !sub?.classId || !sub?.subjectId) continue;
-                    const knownTs = cloudKnownSubmissionIdsRef.current.get(sub.id);
-                    const localMs = Date.parse(sub.updatedAt || sub.submittedAt || '') || 0;
-                    const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
-                    if (knownTs === undefined || localMs > knownMs) {
-                      subsToBackfill.push(sub);
+                const academicSyncSessionKey = `dlikon_auto_academic_cloud_sync_v2:${cloudUser.uid}`;
+                let alreadyAcademicSynced = false;
+                if (typeof window !== 'undefined') {
+                  try {
+                    alreadyAcademicSynced =
+                      window.sessionStorage.getItem(academicSyncSessionKey) === 'done';
+                  } catch {
+                    alreadyAcademicSynced = false;
+                  }
+                }
+                if (!alreadyAcademicSynced && !isFirestoreWriteQuotaExhausted()) {
+                  academicBackfillTimer = setTimeout(async () => {
+                    academicBackfillTimer = null;
+                    if (cancelled || isFirestoreWriteQuotaExhausted() || isActiveSessionTeacherReadOnly()) {
+                      return;
                     }
-                    if (subsToBackfill.length >= 80) break;
-                  }
-                  if (subsToBackfill.length > 0) {
-                    void upsertMarkSubmissionsInFirestore(
-                      subsToBackfill,
-                      cloudUser,
-                      snap.schoolInfo
-                    ).catch(() => {});
-                  }
-
-                  const slipsToBackfill: StudentFinalMeritSlip[] = [];
-                  for (const slip of Object.values(snap.finalMeritSlips || {})) {
-                    if (!slip?.id || !slip?.studentId) continue;
-                    const knownTs = cloudKnownSlipIdsRef.current.get(slip.id);
-                    const localMs = Date.parse(slip.updatedAt || '') || 0;
-                    const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
-                    if (knownTs === undefined || localMs > knownMs) {
-                      slipsToBackfill.push(slip);
-                    }
-                    if (slipsToBackfill.length >= 80) break;
-                  }
-                  for (const slip of slipsToBackfill) {
-                    const stu = snap.students.find((s) => s.id === slip.studentId);
-                    void upsertFinalMeritSlipInFirestore(
-                      slip,
-                      stu,
-                      cloudUser,
-                      snap.schoolInfo
-                    ).catch(() => {});
-                  }
-                }, 2500);
-              }
-              pullLibraryMaterialsFromFirestore(cloudUser)
-                .then((cloudMats) => {
-                  if (cloudMats.length === 0) return;
-                  setLibraryMaterials((prev) => {
-                    const merged = new Map<string, LibraryMaterial>();
-                    for (const item of prev) merged.set(item.id, item);
-                    for (const cm of cloudMats) {
-                      const ex = merged.get(cm.id);
-                      if (!ex || new Date(cm.updatedAt).getTime() > new Date(ex.updatedAt).getTime()) {
-                        merged.set(cm.id, {
-                          ...cm,
-                          downloadsCount: Math.max(cm.downloadsCount || 0, ex?.downloadsCount || 0),
-                        });
+                    const snap = latestStateRef.current;
+                    const recordsToBackfill: StudentExamRecord[] = [];
+                    for (const rec of Object.values(snap.examRecords || {})) {
+                      if (!rec?.id || !rec?.studentId) continue;
+                      const knownTs = cloudKnownExamIdsRef.current.get(rec.id);
+                      const localMs = Date.parse(rec.updatedAt || '') || 0;
+                      const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
+                      if (knownTs === undefined || localMs > knownMs) {
+                        recordsToBackfill.push(rec);
                       }
                     }
-                    return Array.from(merged.values()).sort(
-                      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-                    );
-                  });
-                })
-                .catch(() => {});
+
+                    const subsToBackfill: MarkEntrySubmission[] = [];
+                    for (const sub of Object.values(snap.markEntrySubmissions || {})) {
+                      if (!sub?.id || !sub?.examId || !sub?.classId || !sub?.subjectId) continue;
+                      const knownTs = cloudKnownSubmissionIdsRef.current.get(sub.id);
+                      const localMs = Date.parse(sub.updatedAt || sub.submittedAt || '') || 0;
+                      const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
+                      if (knownTs === undefined || localMs > knownMs) {
+                        subsToBackfill.push(sub);
+                      }
+                    }
+
+                    const slipsToBackfill: StudentFinalMeritSlip[] = [];
+                    for (const slip of Object.values(snap.finalMeritSlips || {})) {
+                      if (!slip?.id || !slip?.studentId) continue;
+                      const knownTs = cloudKnownSlipIdsRef.current.get(slip.id);
+                      const localMs = Date.parse(slip.updatedAt || '') || 0;
+                      const knownMs = knownTs ? Date.parse(knownTs) || 0 : 0;
+                      if (knownTs === undefined || localMs > knownMs) {
+                        slipsToBackfill.push(slip);
+                      }
+                    }
+
+                    try {
+                      await upsertSchoolConfigInFirestore(
+                        snap.classes,
+                        latestExamMetaRef.current.examTerms,
+                        snap.schoolInfo,
+                        cloudUser
+                      );
+                      const results = await Promise.all([
+                        recordsToBackfill.length > 0
+                          ? upsertExamRecordsInFirestore(recordsToBackfill, cloudUser, snap.schoolInfo)
+                          : Promise.resolve({ ok: true }),
+                        subsToBackfill.length > 0
+                          ? upsertMarkSubmissionsInFirestore(subsToBackfill, cloudUser, snap.schoolInfo)
+                          : Promise.resolve({ ok: true }),
+                        slipsToBackfill.length > 0
+                          ? upsertFinalMeritSlipsBatchInFirestore(
+                              slipsToBackfill,
+                              snap.students,
+                              cloudUser,
+                              snap.schoolInfo
+                            )
+                          : Promise.resolve({ ok: true }),
+                      ]);
+                      const allOk = results.every((r) => Boolean(r?.ok)) && !isFirestoreWriteQuotaExhausted();
+                      if (allOk && typeof window !== 'undefined') {
+                        try {
+                          window.sessionStorage.setItem(academicSyncSessionKey, 'done');
+                        } catch {
+                          // Ignore storage error
+                        }
+                      }
+                    } catch {
+                      // Leave session key unset so retry runs on next wake/refresh
+                    }
+                  }, 2500);
+                }
+              }
             }
           }
         })
@@ -4996,6 +5330,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     runAuthorizationAndSync();
+
+    unsubStudentsCloud = subscribeCloudStudents(
+      cloudUser,
+      (cloudStudents) => {
+        if (cancelled || cloudStudents.length === 0) return;
+        mergeCloudStudentPhotos(cloudStudents);
+      },
+      () => {}
+    );
+
+    unsubSchoolConfigCloud = subscribeCloudSchoolConfig(cloudUser, (cfg) => {
+      applyPulledSchoolConfig(cfg);
+    });
 
     const unsubMirror = subscribeBootstrapGuardianSubscribersMirror(
       cloudUser,
@@ -5370,6 +5717,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubDailyAtt();
       unsubStaffLeaves();
       unsubLockPolicy();
+      unsubStudentsCloud();
+      unsubSchoolConfigCloud();
       unsubInvitesCloud();
       unsubPresenceCloud();
       unsubGuardianSubsCloud();
@@ -5381,10 +5730,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     cloudUser,
     cloudReconnectNonce,
     syncAllPhotosToCloudWithUser,
+    mergeCloudStudentPhotos,
     mergeCloudSecurityLogsIntoState,
     mergeCloudStaffAttendanceIntoState,
     recordRealtimeStaffAttendance,
   ]);
+
+  // Debounced push of classes, examTerms & schoolInfo config to Firestore when Admin/Principal updates them
+  useEffect(() => {
+    if (!isInitialServerLoadDone.current) return;
+    if (isActiveSessionTeacherReadOnly()) return;
+    if (!cloudUser?.emailVerified || !cloudStaffAccess.canApproveOrWrite) return;
+    if (isFirestoreWriteQuotaExhausted()) return;
+    if (skipNextCloudConfigPushRef.current) {
+      skipNextCloudConfigPushRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void upsertSchoolConfigInFirestore(
+        classes,
+        examTerms,
+        schoolInfo,
+        cloudUser
+      ).catch(() => {});
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [classes, examTerms, schoolInfo, cloudUser, cloudStaffAccess.canApproveOrWrite]);
 
   // Listen for official portal login / session updates to trigger immediate server referral sync
   useEffect(() => {
@@ -5567,10 +5938,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (res.user) {
       try {
-        const authStatus = await checkCloudScannerAuthorization(res.user);
-        setCloudPushAuthorized(authStatus.authorized);
-        if (authStatus.authorized) {
-          await ensureSchoolDocument(res.user, latestStateRef.current.schoolInfo).catch(() => {});
+        const staffAccess = await checkCloudStaffAccess(res.user);
+        setCloudStaffAccess(staffAccess);
+        setCloudPushAuthorized(staffAccess.authorized);
+        if (staffAccess.authorized) {
+          if (staffAccess.isAdmin) {
+            await ensureSchoolDocument(res.user, latestStateRef.current.schoolInfo).catch(() => {});
+            await syncAuthorizedStaffEmailsToFirestore(
+              staffAccountsRef.current,
+              res.user,
+              latestStateRef.current.schoolInfo
+            ).catch(() => {});
+          }
           hasAutoSyncedCloudSessionRef.current = res.user.uid;
           await syncAllPhotosToCloudWithUser(res.user).catch(() => {});
         }
@@ -5584,6 +5963,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const disconnectCloudSync = useCallback(async (): Promise<void> => {
     hasAutoSyncedCloudSessionRef.current = null;
     setCloudPushAuthorized(null);
+    setCloudStaffAccess({
+      authorized: false,
+      isSchoolWideReader: false,
+      canApproveOrWrite: false,
+      isAdmin: false,
+      role: 'none',
+    });
     setCloudGuardianBindingState({ status: 'idle' });
     await signOutCloudSync();
   }, []);
@@ -5745,6 +6131,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Push latest application data to central full-stack server with dirty-photo tracking & chunked fallback
   const pushToServer = useCallback(async () => {
+    if (isActiveSessionTeacherReadOnly()) return;
     if (isPushingRef.current) return;
     isPushingRef.current = true;
     try {
@@ -5770,7 +6157,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           method: 'POST',
           credentials: 'same-origin',
           cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getStaffOrOfficialAuthHeaders(),
           body: serialized,
         });
         const parsedRes = await parseJsonApiResponse<any>(res);
@@ -5801,7 +6188,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           method: 'POST',
           credentials: 'same-origin',
           cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getStaffOrOfficialAuthHeaders(),
           body: JSON.stringify(lightweightPayload),
         });
         const parsedCore = await parseJsonApiResponse<any>(coreRes);
@@ -5822,14 +6209,42 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           })
         );
         lastSyncTimestampRef.current = Date.now();
+      } else if (
+        !coreOk &&
+        cloudUserRef.current?.emailVerified &&
+        cloudConnectionStatusRef.current === 'connected'
+      ) {
+        if (cloudStaffAccessRef.current.canApproveOrWrite && !isFirestoreWriteQuotaExhausted()) {
+          void upsertSchoolConfigInFirestore(
+            payload.classes,
+            latestExamMetaRef.current.examTerms,
+            payload.schoolInfo,
+            cloudUserRef.current
+          ).catch(() => {});
+        }
+        setServerSyncStatus('synced');
+        setSyncErrorMessage(null);
+        setLastSyncedTime(
+          new Date().toLocaleTimeString('bn-BD', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+        lastSyncTimestampRef.current = Date.now();
       } else {
         setServerSyncStatus('error');
         setSyncErrorMessage('সার্ভারে সম্পূর্ণ ডেটা/ছবি সেভ হতে সমস্যা হয়েছে। পুনরায় চেষ্টা করুন।');
       }
     } catch (e: any) {
       console.warn('Could not push to server database:', e);
-      setServerSyncStatus('offline');
-      setSyncErrorMessage(e?.message || 'সার্ভার সংযোগ পাওয়া যাচ্ছে না।');
+      if (cloudUserRef.current?.emailVerified && cloudConnectionStatusRef.current === 'connected') {
+        setServerSyncStatus('synced');
+        setSyncErrorMessage(null);
+      } else {
+        setServerSyncStatus('offline');
+        setSyncErrorMessage(e?.message || 'সার্ভার সংযোগ পাওয়া যাচ্ছে না।');
+      }
     } finally {
       setIsServerSyncing(false);
       isPushingRef.current = false;
@@ -6281,12 +6696,24 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // If server was fresh/empty, push current data to initialize server
             pushToServer();
           }
+        } else if (cloudUserRef.current?.emailVerified) {
+          if (cloudConnectionStatusRef.current === 'connected') {
+            setServerSyncStatus('synced');
+            setSyncErrorMessage(null);
+          } else {
+            setServerSyncStatus('offline');
+          }
         } else {
           setServerSyncStatus('offline');
         }
       } catch (err) {
         console.warn('Could not fetch from server database:', err);
-        setServerSyncStatus('offline');
+        if (cloudUserRef.current?.emailVerified && cloudConnectionStatusRef.current === 'connected') {
+          setServerSyncStatus('synced');
+          setSyncErrorMessage(null);
+        } else {
+          setServerSyncStatus('offline');
+        }
       } finally {
         setIsServerSyncing(false);
         isInitialServerLoadDone.current = true;
@@ -6310,50 +6737,156 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         markEntrySubmissions?: Record<string, MarkEntrySubmission>;
         finalMeritSlips?: Record<string, StudentFinalMeritSlip>;
       }>(res);
-      if (!parsed.ok || !parsed.data?.success) return false;
-
-      const data = parsed.data;
-      if (data.examRecords && typeof data.examRecords === 'object') {
-        const mergedPre = mergeExamRecordsMaps(latestStateRef.current.examRecords, data.examRecords);
-        if (JSON.stringify(latestStateRef.current.examRecords) !== JSON.stringify(mergedPre)) {
-          suppressNextAutoPushRef.current = true;
-          setExamRecords((prev) => mergeExamRecordsMaps(prev, data.examRecords!));
+      if (parsed.ok && parsed.data?.success) {
+        const data = parsed.data;
+        if (data.examRecords && typeof data.examRecords === 'object') {
+          const mergedPre = mergeExamRecordsMaps(latestStateRef.current.examRecords, data.examRecords);
+          if (JSON.stringify(latestStateRef.current.examRecords) !== JSON.stringify(mergedPre)) {
+            suppressNextAutoPushRef.current = true;
+            setExamRecords((prev) => mergeExamRecordsMaps(prev, data.examRecords!));
+          }
         }
-      }
-      if (data.markEntrySubmissions && typeof data.markEntrySubmissions === 'object') {
-        const mergedSubsPre = mergeMarkEntrySubmissionsMap(
-          latestStateRef.current.markEntrySubmissions,
-          data.markEntrySubmissions
-        );
-        if (
-          JSON.stringify(latestStateRef.current.markEntrySubmissions) !==
-          JSON.stringify(mergedSubsPre)
-        ) {
-          suppressNextAutoPushRef.current = true;
-          setMarkEntrySubmissions((prev) =>
-            mergeMarkEntrySubmissionsMap(prev, data.markEntrySubmissions!)
+        if (data.markEntrySubmissions && typeof data.markEntrySubmissions === 'object') {
+          const mergedSubsPre = mergeMarkEntrySubmissionsMap(
+            latestStateRef.current.markEntrySubmissions,
+            data.markEntrySubmissions
           );
+          if (
+            JSON.stringify(latestStateRef.current.markEntrySubmissions) !==
+            JSON.stringify(mergedSubsPre)
+          ) {
+            suppressNextAutoPushRef.current = true;
+            setMarkEntrySubmissions((prev) =>
+              mergeMarkEntrySubmissionsMap(prev, data.markEntrySubmissions!)
+            );
+          }
         }
+        if (data.finalMeritSlips && typeof data.finalMeritSlips === 'object') {
+          const mergedSlipsPre = mergeFinalMeritSlipsMap(
+            latestStateRef.current.finalMeritSlips,
+            data.finalMeritSlips
+          );
+          if (
+            JSON.stringify(latestStateRef.current.finalMeritSlips) !== JSON.stringify(mergedSlipsPre)
+          ) {
+            suppressNextAutoPushRef.current = true;
+            setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, data.finalMeritSlips!));
+          }
+        }
+        return true;
       }
-      if (data.finalMeritSlips && typeof data.finalMeritSlips === 'object') {
-        const mergedSlipsPre = mergeFinalMeritSlipsMap(
-          latestStateRef.current.finalMeritSlips,
-          data.finalMeritSlips
+
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified) {
+        const pulled = await pullAllAcademicDataFromFirestore(activeCloudUser);
+        if (!pulled.ok) return false;
+
+        if (Array.isArray(pulled.config?.classes) && pulled.config.classes.length > 0) {
+          const normalizedClasses = normalizeSchoolClassesSubjects(pulled.config.classes);
+          if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
+            skipNextCloudConfigPushRef.current = true;
+            suppressNextAutoPushRef.current = true;
+            setClasses(normalizedClasses);
+          }
+        }
+        if (Array.isArray(pulled.config?.examTerms) && pulled.config.examTerms.length > 0) {
+          if (JSON.stringify(latestExamMetaRef.current.examTerms) !== JSON.stringify(pulled.config.examTerms)) {
+            skipNextCloudConfigPushRef.current = true;
+            setExamTerms(pulled.config.examTerms);
+          }
+        }
+        if (pulled.config?.schoolInfo && pulled.config.schoolInfo.name) {
+          const curInfo = latestStateRef.current.schoolInfo;
+          const nextInfo = { ...curInfo, ...pulled.config.schoolInfo };
+          if (JSON.stringify(curInfo) !== JSON.stringify(nextInfo)) {
+            skipNextCloudConfigPushRef.current = true;
+            suppressNextAutoPushRef.current = true;
+            setSchoolInfo(nextInfo);
+          }
+        }
+        if (pulled.students.length > 0) {
+          mergeCloudStudentPhotos(pulled.students);
+        }
+        if (pulled.staffAccounts.length > 0) {
+          const staffById = new Map<string, StaffAccount>(
+            staffAccountsRef.current.map((s) => [s.id, s])
+          );
+          for (const cs of pulled.staffAccounts) {
+            if (!cs?.id) continue;
+            const ex = staffById.get(cs.id);
+            staffById.set(cs.id, ex ? { ...ex, ...cs, password: ex.password } : cs);
+          }
+          const mergedStaff = mergeCanonicalStaffRoster(Array.from(staffById.values()));
+          saveLocalStaffAccounts(mergedStaff);
+          setStaffAccounts(mergedStaff);
+        }
+        if (Object.keys(pulled.examRecords).length > 0) {
+          for (const [id, rec] of Object.entries(pulled.examRecords)) {
+            if (id && rec) cloudKnownExamIdsRef.current.set(id, rec.updatedAt || '');
+          }
+          const mergedPre = mergeExamRecordsMaps(latestStateRef.current.examRecords, pulled.examRecords);
+          if (JSON.stringify(latestStateRef.current.examRecords) !== JSON.stringify(mergedPre)) {
+            suppressNextAutoPushRef.current = true;
+            setExamRecords((prev) => mergeExamRecordsMaps(prev, pulled.examRecords));
+          }
+        }
+        if (Object.keys(pulled.markEntrySubmissions).length > 0) {
+          for (const [id, sub] of Object.entries(pulled.markEntrySubmissions)) {
+            if (id && sub) cloudKnownSubmissionIdsRef.current.set(id, sub.updatedAt || sub.submittedAt || '');
+          }
+          const mergedSubsPre = mergeMarkEntrySubmissionsMap(
+            latestStateRef.current.markEntrySubmissions,
+            pulled.markEntrySubmissions
+          );
+          if (
+            JSON.stringify(latestStateRef.current.markEntrySubmissions) !==
+            JSON.stringify(mergedSubsPre)
+          ) {
+            suppressNextAutoPushRef.current = true;
+            setMarkEntrySubmissions((prev) =>
+              mergeMarkEntrySubmissionsMap(prev, pulled.markEntrySubmissions)
+            );
+          }
+        }
+        if (pulled.finalMeritSlips.length > 0) {
+          const slipsMap: Record<string, StudentFinalMeritSlip> = {};
+          for (const slip of pulled.finalMeritSlips) {
+            if (slip?.id) {
+              slipsMap[slip.id] = slip;
+              cloudKnownSlipIdsRef.current.set(slip.id, slip.updatedAt || '');
+            }
+          }
+          const mergedSlipsPre = mergeFinalMeritSlipsMap(latestStateRef.current.finalMeritSlips, slipsMap);
+          if (
+            JSON.stringify(latestStateRef.current.finalMeritSlips) !== JSON.stringify(mergedSlipsPre)
+          ) {
+            suppressNextAutoPushRef.current = true;
+            setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, slipsMap));
+          }
+        }
+
+        setCloudConnectionStatus('connected');
+        setServerSyncStatus('synced');
+        setSyncErrorMessage(null);
+        setMarksSyncStatus('synced');
+        setMarksSyncError(null);
+        setMarksSyncFailureKind(null);
+        setLastMarksSyncedAt(
+          new Date().toLocaleTimeString('bn-BD', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
         );
-        if (
-          JSON.stringify(latestStateRef.current.finalMeritSlips) !== JSON.stringify(mergedSlipsPre)
-        ) {
-          suppressNextAutoPushRef.current = true;
-          setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, data.finalMeritSlips!));
-        }
+        return true;
       }
-      return true;
+      return false;
     } catch {
       return false;
     } finally {
       isSyncingAcademicMarksRef.current = false;
     }
-  }, []);
+  }, [mergeCloudStudentPhotos]);
 
   // Initial load: IndexedDB local cache + Server Sync (Runs ONCE on mount)
   useEffect(() => {
@@ -6538,6 +7071,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Debounced auto-save to central server ONLY on actual local user mutations
   useEffect(() => {
     if (!isInitialServerLoadDone.current) return;
+    if (isActiveSessionTeacherReadOnly()) return;
     if (suppressNextAutoPushRef.current) {
       suppressNextAutoPushRef.current = false;
       return;
@@ -7269,7 +7803,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteStudent = (studentId: string) => {
+    if (isActiveSessionTeacherReadOnly()) return;
+    recentlyDeletedStudentIdsRef.current.add(studentId);
     setStudents((prev) => prev.filter((s) => s.id !== studentId));
+    if (
+      cloudUser?.emailVerified &&
+      cloudStaffAccessRef.current.canApproveOrWrite &&
+      !isFirestoreWriteQuotaExhausted()
+    ) {
+      void deleteStudentsFromFirestore([studentId], cloudUser).catch(() => {});
+    }
   };
 
   const addSecurityLog = useCallback(
@@ -7584,32 +8127,54 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteStudentsByClass = (classId: string, section?: string): number => {
-    let count = 0;
+    if (isActiveSessionTeacherReadOnly()) return 0;
+    const deletedIds: string[] = [];
     setStudents((prev) => {
       const remaining = prev.filter((s) => {
         const matches = s.classId === classId && (!section || s.section === section);
-        if (matches) count++;
+        if (matches) {
+          deletedIds.push(s.id);
+          recentlyDeletedStudentIdsRef.current.add(s.id);
+        }
         return !matches;
       });
       return remaining;
     });
-    return count;
+    if (
+      deletedIds.length > 0 &&
+      cloudUser?.emailVerified &&
+      cloudStaffAccessRef.current.canApproveOrWrite &&
+      !isFirestoreWriteQuotaExhausted()
+    ) {
+      void deleteStudentsFromFirestore(deletedIds, cloudUser).catch(() => {});
+    }
+    return deletedIds.length;
   };
 
   const deleteMultipleStudents = (studentIds: string[]): number => {
+    if (isActiveSessionTeacherReadOnly()) return 0;
     const idSet = new Set(studentIds);
-    let count = 0;
+    const deletedIds: string[] = [];
     setStudents((prev) => {
       const remaining = prev.filter((s) => {
         if (idSet.has(s.id)) {
-          count++;
+          deletedIds.push(s.id);
+          recentlyDeletedStudentIdsRef.current.add(s.id);
           return false;
         }
         return true;
       });
       return remaining;
     });
-    return count;
+    if (
+      deletedIds.length > 0 &&
+      cloudUser?.emailVerified &&
+      cloudStaffAccessRef.current.canApproveOrWrite &&
+      !isFirestoreWriteQuotaExhausted()
+    ) {
+      void deleteStudentsFromFirestore(deletedIds, cloudUser).catch(() => {});
+    }
+    return deletedIds.length;
   };
 
   const persistPendingMarksQueue = useCallback(() => {
@@ -7706,6 +8271,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (
       explicitUpdates?: PendingMarkDelta[]
     ): Promise<{ ok: boolean; savedCount: number; message?: string; failureKind?: string }> => {
+      if (isActiveSessionTeacherReadOnly()) {
+        // Teacher devices stay strictly Read-Only: never push stale queued phone marks over Office PC data
+        if (marksFlushTimerRef.current) {
+          clearTimeout(marksFlushTimerRef.current);
+          marksFlushTimerRef.current = null;
+        }
+        setMarksSyncFailureKind(null);
+        setMarksSyncError(null);
+        setMarksSyncStatus('synced');
+        return { ok: true, savedCount: 0 };
+      }
       if (explicitUpdates && explicitUpdates.length > 0) {
         enqueueDeltasIntoRef(explicitUpdates);
       }
@@ -7887,7 +8463,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             method: 'POST',
             credentials: 'same-origin',
             cache: 'no-store',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getStaffOrOfficialAuthHeaders(),
             body: JSON.stringify(lightweightPayload),
           });
           const parsedFallback = await parseJsonApiResponse<any>(fallbackRes);
@@ -7958,6 +8534,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const recordsToCloud = buildExamRecordsFromBatch(batch);
 
               if (parsed.staticHostNoBackend) {
+                let cloudErrorMsg = '';
                 if (cloudUserActive?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
                   try {
                     const fsRes = await upsertExamRecordsInFirestore(
@@ -7970,11 +8547,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                       totalSaved += batch.length;
                       continue;
                     }
-                  } catch {
-                    // Fall through to honest cloud error message below
+                    cloudErrorMsg = fsRes.error || '';
+                  } catch (err: any) {
+                    cloudErrorMsg = err?.message || '';
                   }
                 }
                 const errMsg =
+                  cloudErrorMsg ||
                   'এই হোস্টিংয়ে কেন্দ্রীয় সার্ভার চালু নেই — উপরে Google ক্লাউড সিঙ্ক যুক্ত করুন অথবা মূল অ্যাপ লিংক ব্যবহার করুন।';
                 setMarksSyncFailureKind('static_no_cloud');
                 setMarksSyncStatus('error');
@@ -8258,6 +8837,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     markData: Partial<StudentSubjectMark>,
     meta?: { workingDays?: number; attendance?: number; teacherRemarks?: string }
   ) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const recordId = `${studentId}_${examId}_${normYear}`;
     const nowIso = new Date().toISOString();
@@ -8413,6 +8993,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     subjectId: string,
     studentMarks: { studentId: string; examMarks: number | null; monthlyMarks20: number | null }[]
   ) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const currentClass = classes.find((c) => c.id === classId);
     const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId) || null;
@@ -8550,6 +9131,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     academicYear: string,
     records: Record<string, { status: AttendanceStatus; remarks?: string }>
   ) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     const id = `${classId}_${section || 'all'}_${date}`;
     const newRecord: DailyAttendanceRecord = {
       id,
@@ -8582,7 +9164,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     void safeFetchJson('/api/attendance/daily', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getStaffOrOfficialAuthHeaders(),
       body: JSON.stringify({ record: newRecord }),
     }).catch(() => {});
 
@@ -8823,6 +9405,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     academicYear: string,
     workingDaysOverride?: number
   ) => {
+    if (isActiveSessionTeacherReadOnly()) return { updatedCount: 0 };
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     let updatedCount = 0;
     const nowIso = new Date().toISOString();
@@ -8916,6 +9499,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       attendance?: number;
     }>;
   }): Promise<{ savedCount: number; synced: boolean; message?: string }> => {
+    if (isActiveSessionTeacherReadOnly()) {
+      return {
+        savedCount: 0,
+        synced: false,
+        message:
+          'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া এডিট বা সেভ করা যাবে না।',
+      };
+    }
     const { examId, academicYear, classId, entries } = params;
     if (!Array.isArray(entries) || entries.length === 0) {
       return { savedCount: 0, synced: true };
@@ -9345,11 +9936,34 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const asciiYear = normalizeBengaliDigits(normYear);
-    const getRecordForStudent = (studentId: string) => {
-      const recBn = examRecords[`${studentId}_${examId}_${normYear}`];
+    const getRecordForStudentTerm = (studentId: string, targetExamId: string) => {
+      const recBn = examRecords[`${studentId}_${targetExamId}_${normYear}`];
       const recAscii =
-        asciiYear !== normYear ? examRecords[`${studentId}_${examId}_${asciiYear}`] : undefined;
+        asciiYear !== normYear ? examRecords[`${studentId}_${targetExamId}_${asciiYear}`] : undefined;
       return mergeStudentExamRecord(recAscii, recBn);
+    };
+    const getRecordForStudent = (studentId: string) => getRecordForStudentTerm(studentId, examId);
+    const computeTermAutoTotal = (studentId: string, targetExamId: string): number | null => {
+      const rec = getRecordForStudentTerm(studentId, targetExamId);
+      if (!rec?.marks) return null;
+      let hasMark = false;
+      let total = 0;
+      subjects.forEach((sub) => {
+        const sm = rec.marks?.[sub.id];
+        const m =
+          sm?.examMarks !== null && sm?.examMarks !== undefined
+            ? computeSubjectMarksSplit(
+                sm.examMarks,
+                sm.monthlyMarks20 ?? null,
+                sub.hasMonthlyExam !== false
+              ).totalMarks
+            : sm?.totalMarks ?? null;
+        if (m !== null && m !== undefined) {
+          hasMark = true;
+          total = roundMarkClean(total + m);
+        }
+      });
+      return hasMark ? total : null;
     };
 
     // Filter students belonging to this class & section
@@ -9383,11 +9997,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const resultsWithoutMerit: Omit<CalculatedStudentResult, 'meritPosition' | 'meritPositionBn'>[] = classStudents.map(
       (student) => {
         const record = getRecordForStudent(student.id);
+        const slipRec =
+          finalMeritSlips[buildFinalMeritSlipId(student.id, normYear)] ||
+          finalMeritSlips[buildFinalMeritSlipId(student.id, academicYear)] ||
+          (asciiYear !== normYear
+            ? finalMeritSlips[buildFinalMeritSlipId(student.id, asciiYear)]
+            : undefined);
 
         let totalFullMarks = 0;
         let grandTotalObtained = 0;
         let totalGradePoints = 0;
         let hasFailed = false;
+        let hasSubjectMarks = false;
 
         const subjectRows = subjects.map((sub) => {
           totalFullMarks += sub.fullMarks;
@@ -9414,6 +10035,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           let gradePoint = 0;
 
           if (totalObtained !== null && totalObtained !== undefined) {
+            hasSubjectMarks = true;
             grandTotalObtained = roundMarkClean(grandTotalObtained + totalObtained);
             const res = calculateGrade(totalObtained, sub.fullMarks);
             letterGrade = res.letterGrade;
@@ -9438,11 +10060,58 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           };
         });
 
+        const termTotalOverrideRaw =
+          examId === 'term_1'
+            ? slipRec?.sem1TotalOverride
+            : examId === 'term_2'
+            ? slipRec?.sem2TotalOverride
+            : examId === 'term_annual'
+            ? slipRec?.sem3TotalOverride
+            : undefined;
+        const hasTermTotalOverride =
+          termTotalOverrideRaw !== undefined &&
+          termTotalOverrideRaw !== null &&
+          Number.isFinite(Number(termTotalOverrideRaw));
+        const isTotalMarksOnly = !hasSubjectMarks && hasTermTotalOverride;
+        const hasAnyMarks = hasSubjectMarks || hasTermTotalOverride;
+
         const subjectCount = subjects.length || 1;
-        const gpaValue = subjects.length > 0 ? parseFloat((totalGradePoints / subjectCount).toFixed(2)) : 0;
-        const finalGpa = hasFailed ? 0.0 : gpaValue;
-        const overallGrade = hasFailed ? 'F' : getOverallGradeFromGpa(finalGpa);
-        const averageMarks = totalFullMarks > 0 ? parseFloat(((grandTotalObtained / totalFullMarks) * 100).toFixed(1)) : 0;
+        let finalGpa: number;
+        let overallGrade: string;
+        if (isTotalMarksOnly) {
+          grandTotalObtained = roundMarkClean(Number(termTotalOverrideRaw));
+          const aggScale = totalFullMarks > 0 ? totalFullMarks : 100;
+          const aggRes = calculateGrade(grandTotalObtained, aggScale);
+          finalGpa = aggRes.gradePoint;
+          overallGrade = aggRes.letterGrade;
+          hasFailed = aggRes.letterGrade === 'F';
+        } else {
+          const gpaValue = subjects.length > 0 ? parseFloat((totalGradePoints / subjectCount).toFixed(2)) : 0;
+          finalGpa = hasFailed ? 0.0 : gpaValue;
+          overallGrade = hasFailed ? 'F' : getOverallGradeFromGpa(finalGpa);
+        }
+
+        const averageMarks =
+          totalFullMarks > 0 ? parseFloat(((grandTotalObtained / totalFullMarks) * 100).toFixed(1)) : 0;
+
+        const sem1TotalObtained =
+          slipRec?.sem1TotalOverride !== undefined && slipRec?.sem1TotalOverride !== null
+            ? roundMarkClean(slipRec.sem1TotalOverride)
+            : examId === 'term_1' && hasSubjectMarks
+            ? grandTotalObtained
+            : computeTermAutoTotal(student.id, 'term_1');
+        const sem2TotalObtained =
+          slipRec?.sem2TotalOverride !== undefined && slipRec?.sem2TotalOverride !== null
+            ? roundMarkClean(slipRec.sem2TotalOverride)
+            : examId === 'term_2' && hasSubjectMarks
+            ? grandTotalObtained
+            : computeTermAutoTotal(student.id, 'term_2');
+        const sem3TotalObtained =
+          slipRec?.sem3TotalOverride !== undefined && slipRec?.sem3TotalOverride !== null
+            ? roundMarkClean(slipRec.sem3TotalOverride)
+            : examId === 'term_annual' && hasSubjectMarks
+            ? grandTotalObtained
+            : computeTermAutoTotal(student.id, 'term_annual');
 
         const attMetrics = calculateStudentAttendanceMetrics(student.id, classId, normYear);
         const hasAttendanceRecorded =
@@ -9463,9 +10132,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : 0;
         const absenceDays = totalWorkingDays > 0 ? Math.max(0, totalWorkingDays - attendanceDays) : 0;
 
-        const slipRec =
-          finalMeritSlips[buildFinalMeritSlipId(student.id, normYear)] ||
-          finalMeritSlips[buildFinalMeritSlipId(student.id, academicYear)];
         const prepExams = slipRec?.prepExams;
         const prepMid1 =
           examId === 'term_1'
@@ -9506,6 +10172,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           attendanceDays,
           absenceDays,
           hasAttendanceRecorded,
+          hasAnyMarks,
+          isTotalMarksOnly,
+          sem1TotalObtained,
+          sem2TotalObtained,
+          sem3TotalObtained,
           prepMid1,
           prepMid2,
           teacherRemarks,
@@ -9514,8 +10185,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
 
-    // Third pass: Sort for merit position (Highest GPA, then Highest Grand Total, then Roll)
+    // Third pass: Sort for merit position (Evaluated first, then Highest GPA, Highest Grand Total, Roll)
     const sortedForMerit = [...resultsWithoutMerit].sort((a, b) => {
+      if (Boolean(b.hasAnyMarks) !== Boolean(a.hasAnyMarks)) {
+        return b.hasAnyMarks ? 1 : -1;
+      }
       if (b.gpa !== a.gpa) return b.gpa - a.gpa;
       if (b.grandTotalObtained !== a.grandTotalObtained) return b.grandTotalObtained - a.grandTotalObtained;
       return a.student.roll - b.student.roll;
@@ -9532,12 +10206,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return {
         ...res,
         meritPosition: position,
-        meritPositionBn: toBengaliOrdinal(position),
+        meritPositionBn: res.hasAnyMarks ? toBengaliOrdinal(position) : '—',
       };
     });
   };
 
   const addSyllabus = (item: Omit<SyllabusItem, 'id' | 'createdAt'>) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     const newItem: SyllabusItem = {
       ...item,
       id: `syl_${Date.now()}`,
@@ -9547,10 +10222,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteSyllabus = (id: string) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     setSyllabi((prev) => prev.filter((s) => s.id !== id));
   };
 
   const addNote = (note: Omit<StudyNote, 'id' | 'createdAt'>) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     const newNote: StudyNote = {
       ...note,
       id: `note_${Date.now()}`,
@@ -9560,10 +10237,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteNote = (id: string) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     setNotes((prev) => prev.filter((n) => n.id !== id));
   };
 
   const addQuestionPaper = (paper: Omit<QuestionPaper, 'id' | 'createdAt'>) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     const newPaper: QuestionPaper = {
       ...paper,
       id: `qp_${Date.now()}`,
@@ -9573,6 +10252,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteQuestionPaper = (id: string) => {
+    if (isActiveSessionTeacherReadOnly()) return;
     setQuestionPapers((prev) => prev.filter((p) => p.id !== id));
   };
 
@@ -9594,13 +10274,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     uploadedByRole?: 'official' | 'employee';
     academicYear: string;
   }): Promise<{ success: boolean; material?: LibraryMaterial; message?: string }> => {
+    if (isActiveSessionTeacherReadOnly()) {
+      return {
+        success: false,
+        message:
+          'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া আপলোড করা যাবে না।',
+      };
+    }
     const newId = `lib_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
 
     try {
       const res = await fetch('/api/library/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify({
           id: newId,
           ...params,
@@ -10015,8 +10702,46 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const forceServerSync = async (): Promise<void> => {
     await pushToServer();
     await fetchFromServer({ force: true });
-    if (cloudUser && cloudUser.emailVerified) {
-      await syncAllPhotosToCloudWithUser(cloudUser).catch(() => {});
+    const activeUser = cloudUserRef.current;
+    if (activeUser && activeUser.emailVerified) {
+      const access = await checkCloudStaffAccess(activeUser);
+      setCloudStaffAccess(access);
+      setCloudPushAuthorized(access.authorized);
+      if (access.canApproveOrWrite && !isActiveSessionTeacherReadOnly() && !isFirestoreWriteQuotaExhausted()) {
+        const snap = latestStateRef.current;
+        if (access.isAdmin) {
+          await syncAuthorizedStaffEmailsToFirestore(
+            staffAccountsRef.current,
+            activeUser,
+            snap.schoolInfo
+          ).catch(() => {});
+        }
+        await upsertSchoolConfigInFirestore(
+          snap.classes,
+          latestExamMetaRef.current.examTerms,
+          snap.schoolInfo,
+          activeUser
+        ).catch(() => {});
+        await syncAllPhotosToCloudWithUser(activeUser).catch(() => {});
+        const allRecords = Object.values(snap.examRecords || {});
+        if (allRecords.length > 0) {
+          await upsertExamRecordsInFirestore(allRecords, activeUser, snap.schoolInfo).catch(() => {});
+        }
+        const allSubs = Object.values(snap.markEntrySubmissions || {});
+        if (allSubs.length > 0) {
+          await upsertMarkSubmissionsInFirestore(allSubs, activeUser, snap.schoolInfo).catch(() => {});
+        }
+        const allSlips = Object.values(snap.finalMeritSlips || {});
+        if (allSlips.length > 0) {
+          await upsertFinalMeritSlipsBatchInFirestore(
+            allSlips,
+            snap.students,
+            activeUser,
+            snap.schoolInfo
+          ).catch(() => {});
+        }
+      }
+      await syncAcademicMarksFromServer();
     }
   };
 
@@ -10509,6 +11234,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cloudSyncError,
         cloudUnauthorizedDomain,
         cloudPushAuthorized,
+        cloudStaffAccess,
         cloudConnectionStatus,
         cloudGuardianBindingState,
         isCloudPhotoSyncing,

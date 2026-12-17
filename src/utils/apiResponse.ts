@@ -63,7 +63,7 @@ export async function parseJsonApiResponse<T = any>(res: Response): Promise<Pars
       (res.redirected && contentType.includes('text/html') && !snippet.includes('<div id="root"'));
 
     const looksLikeSpaShell =
-      res.status === 200 &&
+      (res.status === 200 || res.status === 404) &&
       (snippet.includes('<div id="root"') ||
         snippet.includes('/src/main.tsx') ||
         (snippet.includes('<!doctype html') && snippet.includes('<script type="module"')));

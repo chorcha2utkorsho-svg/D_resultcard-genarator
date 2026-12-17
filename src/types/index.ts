@@ -429,6 +429,11 @@ export interface CalculatedStudentResult {
   attendanceDays: number;
   absenceDays: number;
   hasAttendanceRecorded?: boolean;
+  hasAnyMarks?: boolean;
+  isTotalMarksOnly?: boolean;
+  sem1TotalObtained?: number | null;
+  sem2TotalObtained?: number | null;
+  sem3TotalObtained?: number | null;
   prepMid1?: number | null;
   prepMid2?: number | null;
   teacherRemarks: string;

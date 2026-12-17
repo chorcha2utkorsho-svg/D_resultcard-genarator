@@ -25,6 +25,7 @@ import {
   UserCheck,
   QrCode,
   Upload,
+  Eye,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { AttendanceStatus } from '../types';
@@ -54,7 +55,10 @@ const BENGALI_MONTHS = [
   { value: 12, name: 'ডিসেম্বর' },
 ];
 
-export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({ onNavigateToResults }) => {
+export const AttendanceView: React.FC<{ onNavigateToResults?: () => void; readOnly?: boolean }> = ({
+  onNavigateToResults,
+  readOnly = false,
+}) => {
   const {
     schoolInfo,
     classes,
@@ -424,13 +428,15 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
   return (
     <div className="space-y-6">
-      <input
-        ref={csvUploadInputRef}
-        type="file"
-        accept=".csv,text/csv"
-        onChange={(e) => void handleAttendanceCsvUpload(e)}
-        className="hidden"
-      />
+      {!readOnly && (
+        <input
+          ref={csvUploadInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          onChange={(e) => void handleAttendanceCsvUpload(e)}
+          className="hidden"
+        />
+      )}
       {/* MODULE HEADER BAR */}
       <div className="no-print bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -439,13 +445,19 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
               <CalendarCheck className="w-7 h-7" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-black text-slate-800 font-serif">
                   ডিজিটাল শিক্ষার্থী হাজিরা ও উপস্থিতি ব্যবস্থাপনা
                 </h1>
-                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  <UserCheck className="w-3.5 h-3.5 mr-1" /> স্মার্ট হাজিরা
-                </span>
+                {readOnly ? (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                    <Eye className="w-3.5 h-3.5 mr-1" /> শুধুমাত্র দেখুন
+                  </span>
+                ) : (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    <UserCheck className="w-3.5 h-3.5 mr-1" /> স্মার্ট হাজিরা
+                  </span>
+                )}
               </div>
               <p className="text-xs sm:text-sm text-slate-500">
                 দৈনিক ডিজিটাল হাজিরা এন্ট্রি, মাসিক উপস্থিতি শিট এবং প্রোগ্রেস কার্ডের স্বয়ংক্রিয় পারফরম্যান্স মেট্রিক্স
@@ -551,34 +563,43 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
           </div>
         </div>
 
-        {/* Always-Visible Historical Attendance CSV Recovery Bar */}
-        <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50/70 border border-amber-200 rounded-xl px-3.5 py-2.5">
-          <div className="text-xs text-amber-950">
-            <span className="font-black">বিগত হাজিরা খাতার উপস্থিতি রিকভার (CSV): </span>
+        {/* View-Only Notice OR Historical Attendance CSV Recovery Bar */}
+        {readOnly ? (
+          <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-950">
+            <Eye className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <span>
-              এক্সেল বা হাজিরা খাতার CSV (রোল, নাম, মোট কর্মদিবস, উপস্থিতি, অনুপস্থিতি) আপলোড করলে তা সরাসরি রেজাল্ট কার্ডের সেলে যুক্ত হবে।
+              <strong>শুধুমাত্র দেখুন (View-Only Mode):</strong> অফিস পিসি থেকে সংরক্ষিত দৈনিক ও মাসিক হাজিরা এবং প্রোগ্রেস মেট্রিক্স আপনি দেখতে ও প্রিন্ট করতে পারবেন; তবে শিক্ষক আইডি থেকে হাজিরা পরিবর্তন বা সিঙ্ক করা বন্ধ রয়েছে।
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadSampleAttendanceCsv}
-              className="inline-flex items-center px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 text-xs font-bold transition cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 mr-1.5" />
-              নমুনা CSV
-            </button>
-            <button
-              type="button"
-              disabled={isImportingCsv}
-              onClick={() => csvUploadInputRef.current?.click()}
-              className="inline-flex items-center px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black shadow-sm transition cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 mr-1.5" />
-              {isImportingCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}
-            </button>
+        ) : (
+          <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50/70 border border-amber-200 rounded-xl px-3.5 py-2.5">
+            <div className="text-xs text-amber-950">
+              <span className="font-black">বিগত হাজিরা খাতার উপস্থিতি রিকভার (CSV): </span>
+              <span>
+                এক্সেল বা হাজিরা খাতার CSV (রোল, নাম, মোট কর্মদিবস, উপস্থিতি, অনুপস্থিতি) আপলোড করলে তা সরাসরি রেজাল্ট কার্ডের সেলে যুক্ত হবে।
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadSampleAttendanceCsv}
+                className="inline-flex items-center px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 text-xs font-bold transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 mr-1.5" />
+                নমুনা CSV
+              </button>
+              <button
+                type="button"
+                disabled={isImportingCsv}
+                onClick={() => csvUploadInputRef.current?.click()}
+                className="inline-flex items-center px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black shadow-sm transition cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 mr-1.5" />
+                {isImportingCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* SUCCESS TOASTS */}
@@ -661,41 +682,43 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
               </div>
 
               {/* Quick Bulk Actions & Save */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => handleMarkAll('present')}
-                  className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100 transition shadow-xs"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" />
-                  সকলকে উপস্থিত
-                </button>
-
-                <button
-                  onClick={() => handleMarkAll('absent')}
-                  className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100 transition shadow-xs"
-                >
-                  <XCircle className="w-3.5 h-3.5 mr-1 text-rose-600" />
-                  সকলকে অনুপস্থিত
-                </button>
-
-                {absentStudentsList.length > 0 && (
+              {!readOnly && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={handleOpenAbsentSMS}
-                    className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm transition"
+                    onClick={() => handleMarkAll('present')}
+                    className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100 transition shadow-xs"
                   >
-                    <Send className="w-3.5 h-3.5 mr-1" />
-                    অনুপস্থিত এসএমএস ({toBengaliNumber(absentStudentsList.length)})
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                    সকলকে উপস্থিত
                   </button>
-                )}
 
-                <button
-                  onClick={handleSaveDaily}
-                  className="inline-flex items-center px-5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition"
-                >
-                  <Save className="w-4 h-4 mr-1.5" />
-                  হাজিরা সংরক্ষণ করুন
-                </button>
-              </div>
+                  <button
+                    onClick={() => handleMarkAll('absent')}
+                    className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100 transition shadow-xs"
+                  >
+                    <XCircle className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                    সকলকে অনুপস্থিত
+                  </button>
+
+                  {absentStudentsList.length > 0 && (
+                    <button
+                      onClick={handleOpenAbsentSMS}
+                      className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm transition"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1" />
+                      অনুপস্থিত এসএমএস ({toBengaliNumber(absentStudentsList.length)})
+                    </button>
+                  )}
+
+                  <button
+                    onClick={handleSaveDaily}
+                    className="inline-flex items-center px-5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition"
+                  >
+                    <Save className="w-4 h-4 mr-1.5" />
+                    হাজিরা সংরক্ষণ করুন
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Daily Summary Metric Cards */}
@@ -837,8 +860,11 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                               {/* Present */}
                               <button
                                 type="button"
+                                disabled={readOnly}
                                 onClick={() => handleSetStudentStatus(student.id, 'present')}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center ${
+                                  readOnly ? 'cursor-default opacity-90' : ''
+                                } ${
                                   entry.status === 'present'
                                     ? 'bg-emerald-600 text-white shadow-xs'
                                     : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50'
@@ -851,8 +877,11 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                               {/* Absent */}
                               <button
                                 type="button"
+                                disabled={readOnly}
                                 onClick={() => handleSetStudentStatus(student.id, 'absent')}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center ${
+                                  readOnly ? 'cursor-default opacity-90' : ''
+                                } ${
                                   entry.status === 'absent'
                                     ? 'bg-rose-600 text-white shadow-xs'
                                     : 'text-slate-600 hover:text-rose-700 hover:bg-rose-50'
@@ -865,8 +894,11 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                               {/* Late */}
                               <button
                                 type="button"
+                                disabled={readOnly}
                                 onClick={() => handleSetStudentStatus(student.id, 'late')}
                                 className={`px-2 py-1 rounded-lg text-xs font-bold transition flex items-center ${
+                                  readOnly ? 'cursor-default opacity-90' : ''
+                                } ${
                                   entry.status === 'late'
                                     ? 'bg-amber-500 text-slate-950 shadow-xs'
                                     : 'text-slate-600 hover:text-amber-700 hover:bg-amber-50'
@@ -879,8 +911,11 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                               {/* Leave */}
                               <button
                                 type="button"
+                                disabled={readOnly}
                                 onClick={() => handleSetStudentStatus(student.id, 'leave')}
                                 className={`px-2 py-1 rounded-lg text-xs font-bold transition flex items-center ${
+                                  readOnly ? 'cursor-default opacity-90' : ''
+                                } ${
                                   entry.status === 'leave'
                                     ? 'bg-sky-600 text-white shadow-xs'
                                     : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50'
@@ -895,16 +930,17 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                           <td className="py-3 px-4">
                             <input
                               type="text"
-                              placeholder={isAbsent ? 'অনুপস্থিতির কারণ...' : 'মন্তব্য (প্রয়োজনে)...'}
+                              disabled={readOnly}
+                              placeholder={readOnly ? '—' : isAbsent ? 'অনুপস্থিতির কারণ...' : 'মন্তব্য (প্রয়োজনে)...'}
                               value={entry.remarks}
                               onChange={(e) => handleSetStudentRemarks(student.id, e.target.value)}
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-700 focus:bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-700 focus:bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:cursor-not-allowed"
                             />
                           </td>
 
                           {/* SMS Trigger */}
                           <td className="py-3 px-4 text-center">
-                            {isAbsent && student.guardianPhone ? (
+                            {!readOnly && isAbsent && student.guardianPhone ? (
                               <button
                                 onClick={async () => {
                                   const text = generateAbsenceSMS(
@@ -940,18 +976,20 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
             )}
 
             {/* Bottom Save Bar */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-slate-500">
-                হাজিরা পরিবর্তন শেষে অবশ্যই <strong>&quot;হাজিরা সংরক্ষণ করুন&quot;</strong> বাটনে চাপ দিন।
-              </span>
-              <button
-                onClick={handleSaveDaily}
-                className="inline-flex items-center px-6 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition"
-              >
-                <Save className="w-4 h-4 mr-1.5" />
-                আজকের হাজিরা সংরক্ষণ করুন
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs text-slate-500">
+                  হাজিরা পরিবর্তন শেষে অবশ্যই <strong>&quot;হাজিরা সংরক্ষণ করুন&quot;</strong> বাটনে চাপ দিন।
+                </span>
+                <button
+                  onClick={handleSaveDaily}
+                  className="inline-flex items-center px-6 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition"
+                >
+                  <Save className="w-4 h-4 mr-1.5" />
+                  আজকের হাজিরা সংরক্ষণ করুন
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -996,15 +1034,17 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
               {/* Print and Export Buttons */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isImportingCsv}
-                  onClick={() => csvUploadInputRef.current?.click()}
-                  className="inline-flex items-center px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white transition shadow-xs cursor-pointer"
-                >
-                  <Upload className="w-4 h-4 mr-1.5" />
-                  হাজিরা CSV আপলোড (রিকভার)
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={isImportingCsv}
+                    onClick={() => csvUploadInputRef.current?.click()}
+                    className="inline-flex items-center px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white transition shadow-xs cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4 mr-1.5" />
+                    হাজিরা CSV আপলোড (রিকভার)
+                  </button>
+                )}
                 <button
                   onClick={handleExportCSV}
                   className="inline-flex items-center px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition shadow-xs"
@@ -1293,45 +1333,49 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
 
               {/* Sync Action */}
               <div className="flex flex-wrap items-center gap-3">
-                <div className="bg-white/10 px-3 py-1.5 rounded-xl border border-white/20">
-                  <span className="text-[11px] text-indigo-200 block">টার্ম কার্যদিবস নির্ধারণ:</span>
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="স্বয়ংক্রিয়"
-                    value={customWorkingDays}
-                    onChange={(e) => setCustomWorkingDays(e.target.value)}
-                    className="w-24 bg-white text-slate-900 font-bold px-2 py-1 rounded text-sm focus:outline-none"
-                  />
-                </div>
+                {!readOnly && (
+                  <>
+                    <div className="bg-white/10 px-3 py-1.5 rounded-xl border border-white/20">
+                      <span className="text-[11px] text-indigo-200 block">টার্ম কার্যদিবস নির্ধারণ:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        placeholder="স্বয়ংক্রিয়"
+                        value={customWorkingDays}
+                        onChange={(e) => setCustomWorkingDays(e.target.value)}
+                        className="w-24 bg-white text-slate-900 font-bold px-2 py-1 rounded text-sm focus:outline-none"
+                      />
+                    </div>
 
-                <button
-                  onClick={handleSyncToProgressCards}
-                  className="inline-flex items-center px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 mr-1.5" />
-                  প্রোগ্রেস কার্ডে সিঙ্ক করুন
-                </button>
+                    <button
+                      onClick={handleSyncToProgressCards}
+                      className="inline-flex items-center px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 mr-1.5" />
+                      প্রোগ্রেস কার্ডে সিঙ্ক করুন
+                    </button>
 
-                <button
-                  type="button"
-                  disabled={isImportingCsv}
-                  onClick={() => csvUploadInputRef.current?.click()}
-                  className="inline-flex items-center px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
-                  title="বিগত হাজিরা খাতার CSV ফাইল আপলোড করে রেজাল্ট কার্ডের উপস্থিতি রিকভার করুন"
-                >
-                  <Upload className="w-4 h-4 mr-1.5" />
-                  {isImportingCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}
-                </button>
+                    <button
+                      type="button"
+                      disabled={isImportingCsv}
+                      onClick={() => csvUploadInputRef.current?.click()}
+                      className="inline-flex items-center px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer"
+                      title="বিগত হাজিরা খাতার CSV ফাইল আপলোড করে রেজাল্ট কার্ডের উপস্থিতি রিকভার করুন"
+                    >
+                      <Upload className="w-4 h-4 mr-1.5" />
+                      {isImportingCsv ? 'আপলোড হচ্ছে...' : 'উপস্থিতি CSV আপলোড'}
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={handleDownloadSampleAttendanceCsv}
-                  className="inline-flex items-center px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs shadow-sm transition cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 mr-1" />
-                  নমুনা CSV
-                </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadSampleAttendanceCsv}
+                      className="inline-flex items-center px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs shadow-sm transition cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1" />
+                      নমুনা CSV
+                    </button>
+                  </>
+                )}
 
                 {onNavigateToResults && (
                   <button
@@ -1515,13 +1559,15 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
                   প্রোগ্রেস কার্ডে উপস্থিতির হার ৭৫% বা তদূর্ধ্ব হলে শিক্ষার্থী নিয়মিত ও পরীক্ষায় অংশগ্রহণে পূর্ণ যোগ্য বলে বিবেচিত হয়।
                 </span>
               </div>
-              <button
-                onClick={handleSyncToProgressCards}
-                className="inline-flex items-center px-6 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition"
-              >
-                <Sparkles className="w-4 h-4 mr-1.5" />
-                সকল শিক্ষার্থীর প্রোগ্রেস কার্ডে সিঙ্ক করুন
-              </button>
+              {!readOnly && (
+                <button
+                  onClick={handleSyncToProgressCards}
+                  className="inline-flex items-center px-6 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition"
+                >
+                  <Sparkles className="w-4 h-4 mr-1.5" />
+                  সকল শিক্ষার্থীর প্রোগ্রেস কার্ডে সিঙ্ক করুন
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1530,7 +1576,7 @@ export const AttendanceView: React.FC<{ onNavigateToResults?: () => void }> = ({
       {/* ========================================================================= */}
       {/* ABSENTEE BULK SMS MODAL */}
       {/* ========================================================================= */}
-      {smsModalOpen && (
+      {!readOnly && smsModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">

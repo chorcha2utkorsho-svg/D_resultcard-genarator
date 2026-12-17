@@ -4,7 +4,7 @@ import { useSchool } from '../context/SchoolContext';
 import { StudyNote } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 
-export const NotesView: React.FC = () => {
+export const NotesView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const { schoolInfo, classes, notes, addNote, deleteNote, selectedClassId, setSelectedClassId } = useSchool();
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -74,19 +74,26 @@ export const NotesView: React.FC = () => {
             <h2 className="text-xl font-bold text-slate-900 font-serif flex items-center">
               <FileText className="w-5 h-5 mr-2 text-indigo-600" />
               ক্লাস নোট ও স্টাডি মেটেরিয়ালস
+              {readOnly && (
+                <span className="ml-2 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-bold border border-amber-300">
+                  শুধুমাত্র দেখুন
+                </span>
+              )}
             </h2>
             <p className="text-xs text-slate-500">
-              শিক্ষার্থীদের জন্য বিষয়ভিত্তিক পাঠ্য নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর ও লেকচার শিট প্রস্তুত করুন।
+              শিক্ষার্থীদের জন্য বিষয়ভিত্তিক পাঠ্য নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর ও লেকচার শিট {readOnly ? 'দেখুন ও প্রিন্ট করুন।' : 'প্রস্তুত করুন।'}
             </p>
           </div>
 
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition"
-          >
-            <Plus className="w-4 h-4 mr-1.5" />
-            নতুন নোট লিখুন
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              নতুন নোট লিখুন
+            </button>
+          )}
         </div>
 
         {/* Filters */}
@@ -189,18 +196,20 @@ export const NotesView: React.FC = () => {
                   >
                     <Printer className="w-3.5 h-3.5 mr-1" /> প্রিন্ট করুন
                   </button>
-                  <button
-                    onClick={() => {
-                      if (confirm('আপনি কি এই নোটটি মুছে ফেলতে চান?')) {
-                        deleteNote(activeNote.id);
-                        setActiveNote(null);
-                      }
-                    }}
-                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                    title="মুছুন"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      onClick={() => {
+                        if (confirm('আপনি কি এই নোটটি মুছে ফেলতে চান?')) {
+                          deleteNote(activeNote.id);
+                          setActiveNote(null);
+                        }
+                      }}
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                      title="মুছুন"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -218,7 +227,7 @@ export const NotesView: React.FC = () => {
       </div>
 
       {/* CREATE NOTE MODAL */}
-      {isAddModalOpen && (
+      {!readOnly && isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-slate-900 font-serif mb-4 pb-2 border-b border-slate-200">

@@ -34,6 +34,36 @@ service cloud.firestore {
       return isBootstrappedAdmin() || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function isValidEmailKey(key) {
+      return key is string && key.size() >= 5 && key.size() <= 160 &&
+        key.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
+    function callerEmailLower() {
+      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isAuthorizedStaff() {
+      return isAdmin() || (
+        callerEmailLower() != '' && (
+          callerEmailLower() == 'contact.dlikonmodelacademy@gmail.com' ||
+          exists(/databases/$(database)/documents/authorizedStaffEmails/$(callerEmailLower()))
+        )
+      );
+    }
+
+    function isPrincipalOrOfficialStaff() {
+      return isAdmin() || (
+        callerEmailLower() != '' && (
+          callerEmailLower() == 'contact.dlikonmodelacademy@gmail.com' ||
+          (exists(/databases/$(database)/documents/authorizedStaffEmails/$(callerEmailLower())) &&
+            get(/databases/$(database)/documents/authorizedStaffEmails/$(callerEmailLower())).data.role in ['principal', 'official'])
+        )
+      );
+    }
+
     function isOwnGuardianBindingId(bindingId) {
       return isValidBindingId(bindingId) &&
         bindingId.size() > request.auth.uid.size() + 2 &&
@@ -65,9 +95,10 @@ service cloud.firestore {
     function isValidStudentRecord(data) {
       return data.keys().hasAll(['id', 'nameBn', 'roll', 'classId', 'ownerUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'nameBn', 'roll', 'classId', 'section', 'portalUserId',
+          'id', 'nameBn', 'roll', 'classId', 'section', 'academicYear', 'portalUserId',
           'guardianPhone', 'guardianNameBn', 'guardianPin', 'unlockEpoch',
-          'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'photoUpdatedAt',
+          'fatherNameBn', 'motherNameBn', 'presentAddress',
+          'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt',
           'ownerUid', 'guardianUid', 'guardianUids', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -75,14 +106,19 @@ service cloud.firestore {
         data.roll is number && data.roll >= 0 && data.roll <= 9999 &&
         data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64 &&
         (!('section' in data) || (data.section is string && data.section.size() <= 32)) &&
+        (!('academicYear' in data) || (data.academicYear is string && data.academicYear.size() <= 24)) &&
         (!('portalUserId' in data) || (data.portalUserId is string && data.portalUserId.size() <= 64)) &&
         (!('guardianPhone' in data) || (data.guardianPhone is string && data.guardianPhone.size() <= 32)) &&
         (!('guardianNameBn' in data) || (data.guardianNameBn is string && data.guardianNameBn.size() <= 160)) &&
         (!('guardianPin' in data) || (data.guardianPin is string && data.guardianPin.size() <= 32)) &&
         (!('unlockEpoch' in data) || (data.unlockEpoch is number && data.unlockEpoch >= 0 && data.unlockEpoch <= 1000000)) &&
+        (!('fatherNameBn' in data) || (data.fatherNameBn is string && data.fatherNameBn.size() <= 160)) &&
+        (!('motherNameBn' in data) || (data.motherNameBn is string && data.motherNameBn.size() <= 160)) &&
+        (!('presentAddress' in data) || (data.presentAddress is string && data.presentAddress.size() <= 300)) &&
         (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 180000)) &&
         (!('fatherAvatarUrl' in data) || (data.fatherAvatarUrl is string && data.fatherAvatarUrl.size() <= 180000)) &&
         (!('motherAvatarUrl' in data) || (data.motherAvatarUrl is string && data.motherAvatarUrl.size() <= 180000)) &&
+        (!('parentsCoupleAvatarUrl' in data) || (data.parentsCoupleAvatarUrl is string && data.parentsCoupleAvatarUrl.size() <= 180000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 64)) &&
         isValidId(data.ownerUid) &&
         (!('guardianUid' in data) || (data.guardianUid is string && data.guardianUid.size() <= 128)) &&
@@ -561,11 +597,48 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAuthorizedStaffEmail(data) {
+      return data.keys().hasAll(['email', 'role', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'role', 'nameBn', 'staffCode', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        isValidEmailKey(data.email) &&
+        data.role in ['principal', 'official', 'employee', 'teacher'] &&
+        (!('nameBn' in data) || (data.nameBn is string && data.nameBn.size() <= 160)) &&
+        (!('staffCode' in data) || (data.staffCode is string && data.staffCode.size() <= 40)) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolSyncMeta(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'classesJson', 'examTermsJson', 'schoolInfoJson',
+          'updatedBy', 'updatedAtIso', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        (!('classesJson' in data) || (data.classesJson is string && data.classesJson.size() <= 450000)) &&
+        (!('examTermsJson' in data) || (data.examTermsJson is string && data.examTermsJson.size() <= 30000)) &&
+        (!('schoolInfoJson' in data) || (data.schoolInfoJson is string && data.schoolInfoJson.size() <= 600000)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
+        (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isBootstrappedAdmin();
       allow create, update: if isBootstrappedAdmin() && isValidId(uid) && isValidAdminUser(incoming());
       allow delete: if isBootstrappedAdmin() && isValidId(uid);
+    }
+
+    match /authorizedStaffEmails/{emailKey} {
+      allow get: if isSignedIn() && isValidEmailKey(emailKey) && (isAdmin() || callerEmailLower() == emailKey);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidEmailKey(emailKey) && isValidAuthorizedStaffEmail(incoming()) &&
+        incoming().email == emailKey;
+      allow delete: if isAdmin() && isValidEmailKey(emailKey);
     }
 
     match /test/{docId} {
@@ -574,8 +647,8 @@ service cloud.firestore {
     }
 
     match /schools/{schoolId} {
-      allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
-      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isSignedIn() && isValidId(schoolId) && (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid);
+      allow list: if isBootstrappedAdmin() || isAuthorizedStaff() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isSignedIn() && isValidId(schoolId) && isValidSchoolProfile(incoming()) &&
         incoming().schoolId == schoolId &&
         incoming().ownerUid == request.auth.uid &&
@@ -586,7 +659,7 @@ service cloud.firestore {
         incoming().ownerUid == existing().ownerUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || (
+        (isAdmin() || isPrincipalOrOfficialStaff() || (
           existing().ownerUid == request.auth.uid &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'phone', 'email', 'alwaysLockDevices', 'updatedAt'])
         ));
@@ -594,12 +667,12 @@ service cloud.firestore {
 
       match /students/{studentId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) &&
-          (isAdmin() ||
+          (isAuthorizedStaff() ||
             (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
               get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
             (resource != null && (existing().ownerUid == request.auth.uid || existing().guardianUid == request.auth.uid ||
               ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids))));
-        allow list: if isBootstrappedAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (
             resource.data.ownerUid == request.auth.uid ||
             resource.data.guardianUid == request.auth.uid ||
@@ -608,28 +681,29 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) &&
           isValidStudentRecord(incoming()) &&
           incoming().id == studentId &&
-          incoming().ownerUid == request.auth.uid &&
+          (isPrincipalOrOfficialStaff() || incoming().ownerUid == request.auth.uid) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) &&
           isValidStudentRecord(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'nameBn', 'roll', 'classId', 'section', 'portalUserId',
+              'nameBn', 'roll', 'classId', 'section', 'academicYear', 'portalUserId',
               'guardianPhone', 'guardianNameBn', 'guardianPin', 'unlockEpoch',
-              'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'photoUpdatedAt',
+              'fatherNameBn', 'motherNameBn', 'presentAddress',
+              'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt',
               'guardianUid', 'guardianUids', 'updatedAt'
             ])
           ));
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) &&
-          (isAdmin() || existing().ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || existing().ownerUid == request.auth.uid);
       }
 
       match /guardianSubscribers/{bindingId} {
@@ -732,12 +806,12 @@ service cloud.firestore {
 
       match /securityLogs/{logId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(logId) &&
-          (isAdmin() ||
+          (isAuthorizedStaff() ||
             (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
               get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
             (resource != null && (existing().ownerUid == request.auth.uid || existing().guardianUid == request.auth.uid ||
               ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids))));
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (
             resource.data.ownerUid == request.auth.uid ||
             resource.data.guardianUid == request.auth.uid ||
@@ -746,11 +820,11 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(logId) &&
           isValidSecurityLog(incoming()) &&
           incoming().id == logId &&
-          incoming().ownerUid == request.auth.uid &&
+          (isPrincipalOrOfficialStaff() || incoming().ownerUid == request.auth.uid) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(logId) &&
           isValidSecurityLog(incoming()) &&
           incoming().id == existing().id &&
@@ -760,7 +834,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            isAdmin() ||
+            isAdmin() || isPrincipalOrOfficialStaff() ||
             (
               existing().ownerUid == request.auth.uid &&
               incoming().diff(existing()).affectedKeys().hasOnly([
@@ -783,16 +857,16 @@ service cloud.firestore {
 
       match /staffAccounts/{staffId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(staffId) &&
-          (isAdmin() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.staffUid == request.auth.uid));
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(staffId) &&
           isValidStaffAccount(incoming()) &&
           incoming().id == staffId &&
-          incoming().ownerUid == request.auth.uid &&
+          (isPrincipalOrOfficialStaff() || incoming().ownerUid == request.auth.uid) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isPrincipalOrOfficialStaff() || (
             exists(/databases/$(database)/documents/schools/$(schoolId)) &&
             get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid
           ));
@@ -802,7 +876,7 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'indexNo', 'nameBn', 'nameEn', 'designationBn', 'categoryKey', 'baseMonthlySalary', 'dailyShiftHours',
@@ -832,8 +906,8 @@ service cloud.firestore {
 
       match /staffAttendance/{attId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(attId) &&
-          (isAdmin() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.staffUid == request.auth.uid));
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(attId) &&
           isValidStaffAttendance(incoming()) &&
@@ -861,14 +935,14 @@ service cloud.firestore {
 
       match /staffLeaves/{leaveId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(leaveId) &&
-          (isAdmin() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.staffUid == request.auth.uid));
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(leaveId) &&
           isValidStaffLeave(incoming()) &&
           incoming().id == leaveId &&
           incoming().status == 'pending' &&
-          (incoming().staffUid == request.auth.uid || isAdmin()) &&
+          (incoming().staffUid == request.auth.uid || isPrincipalOrOfficialStaff()) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(leaveId) &&
@@ -879,7 +953,7 @@ service cloud.firestore {
           incoming().staffUid == existing().staffUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             existing().status == 'pending' &&
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -895,8 +969,8 @@ service cloud.firestore {
 
       match /staffActivities/{activityId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(activityId) &&
-          (isAdmin() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid || existing().staffUid == request.auth.uid);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.staffUid == request.auth.uid));
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(activityId) &&
           isValidStaffActivity(incoming()) &&
@@ -923,13 +997,13 @@ service cloud.firestore {
 
       match /dailyAttendance/{attId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(attId) &&
-          (isAdmin() || resource == null || existing().ownerUid == request.auth.uid || existing().updatedByUid == request.auth.uid);
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+          (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid || existing().updatedByUid == request.auth.uid);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (resource.data.ownerUid == request.auth.uid || resource.data.updatedByUid == request.auth.uid));
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(attId) &&
           isValidDailyAttendance(incoming()) &&
           incoming().id == attId &&
-          (incoming().updatedByUid == request.auth.uid || isAdmin()) &&
+          (incoming().updatedByUid == request.auth.uid || isPrincipalOrOfficialStaff()) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(attId) &&
@@ -940,7 +1014,7 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             (existing().ownerUid == request.auth.uid || existing().updatedByUid == request.auth.uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'academicYear', 'section', 'presentCount', 'absentCount', 'lateCount',
@@ -952,24 +1026,24 @@ service cloud.firestore {
 
       match /libraryMaterials/{materialId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(materialId) &&
-          (isAdmin() || (resource != null && existing().ownerUid == request.auth.uid));
-        allow list: if isBootstrappedAdmin() ||
+          (isAuthorizedStaff() || (resource != null && existing().ownerUid == request.auth.uid));
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(materialId) &&
           isValidLibraryMaterial(incoming()) &&
           incoming().id == materialId &&
-          incoming().ownerUid == request.auth.uid &&
+          (isPrincipalOrOfficialStaff() || incoming().ownerUid == request.auth.uid) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(materialId) &&
           isValidLibraryMaterial(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'category', 'classId', 'subjectId',
@@ -981,12 +1055,12 @@ service cloud.firestore {
 
       match /finalMeritSlips/{slipId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(slipId) &&
-          (isAdmin() ||
+          (isAuthorizedStaff() ||
             (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
               get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
             (resource != null && (existing().ownerUid == request.auth.uid || existing().guardianUid == request.auth.uid ||
               ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids))));
-        allow list: if isBootstrappedAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && (
             resource.data.ownerUid == request.auth.uid ||
             resource.data.guardianUid == request.auth.uid ||
@@ -995,11 +1069,11 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(slipId) &&
           isValidFinalMeritSlip(incoming()) &&
           incoming().id == slipId &&
-          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          (incoming().ownerUid == request.auth.uid || isPrincipalOrOfficialStaff()) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(slipId) &&
           isValidFinalMeritSlip(incoming()) &&
           incoming().id == existing().id &&
@@ -1007,7 +1081,7 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'classId', 'section', 'academicYear',
@@ -1031,20 +1105,20 @@ service cloud.firestore {
 
       match /examRecords/{recordId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(recordId) &&
-          (isAdmin() ||
+          (isAuthorizedStaff() ||
             (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
               get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
             (resource != null && existing().ownerUid == request.auth.uid));
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(recordId) &&
           isValidExamRecord(incoming()) &&
           incoming().id == recordId &&
-          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          (incoming().ownerUid == request.auth.uid || isPrincipalOrOfficialStaff()) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(recordId) &&
           isValidExamRecord(incoming()) &&
           incoming().id == existing().id &&
@@ -1052,7 +1126,7 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'recordKey', 'examId', 'academicYear', 'classId', 'section',
@@ -1065,27 +1139,27 @@ service cloud.firestore {
 
       match /markEntrySubmissions/{submissionId} {
         allow get: if isSignedIn() && isValidId(schoolId) && isValidId(submissionId) &&
-          (isAdmin() ||
+          (isAuthorizedStaff() ||
             (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
               get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
             (resource != null && existing().ownerUid == request.auth.uid));
-        allow list: if isBootstrappedAdmin() || isAdmin() ||
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
           (isSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(submissionId) &&
           isValidMarkEntrySubmission(incoming()) &&
           incoming().id == submissionId &&
-          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          (incoming().ownerUid == request.auth.uid || isPrincipalOrOfficialStaff()) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isAdmin() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(submissionId) &&
           isValidMarkEntrySubmission(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || (
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'submissionKey', 'examId', 'academicYear', 'classId', 'section',
@@ -1097,6 +1171,35 @@ service cloud.firestore {
             ])
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(submissionId);
+      }
+
+      match /syncMeta/{docId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(docId) &&
+          (isAuthorizedStaff() || resource == null || existing().ownerUid == request.auth.uid);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
+          (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(docId) &&
+          isValidSchoolSyncMeta(incoming()) &&
+          incoming().id == docId &&
+          (incoming().ownerUid == request.auth.uid || isPrincipalOrOfficialStaff()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(docId) &&
+          isValidSchoolSyncMeta(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isPrincipalOrOfficialStaff() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'classesJson', 'examTermsJson', 'schoolInfoJson',
+              'updatedBy', 'updatedAtIso', 'updatedAt'
+            ])
+          ));
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(docId);
       }
     }
   }

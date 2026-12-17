@@ -5,8 +5,13 @@ import {
   Student,
   StudentFinalMeritSlip,
 } from '../types';
-import { toBengaliNumber, toBengaliOrdinal, toBengaliRoll } from './bengali';
-import { roundMarkClean } from './examRecordsMerge';
+import {
+  normalizeBengaliDigits,
+  toBengaliNumber,
+  toBengaliOrdinal,
+  toBengaliRoll,
+} from './bengali';
+import { normalizeAcademicYearKey, roundMarkClean } from './examRecordsMerge';
 
 export const COMMON_TEACHER_REMARKS_BN: string[] = [
   'অত্যন্ত মেধাবী ও মনোযোগী। সারাবছর প্রশংসনীয় ফলাফল অর্জন করেছে।',
@@ -205,12 +210,15 @@ export function computeClassFinalMeritSummaries(params: {
     getCalculatedResultsForClass,
   } = params;
 
+  const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
+  const asciiYear = normalizeBengaliDigits(normYear);
+
   const classStudents = students
     .filter(
       (s) =>
         s.classId === classId &&
         (!section || section === 'all' || s.section === section) &&
-        (!s.academicYear || s.academicYear === academicYear)
+        (!s.academicYear || normalizeAcademicYearKey(s.academicYear) === normYear)
     )
     .sort((a, b) => (Number(a.roll) || 0) - (Number(b.roll) || 0));
 
@@ -227,8 +235,13 @@ export function computeClassFinalMeritSummaries(params: {
   const defaultNextClass = getNextClassLabelBn(classId, classes);
 
   const rawRows = classStudents.map((student) => {
-    const slipId = buildFinalMeritSlipId(student.id, academicYear);
-    const slip = finalMeritSlips[slipId] || null;
+    const slip =
+      finalMeritSlips[buildFinalMeritSlipId(student.id, normYear)] ||
+      finalMeritSlips[buildFinalMeritSlipId(student.id, academicYear)] ||
+      (asciiYear !== normYear
+        ? finalMeritSlips[buildFinalMeritSlipId(student.id, asciiYear)]
+        : undefined) ||
+      null;
 
     const r1 = term1Map.get(student.id);
     const r2 = term2Map.get(student.id);

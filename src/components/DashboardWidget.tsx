@@ -85,9 +85,11 @@ export const DashboardWidget: React.FC<DashboardWidgetProps> = ({ onNavigate }) 
         selectedYear
       );
 
-      // Only evaluate students who have at least one marked subject
-      const evaluatedResults = results.filter((r) =>
-        r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
+      // Evaluate students who have subject marks OR entered term total marks
+      const evaluatedResults = results.filter(
+        (r) =>
+          r.hasAnyMarks ||
+          r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
       );
 
       const totalStudents = results.length;
@@ -164,12 +166,23 @@ export const DashboardWidget: React.FC<DashboardWidgetProps> = ({ onNavigate }) 
   // 2. Cross-Class comparison data across recent terms
   const crossClassSummary = useMemo(() => {
     return classes.map((cls) => {
-      // Find results for first available exam with data
-      const defaultExamId = 'term_2';
-      const results = getCalculatedResultsForClass(cls.id, '', defaultExamId, selectedYear);
-      const evaluated = results.filter((r) =>
-        r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
-      );
+      // Find results for latest available exam with data across classes
+      const candidateExams = ['term_annual', 'term_2', 'term_1'];
+      let evaluated: typeof results = [];
+      let results = getCalculatedResultsForClass(cls.id, '', 'term_2', selectedYear);
+      for (const exId of candidateExams) {
+        const resList = getCalculatedResultsForClass(cls.id, '', exId, selectedYear);
+        const evalList = resList.filter(
+          (r) =>
+            r.hasAnyMarks ||
+            r.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined)
+        );
+        if (evalList.length > 0) {
+          results = resList;
+          evaluated = evalList;
+          break;
+        }
+      }
 
       const passCount = evaluated.filter((r) => r.isPassed).length;
       const pRate = evaluated.length > 0

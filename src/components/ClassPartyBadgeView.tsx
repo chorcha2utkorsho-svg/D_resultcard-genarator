@@ -472,7 +472,9 @@ const BadgePreviewGraphic: React.FC<BadgeCardPreviewProps> = ({
   );
 };
 
-export const ClassPartyBadgeView: React.FC = () => {
+export const ClassPartyBadgeView: React.FC<{ readOnly?: boolean }> = ({
+  readOnly = false,
+}) => {
   const { classes, students } = useSchool();
 
   const [selectedClassId, setSelectedClassId] = useState<string>('all');
@@ -860,23 +862,27 @@ export const ClassPartyBadgeView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <input
-              ref={templateFileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
-              onChange={handleBrowseTemplateFile}
-              className="hidden"
-              data-testid="party-badge-browse-input"
-            />
-            <button
-              type="button"
-              data-testid="party-badge-browse-btn"
-              onClick={() => templateFileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <FolderOpen className="w-4 h-4 text-[#0F1E3D]" />
-              <span>ব্রাউজ করে ব্যাজ পরিবর্তন</span>
-            </button>
+            {!readOnly && (
+              <>
+                <input
+                  ref={templateFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={handleBrowseTemplateFile}
+                  className="hidden"
+                  data-testid="party-badge-browse-input"
+                />
+                <button
+                  type="button"
+                  data-testid="party-badge-browse-btn"
+                  onClick={() => templateFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <FolderOpen className="w-4 h-4 text-[#0F1E3D]" />
+                  <span>ব্রাউজ করে ব্যাজ পরিবর্তন</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -935,7 +941,7 @@ export const ClassPartyBadgeView: React.FC = () => {
                   {templateFileName}
                 </p>
               </div>
-              {isCustomTemplate && (
+              {!readOnly && isCustomTemplate && (
                 <button
                   type="button"
                   onClick={handleResetDefaultTemplate}
@@ -995,12 +1001,13 @@ export const ClassPartyBadgeView: React.FC = () => {
             </div>
 
             {/* Optional Fine-Tuning for Custom Uploaded Templates */}
-            <div className="border-t border-slate-100 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAdjustPanel((v) => !v)}
-                className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 hover:text-[#0F1E3D] py-1.5 cursor-pointer"
-              >
+            {!readOnly && (
+              <div className="border-t border-slate-100 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAdjustPanel((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 hover:text-[#0F1E3D] py-1.5 cursor-pointer"
+                >
                 <span className="flex items-center gap-1.5">
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>নতুন টেমপ্লেটের ছবি/QR অবস্থান সমন্বয়</span>
@@ -1119,11 +1126,12 @@ export const ClassPartyBadgeView: React.FC = () => {
                     }}
                     className="text-xs text-[#0F1E3D] font-semibold hover:underline cursor-pointer"
                   >
-                    মাপ ডিফল্টে রিসেট করুন
+                  মাপ ডিফল্টে রিসেট করুন
                   </button>
                 </div>
               )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Student Filter & Checkbox List */}

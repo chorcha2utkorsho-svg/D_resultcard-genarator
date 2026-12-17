@@ -13,6 +13,7 @@ import {
   getDesignationMeta,
   isDeveloperOfficialAccount,
   isPrincipalAccount,
+  isTeacherReadOnlyAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from './src/utils/staffDesignations.ts';
@@ -130,10 +131,15 @@ function issueStaffSessionToken(accountId: string, role: 'official' | 'employee'
   return `${payload}.${sig}`;
 }
 
+const TEACHER_READ_ONLY_MESSAGE =
+  'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া এডিট বা সেভ করা যাবে না।';
+
 function verifyStaffSessionToken(
   req: express.Request,
   staffAccounts: any[]
-): { ok: true; accountId: string; role: 'official' | 'employee' } | { ok: false; message: string } {
+):
+  | { ok: true; accountId: string; role: 'official' | 'employee'; isTeacherReadOnly: boolean }
+  | { ok: false; message: string } {
   const authHeader = String(req.headers.authorization || '').trim();
   if (!authHeader.startsWith('Bearer ')) {
     return {
@@ -180,6 +186,7 @@ function verifyStaffSessionToken(
       ok: true,
       accountId: matched.id,
       role: matched.role === 'official' ? 'official' : 'employee',
+      isTeacherReadOnly: isTeacherReadOnlyAccount(matched),
     };
   } catch {
     return { ok: false, message: 'সেশন পার্স করা যায়নি।' };
@@ -1473,6 +1480,18 @@ async function startServer() {
   // POST save / synchronize complete school database
   app.post('/api/school-data', (req, res) => {
     try {
+      if (!memoryDb) loadDatabaseFromFile();
+      if (req.headers.authorization) {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const authCheck = verifyStaffSessionToken(req, accounts);
+        if (authCheck.ok && authCheck.isTeacherReadOnly) {
+          return res.status(403).json({
+            success: false,
+            code: 'TEACHER_READ_ONLY_MODE',
+            message: TEACHER_READ_ONLY_MESSAGE,
+          });
+        }
+      }
       const incoming = req.body;
       if (!incoming || typeof incoming !== 'object') {
         return res.status(400).json({ success: false, message: 'Invalid payload' });
@@ -5600,6 +5619,17 @@ async function startServer() {
   app.post('/api/attendance/daily', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
+      if (req.headers.authorization) {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const authCheck = verifyStaffSessionToken(req, accounts);
+        if (authCheck.ok && authCheck.isTeacherReadOnly) {
+          return res.status(403).json({
+            success: false,
+            code: 'TEACHER_READ_ONLY_MODE',
+            message: TEACHER_READ_ONLY_MESSAGE,
+          });
+        }
+      }
       const record = req.body?.record;
       if (!record || !record.id || !record.classId || !record.date) {
         return res.status(400).json({ success: false, message: 'Valid DailyAttendanceRecord required' });
@@ -5644,6 +5674,13 @@ async function startServer() {
           success: false,
           code: 'STAFF_AUTH_REQUIRED',
           message: authCheck.message,
+        });
+      }
+      if (authCheck.isTeacherReadOnly) {
+        return res.status(403).json({
+          success: false,
+          code: 'TEACHER_READ_ONLY_MODE',
+          message: TEACHER_READ_ONLY_MESSAGE,
         });
       }
 
@@ -6077,6 +6114,13 @@ async function startServer() {
           message: authCheck.message,
         });
       }
+      if (authCheck.isTeacherReadOnly) {
+        return res.status(403).json({
+          success: false,
+          code: 'TEACHER_READ_ONLY_MODE',
+          message: TEACHER_READ_ONLY_MESSAGE,
+        });
+      }
 
       const actor = accounts.find((a: any) => a && a.id === authCheck.accountId);
       const actorName = actor?.nameBn || (authCheck.role === 'official' ? 'অফিসিয়াল' : 'শিক্ষক');
@@ -6360,6 +6404,17 @@ async function startServer() {
   app.post('/api/student-tracking/action', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
+      if (req.headers.authorization) {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const authCheck = verifyStaffSessionToken(req, accounts);
+        if (authCheck.ok && authCheck.isTeacherReadOnly) {
+          return res.status(403).json({
+            success: false,
+            code: 'TEACHER_READ_ONLY_MODE',
+            message: TEACHER_READ_ONLY_MESSAGE,
+          });
+        }
+      }
       const { dailyEntry, event, profile, handwritingAssessment, studentId } = req.body || {};
       if (!dailyEntry && !event && !profile && !handwritingAssessment) {
         return res.status(400).json({ success: false, message: 'At least one student tracking payload is required' });
@@ -6464,6 +6519,17 @@ async function startServer() {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const { slips, actorRole, updatedBy } = req.body || {};
+      if (actorRole !== 'guardian' && req.headers.authorization) {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const authCheck = verifyStaffSessionToken(req, accounts);
+        if (authCheck.ok && authCheck.isTeacherReadOnly) {
+          return res.status(403).json({
+            success: false,
+            code: 'TEACHER_READ_ONLY_MODE',
+            message: TEACHER_READ_ONLY_MESSAGE,
+          });
+        }
+      }
       const list: any[] = Array.isArray(slips)
         ? slips
         : slips && typeof slips === 'object'
@@ -7492,6 +7558,17 @@ async function startServer() {
       if (!memoryDb) {
         loadDatabaseFromFile();
       }
+      if (req.headers.authorization) {
+        const accounts = ensureStarterStaffAccounts(memoryDb);
+        const authCheck = verifyStaffSessionToken(req, accounts);
+        if (authCheck.ok && authCheck.isTeacherReadOnly) {
+          return res.status(403).json({
+            success: false,
+            code: 'TEACHER_READ_ONLY_MODE',
+            message: TEACHER_READ_ONLY_MESSAGE,
+          });
+        }
+      }
       const {
         id,
         title,
@@ -7511,6 +7588,14 @@ async function startServer() {
         uploadedByRole,
         academicYear,
       } = req.body || {};
+
+      if (uploadedByRole === 'teacher') {
+        return res.status(403).json({
+          success: false,
+          code: 'TEACHER_READ_ONLY_MODE',
+          message: TEACHER_READ_ONLY_MESSAGE,
+        });
+      }
 
       if (!title || typeof title !== 'string' || !title.trim()) {
         return res.status(400).json({ success: false, message: 'মেটেরিয়ালের শিরোনাম আবশ্যক' });

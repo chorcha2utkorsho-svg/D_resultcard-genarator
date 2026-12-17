@@ -8,7 +8,6 @@ import {
   Eye,
   FileCheck2,
   Loader2,
-  Lock,
   MessageSquare,
   Printer,
   Radio,
@@ -115,6 +114,10 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
     selectedYear,
     reviewMarkEntrySubmissions,
     syncAcademicMarksFromServer,
+    forceServerSync,
+    cloudUser,
+    cloudPushAuthorized,
+    connectCloudSync,
     lastRemoteMarksUpdate,
   } = useSchool();
 
@@ -142,13 +145,28 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
   const handleManualRefresh = async () => {
     setIsManualRefreshing(true);
     try {
+      await forceServerSync();
       const ok = await syncAcademicMarksFromServer();
-      setFeedback({
-        ok,
-        text: ok
-          ? 'কেন্দ্রীয় সার্ভার থেকে সর্বশেষ মার্ক এন্ট্রি ও অনুমোদন তথ্য রিফ্রেশ হয়েছে।'
-          : 'সার্ভার থেকে এই মুহূর্তে নতুন তথ্য আনা যায়নি।',
-      });
+      if (!ok && !cloudUser?.emailVerified) {
+        setFeedback({
+          ok: false,
+          text: isPrincipal
+            ? 'লাইভ ক্লাউড থেকে ডেটা পেতে উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে প্রিন্সিপাল Gmail (contact.dlikonmodelacademy@gmail.com) দিয়ে সাইন ইন করুন।'
+            : 'লাইভ ক্লাউড থেকে ডেটা পেতে উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে অনুমোদিত Gmail দিয়ে সাইন ইন করুন।',
+        });
+      } else if (!ok && cloudUser?.emailVerified && cloudPushAuthorized === false) {
+        setFeedback({
+          ok: false,
+          text: `সাইন-ইন করা Gmail (${cloudUser.email}) এখনো স্টাফ তালিকায় অনুমোদিত নয় — অনুগ্রহ করে নির্ধারিত অফিশিয়াল Gmail দিয়ে যুক্ত হোন।`,
+        });
+      } else {
+        setFeedback({
+          ok,
+          text: ok
+            ? 'ক্লাউড ও কেন্দ্রীয় ডাটাবেস থেকে সর্বশেষ মার্ক এন্ট্রি ও অনুমোদন তথ্য রিফ্রেশ হয়েছে।'
+            : 'সার্ভার বা ক্লাউড থেকে এই মুহূর্তে নতুন তথ্য আনা যায়নি।',
+        });
+      }
     } finally {
       setIsManualRefreshing(false);
     }
@@ -540,9 +558,7 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
     }
   };
 
-  const canPrintActiveRow = Boolean(
-    activeInspectRow && (isPrincipal || activeInspectRow.status === 'approved')
-  );
+  const canPrintActiveRow = Boolean(activeInspectRow);
 
   const handlePrintVerificationSheet = () => {
     if (!activeInspectRow || !canPrintActiveRow || typeof document === 'undefined') return;
@@ -725,8 +741,8 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
             {isPrincipal
-              ? 'প্রতিটি শিক্ষকের নিজ নিজ ডিভাইস থেকে করা বিষয়ভিত্তিক মার্ক এন্ট্রির লাইভ অগ্রগতি এখানে অপেক্ষমান থাকবে। আপনি নম্বর পর্যবেক্ষণ করে মন্তব্যসহ Approve বা Disapprove করতে এবং প্রিন্ট/PDF ডাউনলোড করতে পারবেন।'
-              : 'সব শিক্ষকের বিষয়ভিত্তিক মার্ক এন্ট্রি ও প্রিন্সিপাল অনুমোদনের অবস্থা লাইভ দেখা যাচ্ছে। অধ্যক্ষ মহোদয় অনুমোদন (Approve) না দেওয়া পর্যন্ত রেজাল্ট কার্ড, ট্যাবুল্যাশন বা নম্বরপত্র প্রিন্ট/পিডিএফ লক থাকবে।'}
+              ? 'প্রতিটি শিক্ষকের বিষয়ভিত্তিক মার্ক এন্ট্রির লাইভ অগ্রগতি এখানে দেখতে পাবেন। আপনি নম্বর পর্যবেক্ষণ করে মন্তব্যসহ Approve বা Disapprove করতে এবং নম্বর যাচাই শিট প্রিন্ট/PDF ডাউনলোড করতে পারবেন।'
+              : 'সব শিক্ষকের বিষয়ভিত্তিক মার্ক এন্ট্রি ও প্রিন্সিপাল যাচাইয়ের অবস্থা লাইভ দেখা যাচ্ছে। সরাসরি রেজাল্ট কার্ড, ট্যাবুল্যাশন ও নম্বরপত্র প্রিন্ট/পিডিএফ ডাউনলোড সচল রয়েছে।'}
           </p>
         </div>
 
@@ -927,6 +943,30 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
         </div>
       </div>
 
+      {(!cloudUser?.emailVerified || cloudPushAuthorized === false) && (
+        <div className="px-4 py-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {!cloudUser?.emailVerified
+              ? isPrincipal
+                ? 'সকল ডিভাইস থেকে লাইভ মার্ক এন্ট্রি দেখতে ও অনুমোদন করতে অনুগ্রহ করে প্রিন্সিপাল Gmail (contact.dlikonmodelacademy@gmail.com) দিয়ে ক্লাউড সিঙ্ক চালু করুন।'
+                : 'সকল ডিভাইসের সাথে লাইভ মার্ক এন্ট্রি সিঙ্ক রাখতে উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে গুগল অ্যাকাউন্ট যুক্ত করুন।'
+              : `আপনার সাইন-ইন করা Gmail (${cloudUser.email}) এই মুহূর্তে অনুমোদিত স্টাফ তালিকায় নেই — অনুগ্রহ করে নির্ধারিত Gmail দিয়ে যুক্ত হোন।`}
+          </span>
+          {!cloudUser?.emailVerified && (
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await connectCloudSync();
+                if (ok) await syncAcademicMarksFromServer();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer transition shrink-0"
+            >
+              এখনই ক্লাউড সিঙ্ক চালু করুন
+            </button>
+          )}
+        </div>
+      )}
+
       {feedback && (
         <div
           className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
@@ -982,8 +1022,6 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
                         badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
                       }
                     : MARK_SUBMISSION_STATUS_META[row.status];
-
-                const rowCanPrint = isPrincipal || row.status === 'approved';
 
                 return (
                   <tr key={row.key} className="hover:bg-slate-50/70 transition align-top">
@@ -1070,16 +1108,6 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
                             {isPrincipal ? 'পর্যবেক্ষণ ও সিদ্ধান্ত' : 'বিস্তারিত ও প্রিন্ট'}
                           </span>
                         </button>
-
-                        {!rowCanPrint && (
-                          <span
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold"
-                            title="অধ্যক্ষ অনুমোদন না করা পর্যন্ত প্রিন্ট/পিডিএফ লক করা আছে"
-                          >
-                            <Lock className="w-3 h-3 text-amber-700" />
-                            প্রিন্ট লক
-                          </span>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -1131,23 +1159,13 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
                   type="button"
                   onClick={handleDownloadVerificationPdf}
                   disabled={!canPrintActiveRow || isDownloadingPdf}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
-                    canPrintActiveRow
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                  }`}
-                  title={
-                    canPrintActiveRow
-                      ? 'পিডিএফ ডাউনলোড করুন'
-                      : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত পিডিএফ লক করা আছে'
-                  }
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
+                  title="পিডিএফ ডাউনলোড করুন"
                 >
                   {isDownloadingPdf ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : canPrintActiveRow ? (
-                    <Download className="w-3.5 h-3.5" />
                   ) : (
-                    <Lock className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5" />
                   )}
                   <span>পিডিএফ ডাউনলোড</span>
                 </button>
@@ -1156,22 +1174,10 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
                   type="button"
                   onClick={handlePrintVerificationSheet}
                   disabled={!canPrintActiveRow}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
-                    canPrintActiveRow
-                      ? 'bg-[#0F1E3D] hover:bg-[#172B54] text-white cursor-pointer'
-                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                  }`}
-                  title={
-                    canPrintActiveRow
-                      ? 'প্রিন্ট করুন'
-                      : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত প্রিন্ট লক করা আছে'
-                  }
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition bg-[#0F1E3D] hover:bg-[#172B54] text-white cursor-pointer"
+                  title="প্রিন্ট করুন"
                 >
-                  {canPrintActiveRow ? (
-                    <Printer className="w-3.5 h-3.5" />
-                  ) : (
-                    <Lock className="w-3.5 h-3.5" />
-                  )}
+                  <Printer className="w-3.5 h-3.5" />
                   <span>প্রিন্ট করুন</span>
                 </button>
 
@@ -1184,17 +1190,6 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
                 </button>
               </div>
             </div>
-
-            {/* Print Lock Warning Banner for Non-Principals */}
-            {!canPrintActiveRow && (
-              <div className="mx-5 mt-4 p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center gap-2.5">
-                <Lock className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>
-                  <strong>অধ্যক্ষ মহোদয়ের অনুমোদন প্রয়োজন:</strong> অধ্যক্ষ মহোদয় এই বিষয়ের নম্বর যাচাই করে{' '}
-                  <strong>অনুমোদন (Approve)</strong> না দেওয়া পর্যন্ত আপনার ড্যাশবোর্ড থেকে প্রিন্ট বা পিডিএফ ডাউনলোড করা যাবে না।
-                </span>
-              </div>
-            )}
 
             {feedback && (
               <div
@@ -1347,7 +1342,7 @@ export const MarkApprovalProgressSection: React.FC<MarkApprovalProgressSectionPr
                     <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                       <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>
-                        নিরাপত্তা নীতি: কেবল অধ্যক্ষ (প্রিন্সিপাল) মহোদয় মার্ক এন্ট্রি অনুমোদন বা প্রত্যাখ্যান করতে পারেন। অনুমোদন হলেই প্রিন্ট ও PDF আনলক হবে।
+                        নিরাপত্তা নীতি: কেবল অধ্যক্ষ (প্রিন্সিপাল) মহোদয় মার্ক এন্ট্রি অনুমোদন বা সংশোধনের নির্দেশনা যুক্ত করতে পারেন; তবে সরাসরি প্রিন্ট ও PDF ডাউনলোড সচল রয়েছে।
                       </span>
                     </div>
                   </div>

@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
   Loader2,
   MessageSquare,
   Printer,
@@ -15,7 +16,6 @@ import {
   ToggleRight,
   User,
   Users,
-  Lock,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { FinalMeritSlipCard } from './FinalMeritSlipCard';
@@ -33,9 +33,13 @@ import { evaluateFinalMeritApprovalForPrint } from '../utils/markApproval';
 
 interface FinalMeritSlipViewProps {
   isPrincipal?: boolean;
+  readOnly?: boolean;
 }
 
-export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrincipal = false }) => {
+export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({
+  isPrincipal = false,
+  readOnly = false,
+}) => {
   const {
     schoolInfo,
     staffAccounts,
@@ -324,7 +328,7 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
     ]
   );
 
-  const canPrintOrDownload = Boolean(isPrincipal || approvalSummary.isApprovedForPrint);
+  const canPrintOrDownload = true;
 
   const handleDownloadPdf = async () => {
     if (!livePreviewSummary || !canPrintOrDownload) return;
@@ -368,97 +372,86 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleSaveCurrent()}
-              disabled={isSaving || !activeSummary}
-              className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-700 hover:bg-indigo-800 text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
-            >
-              {isSaving ? (
-                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4 mr-1.5" />
-              )}
-              তথ্য সংরক্ষণ ও সিঙ্ক করুন
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => void handleSaveCurrent()}
+                disabled={isSaving || !activeSummary}
+                className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-700 hover:bg-indigo-800 text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4 mr-1.5" />
+                )}
+                তথ্য সংরক্ষণ ও সিঙ্ক করুন
+              </button>
+            )}
 
             <button
               type="button"
               onClick={handleDownloadPdf}
-              disabled={!canPrintOrDownload || isExportingPdf || !livePreviewSummary}
-              className={`inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold shadow-xs transition ${
-                canPrintOrDownload
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer'
-                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              }`}
-              title={
-                canPrintOrDownload
-                  ? 'পিডিএফ ডাউনলোড'
-                  : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত পিডিএফ ডাউনলোড লক করা আছে'
-              }
+              disabled={isExportingPdf || !livePreviewSummary}
+              className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold shadow-xs transition bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
+              title="পিডিএফ ডাউনলোড"
             >
               {isExportingPdf ? (
                 <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-              ) : canPrintOrDownload ? (
-                <Download className="w-4 h-4 mr-1.5" />
               ) : (
-                <Lock className="w-4 h-4 mr-1.5" />
+                <Download className="w-4 h-4 mr-1.5" />
               )}
               পিডিএফ ডাউনলোড
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                if (canPrintOrDownload) window.print();
-              }}
-              disabled={!canPrintOrDownload || !livePreviewSummary}
-              className={`inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition ${
-                canPrintOrDownload
-                  ? 'bg-slate-900 hover:bg-black text-white disabled:opacity-50 cursor-pointer'
-                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              }`}
-              title={
-                canPrintOrDownload
-                  ? 'প্রিন্ট করুন'
-                  : 'অধ্যক্ষ অনুমোদন না দেওয়া পর্যন্ত প্রিন্ট লক করা আছে'
-              }
+              onClick={() => window.print()}
+              disabled={!livePreviewSummary}
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition bg-slate-900 hover:bg-black text-white disabled:opacity-50 cursor-pointer"
+              title="প্রিন্ট করুন"
             >
-              {canPrintOrDownload ? (
-                <Printer className="w-4 h-4 mr-1.5" />
-              ) : (
-                <Lock className="w-4 h-4 mr-1.5" />
-              )}
+              <Printer className="w-4 h-4 mr-1.5" />
               প্রিন্ট করুন
             </button>
           </div>
         </div>
 
-        {/* Principal Approval Lock Banner */}
+        {readOnly && (
+          <div className="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-950 flex items-center gap-2">
+            <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              শুধুমাত্র দেখুন (View-Only): অফিস পিসিতে সংরক্ষিত মেধাক্রম পত্র ও নম্বর এখানে দেখতে পারবেন; শিক্ষক আইডি থেকে সম্পাদনা বন্ধ রাখা হয়েছে।
+            </span>
+          </div>
+        )}
+
+        {/* Principal Verification Status Banner (Non-blocking — Print & PDF always unlocked) */}
         <div
           className={`px-4 py-2.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
             approvalSummary.isApprovedForPrint
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : isPrincipal
-              ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
-              : 'bg-amber-50 border-amber-300 text-amber-950'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-950'
           }`}
         >
           <div className="flex items-start gap-2">
-            {approvalSummary.isApprovedForPrint ? (
-              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            ) : (
-              <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            )}
+            <ShieldCheck
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                approvalSummary.isApprovedForPrint ? 'text-emerald-700' : 'text-indigo-700'
+              }`}
+            />
             <div>
               <div className="font-bold">
                 {approvalSummary.isApprovedForPrint
-                  ? 'অধ্যক্ষ মহোদয় কর্তৃক অনুমোদিত — মেধাক্রম পত্র প্রিন্ট ও PDF সচল'
+                  ? 'অধ্যক্ষ মহোদয় কর্তৃক অনুমোদিত — সরাসরি প্রিন্ট ও পিডিএফ ডাউনলোড সচল'
                   : isPrincipal
-                  ? 'অধ্যক্ষ প্রিভিউ মোড — আপনি প্রিন্ট/PDF করতে পারবেন (অন্য ড্যাশবোর্ডে এখনো লক করা)'
-                  : 'অধ্যক্ষ মহোদয়ের অনুমোদন প্রয়োজন — অনুমোদন না পাওয়া পর্যন্ত প্রিন্ট ও PDF লক করা আছে'}
+                  ? 'সরাসরি প্রিন্ট ও পিডিএফ ডাউনলোড সচল রয়েছে (অধ্যক্ষ পর্যবেক্ষণ)'
+                  : 'সরাসরি প্রিন্ট ও পিডিএফ ডাউনলোড সচল রয়েছে'}
               </div>
-              <div className="mt-0.5">{approvalSummary.statusMessageBn}</div>
+              <div className="mt-0.5">
+                {approvalSummary.isApprovedForPrint
+                  ? approvalSummary.statusMessageBn
+                  : 'অনুমোদন ছাড়াই এখন সরাসরি প্রিন্ট ও পিডিএফ ডাউনলোড করতে পারবেন।'}
+              </div>
             </div>
           </div>
           <div className="text-[11px] font-bold tabular-nums shrink-0">
@@ -597,15 +590,17 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                     {activeSummary.student.nameBn} (রোল {toBengaliRoll(activeSummary.student.roll)}) — নম্বর ও প্রমোশন ইনপুট
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleResetOverrides}
-                  className="inline-flex items-center text-[11px] font-bold text-slate-600 hover:text-indigo-700 cursor-pointer"
-                  title="স্বয়ংক্রিয় হিসাবে ফিরে যান"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                  অটো হিসাবে ফিরুন
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={handleResetOverrides}
+                    className="inline-flex items-center text-[11px] font-bold text-slate-600 hover:text-indigo-700 cursor-pointer"
+                    title="স্বয়ংক্রিয় হিসাবে ফিরে যান"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                    অটো হিসাবে ফিরুন
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -618,12 +613,13 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={sem1Draft}
                     onChange={(e) => setSem1Draft(e.target.value)}
                     placeholder={
                       activeSummary.sem1Auto !== null ? String(activeSummary.sem1Auto) : 'নম্বর লিখুন'
                     }
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
 
@@ -636,12 +632,13 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={sem2Draft}
                     onChange={(e) => setSem2Draft(e.target.value)}
                     placeholder={
                       activeSummary.sem2Auto !== null ? String(activeSummary.sem2Auto) : 'নম্বর লিখুন'
                     }
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
 
@@ -654,12 +651,13 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={sem3Draft}
                     onChange={(e) => setSem3Draft(e.target.value)}
                     placeholder={
                       activeSummary.sem3Auto !== null ? String(activeSummary.sem3Auto) : 'নম্বর লিখুন'
                     }
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
 
@@ -678,10 +676,11 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={meritDraft}
                     onChange={(e) => setMeritDraft(e.target.value)}
                     placeholder={`অটো: ${activeSummary.autoMeritPositionBn}`}
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
 
@@ -691,10 +690,11 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={nextClassDraft}
                     onChange={(e) => setNextClassDraft(e.target.value)}
                     placeholder={getNextClassLabelBn(selectedClassId, classes)}
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
 
@@ -704,10 +704,11 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={nextRollDraft}
                     onChange={(e) => setNextRollDraft(e.target.value)}
                     placeholder={`অটো: ${activeSummary.autoNextRollBn || 'রোল লিখুন'}`}
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
 
@@ -717,10 +718,11 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                   </label>
                   <input
                     type="text"
+                    disabled={readOnly}
                     value={issueDateDraft}
                     onChange={(e) => setIssueDateDraft(e.target.value)}
                     placeholder="যেমন: ৩১ ডিসেম্বর ২০২৬"
-                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5"
+                    className="w-full text-sm font-semibold border border-slate-300 rounded-lg px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600"
                   />
                 </div>
               </div>
@@ -735,38 +737,41 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  প্রস্তুতকৃত কমন মন্তব্য থেকে বাছাই করুন
-                </label>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      setTeacherCommentDraft(e.target.value);
-                    }
-                  }}
-                  className="w-full text-xs font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50"
-                >
-                  <option value="">-- একটি কমন মন্তব্য নির্বাচন করুন --</option>
-                  {COMMON_TEACHER_REMARKS_BN.map((remark, idx) => (
-                    <option key={idx} value={remark}>
-                      {remark}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {!readOnly && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    প্রস্তুতকৃত কমন মন্তব্য থেকে বাছাই করুন
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setTeacherCommentDraft(e.target.value);
+                      }
+                    }}
+                    className="w-full text-xs font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50"
+                  >
+                    <option value="">-- একটি কমন মন্তব্য নির্বাচন করুন --</option>
+                    {COMMON_TEACHER_REMARKS_BN.map((remark, idx) => (
+                      <option key={idx} value={remark}>
+                        {remark}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  অথবা শিক্ষকের নিজস্ব মন্তব্য লিখুন / সম্পাদনা করুন
+                  {readOnly ? 'শিক্ষকের মন্তব্য' : 'অথবা শিক্ষকের নিজস্ব মন্তব্য লিখুন / সম্পাদনা করুন'}
                 </label>
                 <textarea
                   rows={2}
+                  disabled={readOnly}
                   value={teacherCommentDraft}
                   onChange={(e) => setTeacherCommentDraft(e.target.value)}
                   placeholder="শিক্ষার্থীর সার্বিক অগ্রগতি ও পরামর্শ সম্পর্কে মন্তব্য লিখুন..."
-                  className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-500"
+                  className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-700"
                 />
               </div>
 
@@ -783,28 +788,30 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleGuardianActive()}
-                    disabled={isSaving}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shrink-0 ${
-                      guardianEnabledDraft
-                        ? 'bg-emerald-700 border-emerald-800 text-white'
-                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    {guardianEnabledDraft ? (
-                      <>
-                        <ToggleRight className="w-4 h-4" />
-                        <span>সক্রিয় আছে</span>
-                      </>
-                    ) : (
-                      <>
-                        <ToggleLeft className="w-4 h-4" />
-                        <span>সক্রিয় করুন</span>
-                      </>
-                    )}
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleGuardianActive()}
+                      disabled={isSaving}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer shrink-0 ${
+                        guardianEnabledDraft
+                          ? 'bg-emerald-700 border-emerald-800 text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {guardianEnabledDraft ? (
+                        <>
+                          <ToggleRight className="w-4 h-4" />
+                          <span>সক্রিয় আছে</span>
+                        </>
+                      ) : (
+                        <>
+                          <ToggleLeft className="w-4 h-4" />
+                          <span>সক্রিয় করুন</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
 
                 {/* Whole-class quick activation buttons */}
@@ -813,24 +820,26 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
                     <Users className="w-3.5 h-3.5 text-slate-500" />
                     পুরো শ্রেণি: {toBengaliNumber(classGuardianEnabledCount)}/{toBengaliNumber(summaries.length)} সক্রিয়
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={isBulkToggling || summaries.length === 0}
-                      onClick={() => void handleBulkToggleGuardian(true)}
-                      className="px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      সকলকে সক্রিয় করুন
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBulkToggling || summaries.length === 0}
-                      onClick={() => void handleBulkToggleGuardian(false)}
-                      className="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      বন্ধ করুন
-                    </button>
-                  </div>
+                  {!readOnly && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isBulkToggling || summaries.length === 0}
+                        onClick={() => void handleBulkToggleGuardian(true)}
+                        className="px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        সকলকে সক্রিয় করুন
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBulkToggling || summaries.length === 0}
+                        onClick={() => void handleBulkToggleGuardian(false)}
+                        className="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        বন্ধ করুন
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -851,7 +860,7 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({ isPrinci
             isPrintMode={false}
             onDownloadPdf={handleDownloadPdf}
             isExportingPdf={isExportingPdf}
-            onPhotoUpload={handlePhotoUpload}
+            onPhotoUpload={readOnly ? undefined : handlePhotoUpload}
           />
         ) : (
           <div className="no-print bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-500">

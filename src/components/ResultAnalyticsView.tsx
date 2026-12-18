@@ -34,7 +34,12 @@ import {
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { toBengaliNumber, toBengaliOrdinal, toBengaliRoll } from '../utils/bengali';
-import { CalculatedStudentResult, SchoolClass } from '../types';
+import { CalculatedStudentResult } from '../types';
+import {
+  computeCombinedAnnualAnalyticsForClass,
+  inferTermEffectiveFullMarks,
+} from '../utils/finalMeritSlip';
+import { roundMarkClean } from '../utils/examRecordsMerge';
 
 interface ResultAnalyticsViewProps {
   onBackToCards?: () => void;
@@ -61,7 +66,9 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
   const {
     schoolInfo,
     classes,
+    students,
     examTerms,
+    finalMeritSlips,
     selectedYear,
     setSelectedYear,
     selectedExamId,
@@ -74,11 +81,15 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
   } = useSchool();
 
   const [activeTab, setActiveTab] = useState<'current_class' | 'cross_class' | 'term_trends'>('current_class');
+  const [annualPolicy, setAnnualPolicy] = useState<'combined' | 'annual_only'>('combined');
+
+  const isAnnualExamSelected = selectedExamId === 'term_annual';
+  const useCombinedPolicy = isAnnualExamSelected && annualPolicy === 'combined';
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const currentExam = examTerms.find((e) => e.id === selectedExamId) || examTerms[0];
 
-  // 1. Current Class Calculated Results (only students with entered marks for analytics)
+  // 1. Current Class Calculated Results (single selected exam)
   const rawClassResults: CalculatedStudentResult[] = useMemo(() => {
     return getCalculatedResultsForClass(
       selectedClassId,
@@ -96,29 +107,97 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
     );
   }, [rawClassResults]);
 
+  // Combined 3-Term Annual Analytics (matches চূড়ান্ত মেধাক্রম ও প্রমোশন পত্র policy)
+  const combinedAnnualData = useMemo(() => {
+    return computeCombinedAnnualAnalyticsForClass({
+      students,
+      classId: selectedClassId,
+      section: selectedSection,
+      academicYear: selectedYear,
+      classes,
+      finalMeritSlips,
+      getCalculatedResultsForClass,
+    });
+  }, [
+    students,
+    selectedClassId,
+    selectedSection,
+    selectedYear,
+    classes,
+    finalMeritSlips,
+    getCalculatedResultsForClass,
+  ]);
+
+  const isCombinedActiveWithData = useCombinedPolicy && combinedAnnualData.items.length > 0;
+
+  const singleTermEffectiveFull = useMemo(() => {
+    const rawFull = currentClassResults[0]?.totalFullMarks || 0;
+    const maxObtained = Math.max(0, ...currentClassResults.map((r) => r.grandTotalObtained));
+    return inferTermEffectiveFullMarks(rawFull, maxObtained);
+  }, [currentClassResults]);
+
+  // Unified Analytics Rows used by KPIs, Score Brackets, Grade Breakdown, Pass/Fail, Top 5 Rankers
+  const unifiedAnalyticsRows = useMemo(() => {
+    if (isCombinedActiveWithData) {
+      return combinedAnnualData.items.map((item) => ({
+        student: item.student,
+        gpa: item.gpa,
+        overallGrade: item.overallGrade,
+        isPassed: item.isPassed,
+        grandTotalObtained: item.grandTotalObtained,
+        totalFullMarks: item.combinedFullMarks,
+        percentage: item.percentage,
+        meritPosition: item.meritPosition,
+        meritPositionDisplay: item.meritPositionDisplay,
+        sem1Value: item.sem1Value,
+        sem2Value: item.sem2Value,
+        sem3Value: item.sem3Value,
+      }));
+    }
+    return currentClassResults.map((r) => {
+      const effFull = singleTermEffectiveFull || r.totalFullMarks || 100;
+      const pct = effFull > 0 ? Number(Math.min(100, (r.grandTotalObtained / effFull) * 100).toFixed(1)) : 0;
+      return {
+        student: r.student,
+        gpa: r.gpa,
+        overallGrade: r.overallGrade,
+        isPassed: r.isPassed,
+        grandTotalObtained: r.grandTotalObtained,
+        totalFullMarks: effFull,
+        percentage: pct,
+        meritPosition: r.meritPosition,
+        meritPositionDisplay: r.meritPositionBn,
+        sem1Value: r.sem1TotalObtained ?? null,
+        sem2Value: r.sem2TotalObtained ?? null,
+        sem3Value: r.sem3TotalObtained ?? null,
+      };
+    });
+  }, [isCombinedActiveWithData, combinedAnnualData.items, currentClassResults, singleTermEffectiveFull]);
+
   const isTotalMarksOnlyExam = useMemo(
     () => currentClassResults.length > 0 && currentClassResults.every((r) => r.isTotalMarksOnly),
     [currentClassResults]
   );
 
   // Overall Class Stats
-  const totalStudents = currentClassResults.length;
-  const passedStudents = currentClassResults.filter((r) => r.isPassed).length;
+  const totalStudents = unifiedAnalyticsRows.length;
+  const passedStudents = unifiedAnalyticsRows.filter((r) => r.isPassed).length;
   const failedStudents = totalStudents - passedStudents;
   const passRate = totalStudents > 0 ? Number(((passedStudents / totalStudents) * 100).toFixed(1)) : 0;
   const failRate = totalStudents > 0 ? Number((100 - passRate).toFixed(1)) : 0;
 
   const avgGpa = totalStudents > 0
-    ? Number((currentClassResults.reduce((sum, r) => sum + r.gpa, 0) / totalStudents).toFixed(2))
+    ? Number((unifiedAnalyticsRows.reduce((sum, r) => sum + r.gpa, 0) / totalStudents).toFixed(2))
     : 0;
 
   const avgTotalMarks = totalStudents > 0
-    ? Number((currentClassResults.reduce((sum, r) => sum + r.grandTotalObtained, 0) / totalStudents).toFixed(1))
+    ? Number((unifiedAnalyticsRows.reduce((sum, r) => sum + r.grandTotalObtained, 0) / totalStudents).toFixed(1))
     : 0;
 
-  const topStudent = currentClassResults.length > 0
-    ? currentClassResults.reduce((prev, curr) => (curr.grandTotalObtained > prev.grandTotalObtained ? curr : prev))
-    : null;
+  const topStudent = useMemo(() => {
+    if (unifiedAnalyticsRows.length === 0) return null;
+    return [...unifiedAnalyticsRows].sort((a, b) => a.meritPosition - b.meritPosition)[0];
+  }, [unifiedAnalyticsRows]);
 
   // 2. Pass vs Fail Pie Chart Data
   const passFailData = useMemo(() => {
@@ -134,7 +213,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
     const grades = ['A+', 'A', 'A-', 'B', 'C', 'D', 'F'];
     const counts: Record<string, number> = { 'A+': 0, 'A': 0, 'A-': 0, 'B': 0, 'C': 0, 'D': 0, 'F': 0 };
 
-    currentClassResults.forEach((r) => {
+    unifiedAnalyticsRows.forEach((r) => {
       const g = r.overallGrade || 'F';
       if (counts[g] !== undefined) {
         counts[g]++;
@@ -149,9 +228,9 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
       percentage: totalStudents > 0 ? Number(((counts[grade] / totalStudents) * 100).toFixed(1)) : 0,
       fill: GRADE_COLORS[grade] || '#64748b',
     }));
-  }, [currentClassResults, totalStudents]);
+  }, [unifiedAnalyticsRows, totalStudents]);
 
-  // 4. Subject-Specific Averages & Highest
+  // 4. Subject-Specific Averages & Highest (Annual subject breakdown)
   const subjectAveragesData = useMemo(() => {
     if (!currentClass?.defaultSubjects || currentClassResults.length === 0) return [];
 
@@ -165,7 +244,6 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
         if (sRow && sRow.totalObtained !== null && sRow.totalObtained !== undefined) {
           marksList.push(sRow.totalObtained);
           evaluatedCount++;
-          // Pass mark standard 33%
           if (sRow.totalObtained >= Math.ceil(sub.fullMarks * 0.33)) {
             passedCount++;
           }
@@ -210,8 +288,8 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
       { range: '৩৩% এর কম (F)', count: 0, color: '#ef4444' },
     ];
 
-    currentClassResults.forEach((r) => {
-      const pct = r.totalFullMarks > 0 ? (r.grandTotalObtained / r.totalFullMarks) * 100 : 0;
+    unifiedAnalyticsRows.forEach((r) => {
+      const pct = r.percentage;
       if (pct >= 80) brackets[0].count++;
       else if (pct >= 70) brackets[1].count++;
       else if (pct >= 60) brackets[2].count++;
@@ -221,11 +299,46 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
     });
 
     return brackets;
-  }, [currentClassResults]);
+  }, [unifiedAnalyticsRows]);
 
-  // 6. Cross-Class Performance Comparison Data (Across all classes for selected exam)
+  // 6. Cross-Class Performance Comparison Data (Follows Combined 3-Term policy when Annual Combined active)
   const crossClassData = useMemo(() => {
     return classes.map((cls) => {
+      if (useCombinedPolicy) {
+        const combined = computeCombinedAnnualAnalyticsForClass({
+          students,
+          classId: cls.id,
+          section: '',
+          academicYear: selectedYear,
+          classes,
+          finalMeritSlips,
+          getCalculatedResultsForClass,
+        });
+        const total = combined.items.length;
+        const passed = combined.items.filter((r) => r.isPassed).length;
+        const cPassRate = total > 0 ? Number(((passed / total) * 100).toFixed(1)) : 0;
+        const cAvgGpa =
+          total > 0
+            ? Number((combined.items.reduce((sum, r) => sum + r.gpa, 0) / total).toFixed(2))
+            : 0;
+        const cAvgMarks =
+          total > 0
+            ? roundMarkClean(combined.items.reduce((sum, r) => sum + r.grandTotalObtained, 0) / total)
+            : 0;
+
+        return {
+          classId: cls.id,
+          className: cls.nameBn,
+          shortName: cls.nameBn.replace(' শ্রেণি', ''),
+          totalStudents: total,
+          passedStudents: passed,
+          failedStudents: total - passed,
+          passRate: cPassRate,
+          avgGpa: cAvgGpa,
+          avgMarks: cAvgMarks,
+        };
+      }
+
       const results = getCalculatedResultsForClass(cls.id, '', selectedExamId, selectedYear);
       const evaluated = results.filter(
         (r) =>
@@ -238,6 +351,9 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
       const cAvgGpa = total > 0
         ? Number((evaluated.reduce((sum, r) => sum + r.gpa, 0) / total).toFixed(2))
         : 0;
+      const cAvgMarks = total > 0
+        ? roundMarkClean(evaluated.reduce((sum, r) => sum + r.grandTotalObtained, 0) / total)
+        : 0;
 
       return {
         classId: cls.id,
@@ -248,9 +364,10 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
         failedStudents: total - passed,
         passRate: cPassRate,
         avgGpa: cAvgGpa,
+        avgMarks: cAvgMarks,
       };
     }).filter((c) => c.totalStudents > 0);
-  }, [classes, selectedExamId, selectedYear, getCalculatedResultsForClass]);
+  }, [classes, students, finalMeritSlips, useCombinedPolicy, selectedExamId, selectedYear, getCalculatedResultsForClass]);
 
   // 7. Exam Term Trends for Current Class (Term 1 vs Term 2 vs Annual)
   const examTermTrendsData = useMemo(() => {
@@ -270,8 +387,15 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
       const tAvgMarks = total > 0
         ? Math.round(evaluated.reduce((sum, r) => sum + r.grandTotalObtained, 0) / total)
         : 0;
-      const tAvgPct = total > 0
-        ? Number((evaluated.reduce((sum, r) => sum + r.averageMarks, 0) / total).toFixed(1))
+      const maxTermMarks = Math.max(0, ...evaluated.map((r) => r.grandTotalObtained));
+      const effFull = inferTermEffectiveFullMarks(evaluated[0]?.totalFullMarks || 0, maxTermMarks);
+      const tAvgPct = total > 0 && effFull > 0
+        ? Number(
+            (
+              evaluated.reduce((sum, r) => sum + Math.min(100, (r.grandTotalObtained / effFull) * 100), 0) /
+              total
+            ).toFixed(1)
+          )
         : 0;
 
       return {
@@ -288,12 +412,12 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
     });
   }, [examTerms, selectedClassId, selectedSection, selectedYear, getCalculatedResultsForClass]);
 
-  // Top 5 Merit Students
+  // Top 5 Merit Students (follows 3-exam combined policy when Annual Combined active)
   const topMeritStudents = useMemo(() => {
-    return [...currentClassResults]
+    return [...unifiedAnalyticsRows]
       .sort((a, b) => a.meritPosition - b.meritPosition)
       .slice(0, 5);
-  }, [currentClassResults]);
+  }, [unifiedAnalyticsRows]);
 
   return (
     <div className="space-y-6">
@@ -309,7 +433,11 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
               ফলাফল ও পারফরম্যান্স অ্যানালিটিক্স
             </h1>
             <p className="text-xs sm:text-sm text-indigo-200 mt-1 max-w-2xl">
-              {schoolInfo.name} • {currentClass?.nameBn || ''} • {currentExam?.nameBn || ''} ({selectedYear})
+              {schoolInfo.name} • {currentClass?.nameBn || ''} •{' '}
+              {isCombinedActiveWithData
+                ? 'বার্ষিক ও ৩-পরীক্ষা সমন্বিত চূড়ান্ত নীতি'
+                : currentExam?.nameBn || ''}{' '}
+              ({selectedYear})
             </p>
           </div>
 
@@ -390,7 +518,7 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
       </div>
 
       {/* FILTER BAR */}
-      <div className="bg-white p-4 rounded-xl shadow-xs border border-slate-200">
+      <div className="bg-white p-4 rounded-xl shadow-xs border border-slate-200 space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">পরীক্ষা</label>
@@ -448,6 +576,44 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
             </select>
           </div>
         </div>
+
+        {isAnnualExamSelected && (
+          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-slate-700">
+              <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>মেধাক্রম ও অ্যানালিটিক্স নীতি: </strong>
+                {useCombinedPolicy
+                  ? '১ম সাময়িক + ২য় সাময়িক + বার্ষিক (৩ পরীক্ষার সর্বমোট নম্বরের ভিত্তিতে চূড়ান্ত মেধাক্রম ও রেঞ্জ)'
+                  : 'শুধুমাত্র একক বার্ষিক পরীক্ষার নম্বরের ভিত্তিতে'}
+              </span>
+            </div>
+            <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setAnnualPolicy('combined')}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                  annualPolicy === 'combined'
+                    ? 'bg-indigo-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ৩-পরীক্ষা সমন্বিত (চূড়ান্ত নীতি)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnnualPolicy('annual_only')}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                  annualPolicy === 'annual_only'
+                    ? 'bg-indigo-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                শুধু বার্ষিক পরীক্ষা
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ===================================================================== */}
@@ -490,12 +656,15 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                 <Award className="w-5 h-5" />
               </div>
               <div>
-                <div className="text-xs text-slate-500 font-medium">শ্রেণি গড় জিপিএ (GPA)</div>
+                <div className="text-xs text-slate-500 font-medium">
+                  {isCombinedActiveWithData ? 'সমন্বিত গড় জিপিএ' : 'শ্রেণি গড় জিপিএ (GPA)'}
+                </div>
                 <div className="text-xl font-extrabold text-indigo-900 font-serif">
                   {toBengaliNumber(avgGpa.toFixed(2))}
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  গড় নম্বর: {toBengaliNumber(avgTotalMarks)}
+                  {isCombinedActiveWithData ? '৩-পরীক্ষায় গড় সর্বমোট: ' : 'গড় নম্বর: '}
+                  {toBengaliNumber(avgTotalMarks)}
                 </div>
               </div>
             </div>
@@ -505,13 +674,18 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                 <Trophy className="w-5 h-5" />
               </div>
               <div className="truncate">
-                <div className="text-xs text-slate-500 font-medium">সর্বোচ্চ মেধাক্রম (১ম)</div>
+                <div className="text-xs text-slate-500 font-medium">
+                  {isCombinedActiveWithData ? 'চূড়ান্ত মেধাক্রম (১ম)' : 'সর্বোচ্চ মেধাক্রম (১ম)'}
+                </div>
                 <div className="text-sm font-bold text-amber-900 truncate">
                   {topStudent ? topStudent.student.nameBn : 'তথ্য নেই'}
                 </div>
                 {topStudent && (
-                  <div className="text-[11px] text-slate-400">
-                    রোল: {toBengaliRoll(topStudent.student.roll)} | GPA {toBengaliNumber(topStudent.gpa.toFixed(2))}
+                  <div className="text-[11px] text-slate-500 tabular-nums">
+                    রোল: {toBengaliRoll(topStudent.student.roll)} |{' '}
+                    {isCombinedActiveWithData
+                      ? `সর্বমোট: ${toBengaliNumber(topStudent.grandTotalObtained)}`
+                      : `GPA ${toBengaliNumber(topStudent.gpa.toFixed(2))}`}
                   </div>
                 )}
               </div>
@@ -815,7 +989,9 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                     নম্বর রেঞ্জ বণ্টন (Score Brackets)
                   </h3>
                   <p className="text-[11px] text-slate-400 mb-4">
-                    শতকরা নম্বরের ভিত্তিতে শিক্ষার্থীর অবস্থান
+                    {isCombinedActiveWithData
+                      ? '৩টি পরীক্ষার সমন্বিত মোট নম্বরের শতকরা হার অনুযায়ী অবস্থান'
+                      : 'শতকরা নম্বরের ভিত্তিতে শিক্ষার্থীর অবস্থান'}
                   </p>
 
                   <div className="space-y-3">
@@ -848,14 +1024,19 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                       <div>
                         <h3 className="text-sm font-bold text-slate-900 font-serif flex items-center">
                           <Trophy className="w-4 h-4 mr-1.5 text-amber-500" />
-                          শীর্ষ ৫ মেধাক্রম শিক্ষার্থী (Top 5 Rankers)
+                          {isCombinedActiveWithData
+                            ? 'শীর্ষ ৫ চূড়ান্ত মেধাক্রম শিক্ষার্থী (৩ পরীক্ষা সমন্বিত)'
+                            : 'শীর্ষ ৫ মেধাক্রম শিক্ষার্থী (Top 5 Rankers)'}
                         </h3>
                         <p className="text-[11px] text-slate-400">
-                          {currentClass?.nameBn || ''} - সর্বোচ্চ নম্বর ও জিপিএ প্রাপ্ত শিক্ষার্থী
+                          {currentClass?.nameBn || ''} —{' '}
+                          {isCombinedActiveWithData
+                            ? '১ম, ২য় ও বার্ষিক পরীক্ষার সর্বমোট নম্বরের ভিত্তিতে চূড়ান্ত মেধাক্রম'
+                            : 'সর্বোচ্চ নম্বর ও জিপিএ প্রাপ্ত শিক্ষার্থী'}
                         </p>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                        মেধা তালিকা
+                        {isCombinedActiveWithData ? 'চূড়ান্ত মেধা তালিকা' : 'মেধা তালিকা'}
                       </span>
                     </div>
 
@@ -865,32 +1046,55 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                         return (
                           <div
                             key={res.student.id}
-                            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-indigo-200 bg-slate-50/50 hover:bg-indigo-50/20 transition"
+                            className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-100 hover:border-indigo-200 bg-slate-50/50 hover:bg-indigo-50/20 transition"
                           >
-                            <div className="flex items-center space-x-3">
+                            <div className="flex items-center space-x-3 min-w-0">
                               <div
-                                className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs text-white shadow-xs"
+                                className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0"
                                 style={{ backgroundColor: medalColors[idx] || '#64748b' }}
                               >
-                                {toBengaliOrdinal(idx + 1)}
+                                {res.meritPositionDisplay || toBengaliOrdinal(idx + 1)}
                               </div>
-                              <div>
-                                <div className="text-xs font-bold text-slate-900">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 truncate">
                                   {res.student.nameBn}
                                 </div>
-                                <div className="text-[11px] text-slate-400">
+                                <div className="text-[11px] text-slate-500">
                                   রোল: {toBengaliRoll(res.student.roll)} | শাখা: {res.student.section || 'ক'}
+                                  {isCombinedActiveWithData && (
+                                    <span className="hidden sm:inline text-slate-400">
+                                      {' '}
+                                      • (১ম: {res.sem1Value !== null ? toBengaliNumber(res.sem1Value) : '—'} + ২য়:{' '}
+                                      {res.sem2Value !== null ? toBengaliNumber(res.sem2Value) : '—'} + বার্ষিক:{' '}
+                                      {res.sem3Value !== null ? toBengaliNumber(res.sem3Value) : '—'})
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
 
-                            <div className="text-right">
-                              <div className="text-xs font-bold text-indigo-700">
-                                GPA {toBengaliNumber(res.gpa.toFixed(2))} ({res.overallGrade})
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                মোট: {toBengaliNumber(res.grandTotalObtained)} / {toBengaliNumber(res.totalFullMarks)}
-                              </div>
+                            <div className="text-right shrink-0 tabular-nums">
+                              {isCombinedActiveWithData ? (
+                                <>
+                                  <div className="text-xs font-extrabold text-indigo-800">
+                                    সর্বমোট: {toBengaliNumber(res.grandTotalObtained)} /{' '}
+                                    {toBengaliNumber(res.totalFullMarks)}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 font-medium">
+                                    GPA {toBengaliNumber(res.gpa.toFixed(2))} ({res.overallGrade}) ·{' '}
+                                    {toBengaliNumber(res.percentage)}%
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="text-xs font-bold text-indigo-700">
+                                    GPA {toBengaliNumber(res.gpa.toFixed(2))} ({res.overallGrade})
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    মোট: {toBengaliNumber(res.grandTotalObtained)} / {toBengaliNumber(res.totalFullMarks)}
+                                  </div>
+                                </>
+                              )}
                             </div>
                           </div>
                         );
@@ -899,7 +1103,9 @@ export const ResultAnalyticsView: React.FC<ResultAnalyticsViewProps> = ({
                   </div>
 
                   <p className="text-[11px] text-slate-400 mt-4 text-center">
-                    বিস্তারিত প্রোগ্রেস কার্ড প্রিন্ট করতে &quot;একক রেজাল্ট কার্ড&quot; অথবা &quot;ট্যাবুল্যাশন শিট&quot; দেখুন।
+                    {isCombinedActiveWithData
+                      ? 'এই মেধাক্রম "চূড়ান্ত মেধাক্রম পত্র"-এর ৩ পরীক্ষার সর্বমোট নম্বরের নীতির সাথে সম্পূর্ণ সামঞ্জস্যপূর্ণ।'
+                      : 'বিস্তারিত প্রোগ্রেস কার্ড প্রিন্ট করতে "একক রেজাল্ট কার্ড" অথবা "ট্যাবুল্যাশন শিট" দেখুন।'}
                   </p>
                 </div>
               </div>

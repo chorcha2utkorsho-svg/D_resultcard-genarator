@@ -6,6 +6,8 @@ import {
   StudentFinalMeritSlip,
 } from '../types';
 import {
+  calculateGrade,
+  getOverallGradeFromGpa,
   normalizeBengaliDigits,
   toBengaliNumber,
   toBengaliOrdinal,
@@ -349,4 +351,189 @@ export function computeClassFinalMeritSummaries(params: {
 export function formatSlipMarkDisplay(val: number | null): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '-';
   return toBengaliNumber(roundMarkClean(val));
+}
+
+export function inferTermEffectiveFullMarks(rawFullMarks: number, maxObtainedInClass: number): number {
+  const base = rawFullMarks > 0 ? rawFullMarks : 100;
+  if (maxObtainedInClass <= base) return base;
+  return Math.ceil(maxObtainedInClass / 50) * 50;
+}
+
+export interface CombinedAnnualStudentAnalytics {
+  student: Student;
+  sem1Value: number | null;
+  sem2Value: number | null;
+  sem3Value: number | null;
+  grandTotalObtained: number;
+  combinedFullMarks: number;
+  percentage: number;
+  gpa: number;
+  overallGrade: string;
+  isPassed: boolean;
+  meritPosition: number;
+  meritPositionDisplay: string;
+  annualResult: CalculatedStudentResult | null;
+}
+
+export function computeCombinedAnnualAnalyticsForClass(params: {
+  students: Student[];
+  classId: string;
+  section: string;
+  academicYear: string;
+  classes: SchoolClass[];
+  finalMeritSlips: Record<string, StudentFinalMeritSlip>;
+  getCalculatedResultsForClass: (
+    classId: string,
+    section: string,
+    examId: string,
+    academicYear: string
+  ) => CalculatedStudentResult[];
+}): {
+  items: CombinedAnnualStudentAnalytics[];
+  classCombinedFullMarks: number;
+  hasAnyTerm1: boolean;
+  hasAnyTerm2: boolean;
+  hasAnyTerm3: boolean;
+} {
+  const {
+    students,
+    classId,
+    section,
+    academicYear,
+    classes,
+    finalMeritSlips,
+    getCalculatedResultsForClass,
+  } = params;
+
+  const summaries = computeClassFinalMeritSummaries({
+    students,
+    classId,
+    section,
+    academicYear,
+    classes,
+    finalMeritSlips,
+    getCalculatedResultsForClass,
+  });
+
+  if (summaries.length === 0) {
+    return {
+      items: [],
+      classCombinedFullMarks: 0,
+      hasAnyTerm1: false,
+      hasAnyTerm2: false,
+      hasAnyTerm3: false,
+    };
+  }
+
+  const t1List = getCalculatedResultsForClass(classId, section, 'term_1', academicYear);
+  const t2List = getCalculatedResultsForClass(classId, section, 'term_2', academicYear);
+  const t3List = getCalculatedResultsForClass(classId, section, 'term_annual', academicYear);
+
+  const t1Map = new Map(t1List.map((r) => [r.student.id, r]));
+  const t2Map = new Map(t2List.map((r) => [r.student.id, r]));
+  const t3Map = new Map(t3List.map((r) => [r.student.id, r]));
+
+  const baseRawFull =
+    t3List[0]?.totalFullMarks || t2List[0]?.totalFullMarks || t1List[0]?.totalFullMarks || 0;
+
+  const maxSem1 = Math.max(0, ...summaries.map((s) => s.sem1Value ?? 0));
+  const maxSem2 = Math.max(0, ...summaries.map((s) => s.sem2Value ?? 0));
+  const maxSem3 = Math.max(0, ...summaries.map((s) => s.sem3Value ?? 0));
+
+  const hasAnyTerm1 = summaries.some((s) => s.sem1Value !== null);
+  const hasAnyTerm2 = summaries.some((s) => s.sem2Value !== null);
+  const hasAnyTerm3 = summaries.some((s) => s.sem3Value !== null);
+
+  const effFull1 = hasAnyTerm1
+    ? inferTermEffectiveFullMarks(t1List[0]?.totalFullMarks || baseRawFull, maxSem1)
+    : 0;
+  const effFull2 = hasAnyTerm2
+    ? inferTermEffectiveFullMarks(t2List[0]?.totalFullMarks || baseRawFull, maxSem2)
+    : 0;
+  const effFull3 = hasAnyTerm3
+    ? inferTermEffectiveFullMarks(t3List[0]?.totalFullMarks || baseRawFull, maxSem3)
+    : 0;
+
+  const classCombinedFullMarks = roundMarkClean(effFull1 + effFull2 + effFull3);
+
+  const items: CombinedAnnualStudentAnalytics[] = summaries
+    .filter((s) => s.grandTotal !== null)
+    .map((s, idx) => {
+      const grandTotalObtained = roundMarkClean(s.grandTotal ?? 0);
+      const r1 = t1Map.get(s.student.id) || null;
+      const r2 = t2Map.get(s.student.id) || null;
+      const r3 = t3Map.get(s.student.id) || null;
+
+      const combinedFullMarks = classCombinedFullMarks > 0 ? classCombinedFullMarks : effFull3 || baseRawFull || 100;
+      const rawPct = combinedFullMarks > 0 ? (grandTotalObtained / combinedFullMarks) * 100 : 0;
+      const percentage = Number(Math.min(100, Math.max(0, rawPct)).toFixed(1));
+
+      const annualEvaluated = Boolean(r3 && (r3.hasAnyMarks || r3.subjectRows.some((sr) => sr.totalObtained !== null)));
+      const term1Evaluated = s.sem1Value !== null;
+      const term2Evaluated = s.sem2Value !== null;
+
+      let isPassed = percentage >= 33;
+      if (annualEvaluated && r3 && !r3.isPassed) {
+        isPassed = false;
+      } else if (!annualEvaluated) {
+        if (r2?.hasAnyMarks && !r2.isPassed && !r1?.isPassed) {
+          isPassed = false;
+        }
+      }
+
+      const termGpas: number[] = [];
+      if (term1Evaluated && s.sem1Value !== null) {
+        if (r1?.hasAnyMarks && !r1.isTotalMarksOnly) {
+          termGpas.push(r1.gpa);
+        } else {
+          termGpas.push(calculateGrade(s.sem1Value, effFull1 || baseRawFull || 100).gradePoint);
+        }
+      }
+      if (term2Evaluated && s.sem2Value !== null) {
+        if (r2?.hasAnyMarks && !r2.isTotalMarksOnly) {
+          termGpas.push(r2.gpa);
+        } else {
+          termGpas.push(calculateGrade(s.sem2Value, effFull2 || baseRawFull || 100).gradePoint);
+        }
+      }
+      if ((annualEvaluated || s.sem3Value !== null) && s.sem3Value !== null) {
+        if (r3?.hasAnyMarks && !r3.isTotalMarksOnly) {
+          termGpas.push(r3.gpa);
+        } else {
+          termGpas.push(calculateGrade(s.sem3Value, effFull3 || baseRawFull || 100).gradePoint);
+        }
+      }
+
+      const avgTermGpa =
+        termGpas.length > 0
+          ? Number((termGpas.reduce((a, b) => a + b, 0) / termGpas.length).toFixed(2))
+          : 0;
+      const gpa = isPassed ? avgTermGpa : 0;
+      const overallGrade = isPassed ? getOverallGradeFromGpa(gpa) : 'F';
+
+      return {
+        student: s.student,
+        sem1Value: s.sem1Value,
+        sem2Value: s.sem2Value,
+        sem3Value: s.sem3Value,
+        grandTotalObtained,
+        combinedFullMarks,
+        percentage,
+        gpa,
+        overallGrade,
+        isPassed,
+        meritPosition: s.autoMeritPosition ?? idx + 1,
+        meritPositionDisplay: s.meritPositionDisplay || toBengaliOrdinal(idx + 1),
+        annualResult: r3,
+      };
+    })
+    .sort((a, b) => a.meritPosition - b.meritPosition);
+
+  return {
+    items,
+    classCombinedFullMarks,
+    hasAnyTerm1,
+    hasAnyTerm2,
+    hasAnyTerm3,
+  };
 }

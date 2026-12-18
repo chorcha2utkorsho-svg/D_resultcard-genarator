@@ -24,6 +24,13 @@ export interface SchoolInfo {
   scannerVoiceSettings?: ScannerVoiceSettings;
   alwaysLockDevices?: boolean;
   lockUpdatedAt?: string;
+  developerDataConfirmedLocked?: boolean;
+  developerDataConfirmedAt?: string;
+  developerDataConfirmedBy?: string;
+  guardianRoadmapResultsEnabled?: boolean;
+  guardianRoadmapAllowedExamIds?: string[];
+  guardianRoadmapResultsUpdatedAt?: string;
+  guardianRoadmapResultsUpdatedBy?: string;
   authorizedGateScannerIds?: string[];
   gateScannerDelegationUpdatedAt?: string;
   gateScannerDelegationUpdatedBy?: string;
@@ -1085,6 +1092,9 @@ export interface StudentDailyTrackingEntry {
   lessonStatus?: StudentLessonStatus;
   homeworkStatus?: StudentHomeworkStatus;
   handwritingStatus?: HandwritingGradeStatus;
+  handwritingHomeworkSubmitted?: boolean;
+  arrivedLate?: boolean;
+  attendedPt?: boolean;
   positivePrep?: boolean;
   teacherId?: string;
   teacherNameBn?: string;
@@ -1104,6 +1114,10 @@ export type StudentTrackingEventType =
   | 'homework_missed'
   | 'handwriting_flagged'
   | 'handwriting_improved'
+  | 'arrived_late'
+  | 'on_time'
+  | 'pt_attended'
+  | 'pt_missed'
   | 'positive_prep'
   | 'target_added'
   | 'target_resolved'
@@ -1243,5 +1257,29 @@ export interface MarkEntrySubmission {
   principalNameBn?: string;
   principalStaffCode?: string;
   principalComment?: string;
+}
+
+// ==================== DAILY CLASS DIARY (প্রতিদিনের ডাইরী) ====================
+
+export interface DailyClassDiarySubjectEntry {
+  subjectId?: string;
+  subjectNameBn: string;
+  classWorkBn?: string;
+  homeWorkBn?: string;
+  lessonNoteBn?: string;
+}
+
+export interface DailyClassDiaryEntry {
+  id: string; // `${date}__${classId}__${section || 'all'}`
+  date: string; // YYYY-MM-DD (Asia/Dhaka)
+  academicYear: string;
+  classId: string;
+  section?: string;
+  subjects: DailyClassDiarySubjectEntry[];
+  generalNoteBn?: string;
+  teacherId?: string;
+  teacherNameBn: string;
+  createdAt: string;
+  updatedAt: string;
 }
 

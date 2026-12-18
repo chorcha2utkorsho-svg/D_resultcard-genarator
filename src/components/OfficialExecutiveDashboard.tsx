@@ -14,6 +14,7 @@ import {
   Eye,
   FileWarning,
   GraduationCap,
+  Lock,
   PenTool,
   Phone,
   QrCode,
@@ -66,6 +67,7 @@ import {
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
+import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
 import {
   MARK_SUBMISSION_STATUS_META,
   buildMarkSubmissionId,
@@ -1157,6 +1159,20 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         </div>
       </section>
 
+      {/* 0. DEVELOPER CONFIRMATION READ-ONLY LOCK NOTICE (When Confirmed & Locked) */}
+      {schoolInfo.developerDataConfirmedLocked && (
+        <div
+          data-testid="official-developer-confirm-readonly-banner"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5"
+        >
+          <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div>
+            <strong>ডেভেলপার কর্তৃক সকল মূল তথ্য যাচাই ও চূড়ান্ত নিশ্চিত (Read-Only):</strong>{' '}
+            বর্তমানে শিক্ষার্থী, পরীক্ষার নম্বর, হাজিরা, ফি ও প্রাতিষ্ঠানিক তথ্য শুধুমাত্র দেখার ও প্রিন্ট/PDF ডাউনলোডের জন্য উন্মুক্ত। কোনো মূল তথ্য পরিবর্তন করা যাবে না। (শিক্ষকদের ৪-দফা দৈনিক চেকলিস্ট, প্রতিদিনের ডাইরী ও অভিভাবকের ফলাফল অনুমতি সচল রয়েছে।)
+          </div>
+        </div>
+      )}
+
       {/* 1A. LIVE REAL-TIME TEACHER & STAFF ATTENDANCE CONFIRMATION BANNER */}
       <LiveStaffConfirmationBanner
         voiceAutoplayBlocked={staffVoiceAutoplayBlocked}
@@ -1745,11 +1761,16 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
       {(activeSection === 'all' ||
         activeSection === 'mark_approvals' ||
         (isPrincipal && activeSection === 'approvals')) && (
-        <MarkApprovalProgressSection
-          isPrincipal={isPrincipal}
-          reviewerNameBn={session.displayName}
-          onNavigate={onNavigate}
-        />
+        <>
+          <MarkApprovalProgressSection
+            isPrincipal={isPrincipal}
+            reviewerNameBn={session.displayName}
+            onNavigate={onNavigate}
+          />
+          {isPrincipal && (
+            <GuardianRoadmapResultPermissionCard compact />
+          )}
+        </>
       )}
 
       {/* 1C. EDUCATION ENTREPRENEUR / VP INSTITUTIONAL DEVELOPMENT & PROPOSAL HUB (Non-Principal Only) */}

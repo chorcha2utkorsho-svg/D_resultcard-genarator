@@ -235,6 +235,8 @@ export function useGatepassRealtime({
     applyFinalMeritSlipsFromServer,
     upsertMarkSubmissionsFromServer,
     syncAcademicMarksFromServer,
+    applyDailyDiaryEventFromServer,
+    applySchoolInfoPatchFromServer,
   } = useSchool();
   const [liveRingingAlert, setLiveRingingAlert] = useState<{
     log: SecurityGatepassLog;
@@ -585,6 +587,10 @@ export function useGatepassRealtime({
   upsertMarkSubmissionsFromServerRef.current = upsertMarkSubmissionsFromServer;
   const syncAcademicMarksFromServerRef = useRef(syncAcademicMarksFromServer);
   syncAcademicMarksFromServerRef.current = syncAcademicMarksFromServer;
+  const applyDailyDiaryEventFromServerRef = useRef(applyDailyDiaryEventFromServer);
+  applyDailyDiaryEventFromServerRef.current = applyDailyDiaryEventFromServer;
+  const applySchoolInfoPatchFromServerRef = useRef(applySchoolInfoPatchFromServer);
+  applySchoolInfoPatchFromServerRef.current = applySchoolInfoPatchFromServer;
 
   // Pre-warm Bengali voice MP3 cache so incoming alerts play instantaneously (0ms fetch delay)
   useEffect(() => {
@@ -904,6 +910,26 @@ export function useGatepassRealtime({
             suppressAutoPush: true,
           });
         }
+        return;
+      }
+
+      if (rawPayload.type === 'daily_diary:updated') {
+        setLastSignalType(`daily_diary:updated (${rawPayload.action || 'saved'})`);
+        setLastSignalAt(clientNow);
+        setLastSignalTransport(viaTransport);
+        applyDailyDiaryEventFromServerRef.current({
+          action: rawPayload.action === 'deleted' ? 'deleted' : 'saved',
+          diary: rawPayload.diary || null,
+          diaryId: typeof rawPayload.diaryId === 'string' ? rawPayload.diaryId : undefined,
+        });
+        return;
+      }
+
+      if (rawPayload.type === 'school_info:updated' && rawPayload.schoolInfoPatch) {
+        setLastSignalType('school_info:updated');
+        setLastSignalAt(clientNow);
+        setLastSignalTransport(viaTransport);
+        applySchoolInfoPatchFromServerRef.current(rawPayload.schoolInfoPatch);
         return;
       }
 

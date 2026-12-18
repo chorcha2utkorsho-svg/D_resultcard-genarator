@@ -3,6 +3,7 @@ import { Download, User, Camera } from 'lucide-react';
 import { CalculatedStudentResult, SchoolInfo } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
+import { roundMarkClean } from '../utils/examRecordsMerge';
 
 interface MarksheetCardProps {
   result: CalculatedStudentResult;
@@ -25,6 +26,16 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
 }) => {
   const { student, subjectRows, totalFullMarks, grandTotalObtained, gpa, meritPositionBn } = result;
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const termTotalsEntered = [
+    result.sem1TotalObtained,
+    result.sem2TotalObtained,
+    result.sem3TotalObtained,
+  ].filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v));
+  const combinedSemTotal =
+    termTotalsEntered.length >= 2
+      ? roundMarkClean(termTotalsEntered.reduce((sum, val) => sum + val, 0))
+      : null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -366,9 +377,10 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                 </td>
               </tr>
 
-              {/* Optional Row: 1st & 2nd Terminal Totals (when entered) */}
+              {/* Optional Row: 1st, 2nd & Annual Terminal Totals + Combined Sum */}
               {((result.sem1TotalObtained !== null && result.sem1TotalObtained !== undefined) ||
-                (result.sem2TotalObtained !== null && result.sem2TotalObtained !== undefined)) && (
+                (result.sem2TotalObtained !== null && result.sem2TotalObtained !== undefined) ||
+                combinedSemTotal !== null) && (
                 <tr className="border-b border-black">
                   <td className="border-r border-black py-1 px-2 font-bold bg-slate-50/50">
                     সাময়িক মোট
@@ -382,7 +394,7 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                           : '—'}
                       </strong>
                     </span>
-                    <span className="mx-3 text-slate-400">|</span>
+                    <span className="mx-2 text-slate-400">|</span>
                     <span>
                       ২য় সাময়িক প্রাপ্ত মোট:{' '}
                       <strong>
@@ -393,10 +405,19 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
                     </span>
                     {result.sem3TotalObtained !== null && result.sem3TotalObtained !== undefined && (
                       <>
-                        <span className="mx-3 text-slate-400">|</span>
+                        <span className="mx-2 text-slate-400">|</span>
                         <span>
                           বার্ষিক প্রাপ্ত মোট:{' '}
                           <strong>{toBengaliNumber(result.sem3TotalObtained)}</strong>
+                        </span>
+                      </>
+                    )}
+                    {combinedSemTotal !== null && (
+                      <>
+                        <span className="mx-2 text-slate-400">|</span>
+                        <span className="font-bold text-black">
+                          {termTotalsEntered.length === 3 ? 'তিন পরীক্ষার সর্বমোট' : 'সর্বমোট'}:{' '}
+                          <strong className="font-extrabold">{toBengaliNumber(combinedSemTotal)}</strong>
                         </span>
                       </>
                     )}

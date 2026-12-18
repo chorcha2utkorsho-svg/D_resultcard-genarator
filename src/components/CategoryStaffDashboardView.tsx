@@ -1254,15 +1254,25 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         </div>
       </section>
 
-      {/* 1B. TEACHER CLASSROOM ATTENDANCE, JADUR KAGOJ, TARGETING & 5-AXIS STUDENT SCALING HUB */}
+      {/* 1B. TEACHER CLASSROOM ATTENDANCE, JADUR KAGOJ, 4-POINT CHECKLIST & DAILY DIARY HUB */}
       {(categoryKey === 'teacher' || isDualTeacher) && (
-        <TeacherStudentDevelopmentHub
-          teacherId={staffProfile.id}
-          teacherNameBn={staffProfile.nameBn}
-          assignedClassIds={assignedClassIds}
-          isDualRole={isDualTeacher}
-          readOnly={isReadOnlyTeacher}
-        />
+        <>
+          {isReadOnlyTeacher && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-2.5 text-xs text-emerald-950 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>
+                <strong>দৈনিক শ্রেণিকক্ষ কার্যক্রম সচল:</strong> মূল তথ্য Read-Only থাকলেও শ্রেণি শিক্ষকের ৪-দফা দৈনিক চেকলিস্ট ও প্রতিদিনের ডাইরী এন্ট্রি এখান থেকে সরাসরি অভিভাবক ড্যাশবোর্ডে পাঠানো যাবে।
+              </span>
+            </div>
+          )}
+          <TeacherStudentDevelopmentHub
+            teacherId={staffProfile.id}
+            teacherNameBn={staffProfile.nameBn}
+            assignedClassIds={assignedClassIds}
+            isDualRole={isDualTeacher}
+            readOnly={isReadOnlyTeacher}
+          />
+        </>
       )}
 
       {/* 1B-2. PAST TERM TOTALS, 6 PREPARATORY MIDTERMS & REAL RESULT-CARD ATTENDANCE INPUT */}

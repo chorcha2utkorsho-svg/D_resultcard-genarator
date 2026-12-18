@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowUpDown,
   Award,
   BellRing,
   BookOpen,
   Calendar,
+  CalendarDays,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -42,6 +44,7 @@ import {
   TrendingUp,
   Trophy,
   User,
+  UserCheck,
   Volume2,
   VolumeX,
   X,
@@ -241,6 +244,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     studentDailyTrackers,
     studentTrackingEvents,
     studentDevelopmentProfiles,
+    dailyDiaries,
     cloudUser,
     cloudSyncError,
     cloudUnauthorizedDomain,
@@ -249,6 +253,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     connectCloudSync,
     reconnectCloudSync,
     registerGuardianCloudSubscription,
+    pullLatestCloudDailyDiaries,
+    pullLatestCloudStudentDailyTrackers,
   } = useSchool();
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
@@ -257,8 +263,18 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   useEffect(() => {
     if (cloudUser?.emailVerified && student?.id) {
       void registerGuardianCloudSubscription(student);
+      void pullLatestCloudStudentDailyTrackers(cloudUser);
+      void pullLatestCloudDailyDiaries(cloudUser, student.classId);
     }
-  }, [cloudUser?.uid, cloudUser?.emailVerified, student?.id, registerGuardianCloudSubscription]);
+  }, [
+    cloudUser?.uid,
+    cloudUser?.emailVerified,
+    student?.id,
+    student?.classId,
+    registerGuardianCloudSubscription,
+    pullLatestCloudStudentDailyTrackers,
+    pullLatestCloudDailyDiaries,
+  ]);
 
   useEffect(() => {
     if (
@@ -470,10 +486,42 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   );
   const classNameBn = classObj?.nameBn || 'শ্রেণি';
 
+  // Admin/Developer Permission Gating for Exam Results on Guardian Roadmap
+  const isRoadmapResultsEnabled = Boolean(schoolInfo.guardianRoadmapResultsEnabled);
+  const allowedRoadmapExamIds = useMemo(
+    () =>
+      Array.isArray(schoolInfo.guardianRoadmapAllowedExamIds)
+        ? schoolInfo.guardianRoadmapAllowedExamIds
+        : [],
+    [schoolInfo.guardianRoadmapAllowedExamIds]
+  );
+  const permittedExamTerms = useMemo(
+    () =>
+      isRoadmapResultsEnabled
+        ? examTerms.filter((t) => allowedRoadmapExamIds.includes(t.id))
+        : [],
+    [isRoadmapResultsEnabled, examTerms, allowedRoadmapExamIds]
+  );
+
   // Academic Progress across terms
   const [selectedTermId, setSelectedTermId] = useState<string>(
     examTerms.find((t) => t.id === 'term_2')?.id || examTerms[0]?.id || 'term_2'
   );
+
+  useEffect(() => {
+    if (
+      isRoadmapResultsEnabled &&
+      permittedExamTerms.length > 0 &&
+      !allowedRoadmapExamIds.includes(selectedTermId)
+    ) {
+      setSelectedTermId(permittedExamTerms[0].id);
+    }
+  }, [isRoadmapResultsEnabled, permittedExamTerms, allowedRoadmapExamIds, selectedTermId]);
+
+  const isSelectedTermPermitted =
+    isRoadmapResultsEnabled && allowedRoadmapExamIds.includes(selectedTermId);
+  const isFinalMeritPermitted =
+    isRoadmapResultsEnabled && allowedRoadmapExamIds.includes('final_merit');
 
   const termResult = useMemo(() => {
     const classResults = getCalculatedResultsForClass(
@@ -501,6 +549,9 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
       ),
     [termResult]
   );
+
+  const visibleSelectedTermResult = isSelectedTermPermitted ? termResult : null;
+  const hasVisibleEnteredMarks = isSelectedTermPermitted && hasEnteredMarks;
 
   const allTermResults = useMemo(() => {
     return examTerms
@@ -531,6 +582,14 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
       })
       .filter((item): item is { termId: string; termName: string; result: CalculatedStudentResult } => Boolean(item));
   }, [examTerms, getCalculatedResultsForClass, student, selectedYear]);
+
+  const visibleAllTermResults = useMemo(
+    () =>
+      isRoadmapResultsEnabled
+        ? allTermResults.filter((item) => allowedRoadmapExamIds.includes(item.termId))
+        : [],
+    [isRoadmapResultsEnabled, allTermResults, allowedRoadmapExamIds]
+  );
 
   const meritAcademicYear = student.academicYear || selectedYear || '2026';
 
@@ -573,7 +632,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
 
   const handleGuardianMeritCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentFinalMeritSummary?.guardianCommentEnabled) return;
+    if (!isFinalMeritPermitted || !studentFinalMeritSummary?.guardianCommentEnabled) return;
     setGuardianMeritSaving(true);
     setGuardianMeritFeedback(null);
     try {
@@ -597,7 +656,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   };
 
   const subjectChartData = useMemo(() => {
-    if (!termResult) return [];
+    if (!isSelectedTermPermitted || !termResult) return [];
     return termResult.subjectRows.map((row) => ({
       name: row.subject.nameBn.length > 10 ? `${row.subject.nameBn.slice(0, 10)}…` : row.subject.nameBn,
       fullName: row.subject.nameBn,
@@ -605,7 +664,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
       সর্বোচ্চ: row.classHighest ?? row.fullMarks,
       পূর্ণমান: row.fullMarks,
     }));
-  }, [termResult]);
+  }, [isSelectedTermPermitted, termResult]);
 
   const attendanceMetrics = useMemo(
     () =>
@@ -726,6 +785,39 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
 
   const todayIso = getDhakaTodayIso();
   const todayDailyTracking = studentDailyTrackers[`${todayIso}__${student.id}`];
+
+  const studentChecklistHistory = useMemo(() => {
+    return Object.values(studentDailyTrackers || {})
+      .filter((entry) => entry && entry.studentId === student.id)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [studentDailyTrackers, student.id]);
+
+  const effectiveChecklistTracking = todayDailyTracking || studentChecklistHistory[0] || null;
+  const isShowingTodayChecklist = Boolean(
+    effectiveChecklistTracking && effectiveChecklistTracking.date === todayIso
+  );
+
+  const [diarySortOrder, setDiarySortOrder] = useState<'chronological' | 'latest_first'>(
+    'chronological'
+  );
+
+  const studentDailyDiaries = useMemo(() => {
+    const studentSection = (student.section || '').trim();
+    return Object.values(dailyDiaries || {})
+      .filter((entry) => {
+        if (!entry || entry.classId !== student.classId) return false;
+        const entrySection = (entry.section || '').trim();
+        if (!entrySection || entrySection === 'all') return true;
+        if (!studentSection) return true;
+        return entrySection === studentSection;
+      })
+      .sort((a, b) =>
+        diarySortOrder === 'chronological'
+          ? a.date.localeCompare(b.date) || (a.updatedAt || '').localeCompare(b.updatedAt || '')
+          : b.date.localeCompare(a.date) || (b.updatedAt || '').localeCompare(a.updatedAt || '')
+      );
+  }, [dailyDiaries, student.classId, student.section, diarySortOrder]);
+
   const studentDevProfile = studentDevelopmentProfiles[student.id];
   const studentClassroomStats = useMemo(
     () =>
@@ -1582,19 +1674,35 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
               <div className="text-xs font-medium text-slate-500">পরীক্ষার গড় জিপিএ</div>
-              <div className="text-2xl font-bold text-slate-900 tabular-nums font-mono">
-                {hasEnteredMarks && termResult ? `${formatGpa(termResult.gpa)} (${termResult.overallGrade})` : 'অপেক্ষমাণ'}
+              <div className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums font-mono">
+                {!isRoadmapResultsEnabled || !isSelectedTermPermitted
+                  ? 'অনুমোদন অপেক্ষায়'
+                  : hasVisibleEnteredMarks && visibleSelectedTermResult
+                  ? `${formatGpa(visibleSelectedTermResult.gpa)} (${visibleSelectedTermResult.overallGrade})`
+                  : 'অপেক্ষমাণ'}
               </div>
-              <div className="text-xs text-slate-500">{termResult?.examTitle || 'মূল্যায়ন চলমান'}</div>
+              <div className="text-xs text-slate-500">
+                {!isRoadmapResultsEnabled || !isSelectedTermPermitted
+                  ? 'অ্যাডমিন অনুমোদন সাপেক্ষে পরীক্ষার ফলাফল প্রকাশিত হবে'
+                  : visibleSelectedTermResult?.examTitle || 'মূল্যায়ন চলমান'}
+              </div>
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
               <div className="text-xs font-medium text-slate-500">শ্রেণি মেধাক্রম</div>
               <div className="text-2xl font-bold text-indigo-900 tabular-nums">
-                {hasEnteredMarks && termResult ? termResult.meritPositionBn : '-'}
+                {isSelectedTermPermitted && hasVisibleEnteredMarks && visibleSelectedTermResult
+                  ? visibleSelectedTermResult.meritPositionBn
+                  : '-'}
               </div>
               <div className="text-xs text-slate-500 tabular-nums">
-                মোট নম্বর: {hasEnteredMarks && termResult ? `${toBengaliNumber(termResult.grandTotalObtained)} / ${toBengaliNumber(termResult.totalFullMarks)}` : 'নম্বর এন্ট্রি হয়নি'}
+                {!isRoadmapResultsEnabled || !isSelectedTermPermitted
+                  ? 'অ্যাডমিন অনুমোদনের অপেক্ষায়'
+                  : `মোট নম্বর: ${
+                      hasVisibleEnteredMarks && visibleSelectedTermResult
+                        ? `${toBengaliNumber(visibleSelectedTermResult.grandTotalObtained)} / ${toBengaliNumber(visibleSelectedTermResult.totalFullMarks)}`
+                        : 'নম্বর এন্ট্রি হয়নি'
+                    }`}
               </div>
             </div>
 
@@ -1603,8 +1711,16 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
               <div className="text-2xl font-bold text-emerald-700 tabular-nums font-mono">
                 {attendanceMetrics.totalWorkingDays > 0
                   ? `${toBengaliNumber(attendanceMetrics.percentage)}%`
-                  : termResult && termResult.totalWorkingDays > 0
-                  ? `${toBengaliNumber(Math.round((termResult.attendanceDays / termResult.totalWorkingDays) * 100))}%`
+                  : isSelectedTermPermitted &&
+                    visibleSelectedTermResult &&
+                    visibleSelectedTermResult.totalWorkingDays > 0
+                  ? `${toBengaliNumber(
+                      Math.round(
+                        (visibleSelectedTermResult.attendanceDays /
+                          visibleSelectedTermResult.totalWorkingDays) *
+                          100
+                      )
+                    )}%`
                   : '১০০%'}
               </div>
               <div className="text-xs text-slate-500 tabular-nums">
@@ -2283,6 +2399,381 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
             </div>
           </div>
 
+          {/* =============================================================== */}
+          {/* LIVE 4-POINT DAILY CLASSROOM CHECKLIST (FROM CLASS TEACHER APP)  */}
+          {/* =============================================================== */}
+          <div
+            data-testid="guardian-daily-4point-checklist"
+            className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-indigo-50 text-indigo-700 rounded-xl">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 font-serif">
+                    প্রতিদিনের ৪-দফা শ্রেণি চেকলিস্ট (শিক্ষকের লাইভ আপডেট)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    শ্রেণি শিক্ষক ক্লাস থেকে ইনপুট দেওয়ার সাথে সাথেই এখানে সন্তানের দৈনিক অবস্থা দেখতে পাবেন
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs tabular-nums">
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    isShowingTodayChecklist
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : effectiveChecklistTracking
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {isShowingTodayChecklist
+                    ? `আজকের আপডেট · ${formatBengaliDate(todayIso)}`
+                    : effectiveChecklistTracking
+                    ? `সর্বশেষ রেকর্ড · ${formatBengaliDate(effectiveChecklistTracking.date)}`
+                    : `আজ (${formatBengaliDate(todayIso)}) অপেক্ষমাণ`}
+                </span>
+                {effectiveChecklistTracking?.teacherNameBn && (
+                  <span className="text-slate-600 font-medium hidden sm:inline">
+                    শিক্ষক: {effectiveChecklistTracking.teacherNameBn}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {(() => {
+              const entry = effectiveChecklistTracking;
+              const hwDone =
+                entry?.handwritingHomeworkSubmitted === true ||
+                (entry?.handwritingHomeworkSubmitted === undefined && entry?.homeworkStatus === 'done');
+              const hwMissed =
+                entry?.handwritingHomeworkSubmitted === false ||
+                (entry?.handwritingHomeworkSubmitted === undefined && entry?.homeworkStatus === 'missed');
+              const lessonPassed = entry?.lessonStatus === 'passed';
+              const lessonMissed = entry?.lessonStatus === 'missed';
+              const isLate = entry?.arrivedLate === true;
+              const isOnTime = entry?.arrivedLate === false;
+              const ptAttended = entry?.attendedPt === true;
+              const ptMissed = entry?.attendedPt === false;
+
+              const checklistCards = [
+                {
+                  key: 'hw',
+                  num: '১',
+                  title: 'হাতের লেখা বা হোমওয়ার্ক',
+                  statusText: hwDone ? 'জমা দিয়েছে ✓' : hwMissed ? 'জমা দেয়নি ✗' : 'অপেক্ষমাণ',
+                  subText: hwDone
+                    ? 'আজকের হাতের লেখা ও বাড়ির কাজ জমা সম্পন্ন'
+                    : hwMissed
+                    ? 'বাসায় হোমওয়ার্ক ও হাতের লেখায় যত্ন প্রয়োজন'
+                    : 'শিক্ষক এখনো এন্ট্রি দেননি',
+                  tone: hwDone
+                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900'
+                    : hwMissed
+                    ? 'border-rose-300 bg-rose-50/80 text-rose-900'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-700',
+                  badgeClass: hwDone
+                    ? 'text-emerald-700'
+                    : hwMissed
+                    ? 'text-rose-700'
+                    : 'text-slate-500',
+                },
+                {
+                  key: 'lesson',
+                  num: '২',
+                  title: 'ক্লাসের পড়া পেরেছে কিনা',
+                  statusText: lessonPassed ? 'পড়া পেরেছে ✓' : lessonMissed ? 'পড়া পারেনি ✗' : 'অপেক্ষমাণ',
+                  subText: lessonPassed
+                    ? 'শ্রেণিতে প্রতিদিনের পড়া সঠিকভাবে দিয়েছে'
+                    : lessonMissed
+                    ? 'বাসায় আজকের পড়া পুনরায় অনুশীলন করান'
+                    : 'শিক্ষক এখনো এন্ট্রি দেননি',
+                  tone: lessonPassed
+                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900'
+                    : lessonMissed
+                    ? 'border-rose-300 bg-rose-50/80 text-rose-900'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-700',
+                  badgeClass: lessonPassed
+                    ? 'text-emerald-700'
+                    : lessonMissed
+                    ? 'text-rose-700'
+                    : 'text-slate-500',
+                },
+                {
+                  key: 'late',
+                  num: '৩',
+                  title: 'দেরিতে এসেছে কিনা',
+                  statusText: isLate ? 'দেরিতে এসেছে ⏰' : isOnTime ? 'সময়মতো এসেছে ✓' : 'অপেক্ষমাণ',
+                  subText: isLate
+                    ? 'নির্ধারিত সময়ের পরে বিদ্যালয়ে উপস্থিত হয়েছে'
+                    : isOnTime
+                    ? 'নির্ধারিত সময়ে শ্রেণিকক্ষে উপস্থিত ছিল'
+                    : 'শিক্ষক এখনো এন্ট্রি দেননি',
+                  tone: isLate
+                    ? 'border-amber-300 bg-amber-50/80 text-amber-950'
+                    : isOnTime
+                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-700',
+                  badgeClass: isLate
+                    ? 'text-amber-800'
+                    : isOnTime
+                    ? 'text-emerald-700'
+                    : 'text-slate-500',
+                },
+                {
+                  key: 'pt',
+                  num: '৪',
+                  title: 'পিটি-তে অংশগ্রহণ (PT)',
+                  statusText: ptAttended ? 'অংশগ্রহণ করেছে ✓' : ptMissed ? 'অংশ নেয়নি ✗' : 'অপেক্ষমাণ',
+                  subText: ptAttended
+                    ? 'সকালের সমাবেশ ও শারীরিক কসরতে উপস্থিত ছিল'
+                    : ptMissed
+                    ? 'সকালের পিটি-তে উপস্থিত থাকতে পারেনি'
+                    : 'শিক্ষক এখনো এন্ট্রি দেননি',
+                  tone: ptAttended
+                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-900'
+                    : ptMissed
+                    ? 'border-rose-300 bg-rose-50/80 text-rose-900'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-700',
+                  badgeClass: ptAttended
+                    ? 'text-emerald-700'
+                    : ptMissed
+                    ? 'text-rose-700'
+                    : 'text-slate-500',
+                },
+              ];
+
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {checklistCards.map((item) => (
+                      <div
+                        key={item.key}
+                        className={`rounded-xl border p-3.5 space-y-1.5 ${item.tone}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-700">
+                            {item.num}। {item.title}
+                          </span>
+                        </div>
+                        <div className={`text-base font-extrabold ${item.badgeClass}`}>
+                          {item.statusText}
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-snug">{item.subText}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {entry?.noteBn && (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
+                      <strong className="text-slate-900">শিক্ষকের নোট ({entry.date}): </strong>
+                      <span>{entry.noteBn}</span>
+                    </div>
+                  )}
+
+                  {studentChecklistHistory.length > 1 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <div className="text-xs font-bold text-slate-700">
+                        বিগত দিনের ৪-দফা চেকলিস্ট ইতিহাস (সর্বশেষ ৫ দিন)
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-slate-500">
+                              <th className="py-1.5 px-2">তারিখ</th>
+                              <th className="py-1.5 px-2 text-center">হাতের লেখা/HW</th>
+                              <th className="py-1.5 px-2 text-center">পড়া</th>
+                              <th className="py-1.5 px-2 text-center">সময়ানুবর্তিতা</th>
+                              <th className="py-1.5 px-2 text-center">পিটি</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 tabular-nums">
+                            {studentChecklistHistory.slice(0, 5).map((hist) => {
+                              const hHw =
+                                hist.handwritingHomeworkSubmitted === true ||
+                                (hist.handwritingHomeworkSubmitted === undefined && hist.homeworkStatus === 'done')
+                                  ? 'জমা ✓'
+                                  : hist.handwritingHomeworkSubmitted === false ||
+                                    (hist.handwritingHomeworkSubmitted === undefined && hist.homeworkStatus === 'missed')
+                                  ? 'বাকি ✗'
+                                  : '—';
+                              const hLesson =
+                                hist.lessonStatus === 'passed'
+                                  ? 'পেরেছে ✓'
+                                  : hist.lessonStatus === 'missed'
+                                  ? 'পারেনি ✗'
+                                  : '—';
+                              const hLate =
+                                hist.arrivedLate === true
+                                  ? 'দেরি ⏰'
+                                  : hist.arrivedLate === false
+                                  ? 'সময়মতো ✓'
+                                  : '—';
+                              const hPt =
+                                hist.attendedPt === true
+                                  ? 'ছিল ✓'
+                                  : hist.attendedPt === false
+                                  ? 'ছিল না ✗'
+                                  : '—';
+                              return (
+                                <tr key={hist.date} className="hover:bg-slate-50">
+                                  <td className="py-1.5 px-2 font-medium text-slate-800 whitespace-nowrap">
+                                    {formatBengaliDate(hist.date)}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-center">{hHw}</td>
+                                  <td className="py-1.5 px-2 text-center">{hLesson}</td>
+                                  <td className="py-1.5 px-2 text-center">{hLate}</td>
+                                  <td className="py-1.5 px-2 text-center">{hPt}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+
+          {/* =============================================================== */}
+          {/* SEQUENTIAL DAILY CLASS DIARY FEED (প্রতিদিনের শ্রেণি ডাইরী)        */}
+          {/* =============================================================== */}
+          <div
+            data-testid="guardian-daily-diary-feed"
+            className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-amber-50 text-amber-800 rounded-xl">
+                  <CalendarDays className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 font-serif">
+                    প্রতিদিনের শ্রেণি ডাইরী (ধারাবাহিক বিবরণী)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {classNameBn} {student.section ? `(${student.section} শাখা)` : ''} — শিক্ষকের লিখিত প্রতিদিনের পড়া ও বাড়ির কাজ ধারাবাহিকভাবে দেখুন
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold tabular-nums">
+                  মোট ডাইরী: {toBengaliNumber(studentDailyDiaries.length)} দিন
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDiarySortOrder((prev) =>
+                      prev === 'chronological' ? 'latest_first' : 'chronological'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                  <span>
+                    {diarySortOrder === 'chronological'
+                      ? 'ধারাবাহিক ক্রম (আগের → নতুন)'
+                      : 'সাম্প্রতিক আগে (নতুন → আগের)'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {studentDailyDiaries.length === 0 ? (
+              <div className="py-8 text-center bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+                <BookOpen className="w-8 h-8 mx-auto text-slate-400" />
+                <div className="text-sm font-bold text-slate-800">
+                  এখনো কোনো দিনের শ্রেণি ডাইরী যুক্ত করা হয়নি
+                </div>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  শ্রেণি শিক্ষক প্রতিদিনের ডাইরী এন্ট্রি করলেই এখানে তারিখ অনুযায়ী ধারাবাহিকভাবে বিষয়ভিত্তিক পড়া ও বাড়ির কাজ প্রদর্শিত হবে।
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+                {studentDailyDiaries.map((diary, idx) => {
+                  const seqNum =
+                    diarySortOrder === 'chronological'
+                      ? idx + 1
+                      : studentDailyDiaries.length - idx;
+                  return (
+                    <article
+                      key={diary.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
+                        <div className="flex items-center gap-2.5">
+                          <span className="px-2.5 py-1 rounded-lg bg-[#0F1E3D] text-amber-300 text-xs font-bold tabular-nums">
+                            ক্রম #{toBengaliNumber(seqNum)}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900">
+                            {formatBengaliDate(diary.date)}
+                          </span>
+                          <span className="text-xs text-slate-500 font-mono">({diary.date})</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-slate-600">
+                          {diary.section && diary.section !== 'all' && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 font-semibold border border-indigo-200">
+                              শাখা: {diary.section}
+                            </span>
+                          )}
+                          <span>শিক্ষক: {diary.teacherNameBn || 'শ্রেণি শিক্ষক'}</span>
+                        </div>
+                      </div>
+
+                      {diary.subjects && diary.subjects.length > 0 && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {diary.subjects.map((sub, sIdx) => (
+                            <div
+                              key={`${diary.id}-sub-${sIdx}`}
+                              className="rounded-lg bg-white border border-slate-200 p-3 space-y-1 text-xs"
+                            >
+                              <div className="font-bold text-indigo-950 border-b border-slate-100 pb-1">
+                                {toBengaliNumber(sIdx + 1)}। {sub.subjectNameBn || 'বিষয়'}
+                              </div>
+                              {sub.classWorkBn && (
+                                <div className="text-slate-700">
+                                  <strong className="text-slate-900">ক্লাসের পড়া: </strong>
+                                  {sub.classWorkBn}
+                                </div>
+                              )}
+                              {sub.homeWorkBn && (
+                                <div className="text-emerald-900">
+                                  <strong className="text-emerald-950">বাড়ির কাজ (HW): </strong>
+                                  {sub.homeWorkBn}
+                                </div>
+                              )}
+                              {sub.lessonNoteBn && (
+                                <div className="text-amber-900">
+                                  <strong className="text-amber-950">নোট: </strong>
+                                  {sub.lessonNoteBn}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {diary.generalNoteBn && (
+                        <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 text-xs text-amber-950">
+                          <strong>সাধারণ নির্দেশনা: </strong>
+                          {diary.generalNoteBn}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Academic Progress Analytics & Subject Marks */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left 8/12: Term Switcher + Subject Performance Chart & Table */}
@@ -2293,54 +2784,71 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                     বিষয়ভিত্তিক একাডেমিক প্রগ্রেস ও ফলাফল
                   </h3>
                   <p className="text-xs text-slate-500">
-                    প্রতিটি বিষয়ে প্রাপ্ত নম্বর ও শ্রেণি সর্বোচ্চ নম্বরের তুলনামূলক চিত্র
+                    অ্যাডমিন কর্তৃক অনুমোদিত পরীক্ষাগুলোর প্রাপ্ত নম্বর ও মেধাক্রম বিবরণী
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                  {examTerms.map((term) => (
-                    <button
-                      key={term.id}
-                      type="button"
-                      onClick={() => setSelectedTermId(term.id)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap cursor-pointer ${
-                        selectedTermId === term.id
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {term.nameBn}
-                    </button>
-                  ))}
-                </div>
+                {isRoadmapResultsEnabled && permittedExamTerms.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    {permittedExamTerms.map((term) => (
+                      <button
+                        key={term.id}
+                        type="button"
+                        onClick={() => setSelectedTermId(term.id)}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap cursor-pointer ${
+                          selectedTermId === term.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {term.nameBn}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {hasEnteredMarks && termResult ? (
+              {!isRoadmapResultsEnabled || permittedExamTerms.length === 0 || !isSelectedTermPermitted ? (
+                <div
+                  data-testid="guardian-results-admin-locked-notice"
+                  className="py-10 px-4 text-center space-y-2.5 bg-slate-50 rounded-xl border border-slate-200"
+                >
+                  <div className="w-11 h-11 mx-auto rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div className="text-sm font-bold text-slate-900">
+                    অ্যাডমিন অনুমোদন সাপেক্ষে পরীক্ষার ফলাফল প্রকাশিত হবে
+                  </div>
+                  <p className="text-xs text-slate-600 max-w-md mx-auto">
+                    প্রতিষ্ঠানের অ্যাডমিন বা প্রধান শিক্ষক অনুমোদন দিলে প্রতিটি নির্ধারিত পরীক্ষার বিষয়ভিত্তিক নম্বর, জিপিএ ও মেধাক্রম এখানে প্রদর্শিত হবে।
+                  </p>
+                </div>
+              ) : hasVisibleEnteredMarks && visibleSelectedTermResult ? (
                 <div className="space-y-5">
-                  {termResult.isTotalMarksOnly ? (
+                  {visibleSelectedTermResult.isTotalMarksOnly ? (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 tabular-nums">
                       <div>
                         <div className="text-[11px] font-semibold text-slate-500">প্রাপ্ত মোট নম্বর</div>
                         <div className="text-lg font-extrabold text-indigo-950">
-                          {toBengaliNumber(termResult.grandTotalObtained)} / {toBengaliNumber(termResult.totalFullMarks)}
+                          {toBengaliNumber(visibleSelectedTermResult.grandTotalObtained)} / {toBengaliNumber(visibleSelectedTermResult.totalFullMarks)}
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] font-semibold text-slate-500">শতকরা হার</div>
                         <div className="text-lg font-extrabold text-slate-900">
-                          {toBengaliNumber(termResult.averageMarks)}%
+                          {toBengaliNumber(visibleSelectedTermResult.averageMarks)}%
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] font-semibold text-slate-500">জিপিএ ও গ্রেড</div>
                         <div className="text-lg font-extrabold text-emerald-700">
-                          {toBengaliNumber(termResult.gpa.toFixed(2))} ({termResult.overallGrade})
+                          {toBengaliNumber(visibleSelectedTermResult.gpa.toFixed(2))} ({visibleSelectedTermResult.overallGrade})
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] font-semibold text-slate-500">শ্রেণি মেধাক্রম</div>
                         <div className="text-lg font-extrabold text-amber-800">
-                          {termResult.meritPositionBn}
+                          {visibleSelectedTermResult.meritPositionBn}
                         </div>
                       </div>
                     </div>
@@ -2378,7 +2886,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 tabular-nums">
-                            {termResult.subjectRows.map((row) => (
+                            {visibleSelectedTermResult.subjectRows.map((row) => (
                               <tr key={row.subject.id} className="hover:bg-slate-50">
                                 <td className="py-2.5 px-2 font-semibold text-slate-900">{row.subject.nameBn}</td>
                                 <td className="py-2.5 px-2 text-center font-mono text-slate-600">
@@ -2403,14 +2911,14 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
 
                   <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700">
                     <strong className="text-slate-900">শ্রেণি শিক্ষকের মন্তব্য: </strong>
-                    {termResult.teacherRemarks}
+                    {visibleSelectedTermResult.teacherRemarks}
                   </div>
                 </div>
               ) : (
                 <div className="py-10 text-center space-y-2 bg-slate-50 rounded-xl border border-slate-200">
                   <BookOpen className="w-9 h-9 mx-auto text-slate-400" />
                   <div className="text-sm font-bold text-slate-800">
-                    {termResult?.examTitle || 'এই পরীক্ষার'} নম্বর এখনো প্রকাশিত হয়নি
+                    {visibleSelectedTermResult?.examTitle || 'এই পরীক্ষার'} নম্বর এখনো প্রকাশিত হয়নি
                   </div>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
                     শিক্ষক মার্ক এন্ট্রি সম্পন্ন করলেই এখানে বিষয়ভিত্তিক প্রগ্রেস চার্ট, প্রাপ্ত নম্বর এবং মেধাক্রম স্বয়ংক্রিয়ভাবে প্রদর্শিত হবে।
@@ -2419,7 +2927,21 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
               )}
 
               {/* Final Merit & Promotion Summary + Conditionally Enabled Guardian Comment */}
-              {studentFinalMeritSummary &&
+              {!isFinalMeritPermitted ? (
+                <div
+                  id="guardian-final-merit-section"
+                  className="mt-4 pt-4 border-t border-slate-200"
+                >
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3 text-xs text-slate-700">
+                    <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      <strong>চূড়ান্ত মেধাক্রম পত্র: </strong>
+                      অ্যাডমিন অনুমোদন সাপেক্ষে চূড়ান্ত মেধাক্রম ও প্রমোশন ফলাফল প্রকাশিত হবে।
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                studentFinalMeritSummary &&
                 (studentFinalMeritSummary.grandTotal !== null ||
                   Boolean(studentFinalMeritSummary.teacherComment) ||
                   studentFinalMeritSummary.guardianCommentEnabled ||
@@ -2550,7 +3072,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                       </div>
                     ) : null}
                   </div>
-                )}
+                )
+              )}
             </div>
 
             {/* Right 4/12: Vision Snapshot, Syllabus, Events & Fee Status */}
@@ -2653,9 +3176,13 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
           {/* Virtual Badges & Performance Recognition Showcase */}
           <StudentBadgesPanel
             student={student}
-            allTermResults={allTermResults}
+            allTermResults={visibleAllTermResults}
             attendanceMetrics={attendanceMetrics}
-            latestTermResult={termResult}
+            latestTermResult={visibleSelectedTermResult}
+            resultsPermission={{
+              enabled: isRoadmapResultsEnabled,
+              allowedExamIds: allowedRoadmapExamIds,
+            }}
             variant="summary"
             onViewAllBadges={() => setDashboardSection('achievements')}
           />
@@ -3006,9 +3533,13 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         <div className="space-y-6">
           <StudentBadgesPanel
             student={student}
-            allTermResults={allTermResults}
+            allTermResults={visibleAllTermResults}
             attendanceMetrics={attendanceMetrics}
-            latestTermResult={termResult}
+            latestTermResult={visibleSelectedTermResult}
+            resultsPermission={{
+              enabled: isRoadmapResultsEnabled,
+              allowedExamIds: allowedRoadmapExamIds,
+            }}
             variant="full"
           />
 

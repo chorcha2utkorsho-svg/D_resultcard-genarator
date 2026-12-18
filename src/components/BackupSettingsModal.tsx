@@ -22,6 +22,7 @@ import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
 import { Subject } from '../types';
 import { toBengaliNumber } from '../utils/bengali';
+import { isCoreDataLockedForActiveSession } from '../utils/portalAuthFallback';
 
 interface BackupSettingsModalProps {
   isOpen: boolean;
@@ -64,15 +65,18 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const coreLocked = isCoreDataLockedForActiveSession(schoolInfo);
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0];
 
   const handleSaveInfo = (e: React.FormEvent) => {
     e.preventDefault();
+    if (coreLocked) return;
     updateSchoolInfo(infoForm);
     alert('স্কুলের তথ্য সফলভাবে সংরক্ষিত হয়েছে!');
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (coreLocked) return;
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -86,6 +90,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
   };
 
   const handleSignatureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (coreLocked) return;
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -99,6 +104,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
   };
 
   const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (coreLocked) return;
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -114,6 +120,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
 
   const handleAddSubjectToClass = (e: React.FormEvent) => {
     e.preventDefault();
+    if (coreLocked) return;
     if (!newSubName.trim()) return;
 
     const newSub: Subject = {
@@ -130,6 +137,7 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
   };
 
   const handleDeleteSubject = (subjectId: string) => {
+    if (coreLocked) return;
     if (confirm('আপনি কি এই বিষয়টি শ্রেণি থেকে মুছে ফেলতে চান?')) {
       const filtered = currentClass.defaultSubjects.filter((s) => s.id !== subjectId);
       updateClassSubjects(currentClass.id, filtered);
@@ -154,6 +162,15 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
             ✕
           </button>
         </div>
+
+        {coreLocked && (
+          <div className="px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-semibold flex items-center gap-2">
+            <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              ডেভেলপার কর্তৃক তথ্য চূড়ান্ত নিশ্চিত (Read-Only) — ব্যাকআপ ডাউনলোড সচল রয়েছে, তবে সেটিংস/বিষয়/রিস্টোর/রিসেট পরিবর্তন বন্ধ আছে।
+            </span>
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <div className="flex border-b border-slate-200 space-x-2">
@@ -262,10 +279,11 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={coreLocked}
                   onChange={handleLogoUpload}
-                  className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700"
+                  className="text-xs text-slate-500 disabled:opacity-50 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700"
                 />
-                {infoForm.logoUrl && (
+                {infoForm.logoUrl && !coreLocked && (
                   <button
                     type="button"
                     onClick={() => {
@@ -301,10 +319,11 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={coreLocked}
                   onChange={handleSignatureUpload}
-                  className="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700"
+                  className="text-xs text-slate-500 disabled:opacity-50 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700"
                 />
-                {infoForm.principalSignatureUrl && (
+                {infoForm.principalSignatureUrl && !coreLocked && (
                   <button
                     type="button"
                     onClick={() => {
@@ -322,9 +341,10 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
             <div className="flex justify-end pt-2">
               <button
                 type="submit"
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold shadow-sm"
+                disabled={coreLocked}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg font-bold shadow-sm"
               >
-                স্কুলের তথ্য সংরক্ষণ করুন
+                {coreLocked ? 'লক্ড (Read-Only)' : 'স্কুলের তথ্য সংরক্ষণ করুন'}
               </button>
             </div>
           </form>
@@ -379,13 +399,15 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
                       <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         পূর্ণমান: {toBengaliNumber(sub.fullMarks)}
                       </span>
-                      <button
-                        onClick={() => handleDeleteSubject(sub.id)}
-                        className="text-rose-500 hover:text-rose-700 p-1"
-                        title="বিষয় মুছুন"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {!coreLocked && (
+                        <button
+                          onClick={() => handleDeleteSubject(sub.id)}
+                          className="text-rose-500 hover:text-rose-700 p-1"
+                          title="বিষয় মুছুন"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -393,42 +415,44 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
             </div>
 
             {/* Add new subject form */}
-            <form
-              onSubmit={handleAddSubjectToClass}
-              className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-end gap-3"
-            >
-              <div className="flex-1 min-w-[180px]">
-                <label className="block text-xs font-bold text-indigo-900 mb-1">
-                  নতুন বিষয়ের নাম (বাংলায়)
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="যেমন: কৃষিশিক্ষা"
-                  value={newSubName}
-                  onChange={(e) => setNewSubName(e.target.value)}
-                  className="w-full text-sm border border-indigo-300 rounded-lg p-1.5 bg-white"
-                />
-              </div>
-
-              <div className="w-24">
-                <label className="block text-xs font-bold text-indigo-900 mb-1">পূর্ণমান</label>
-                <input
-                  type="number"
-                  required
-                  value={newSubMarks}
-                  onChange={(e) => setNewSubMarks(parseInt(e.target.value, 10) || 100)}
-                  className="w-full text-sm border border-indigo-300 rounded-lg p-1.5 bg-white font-bold text-center"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs flex items-center"
+            {!coreLocked && (
+              <form
+                onSubmit={handleAddSubjectToClass}
+                className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-end gap-3"
               >
-                <Plus className="w-3.5 h-3.5 mr-1" /> বিষয় যুক্ত করুন
-              </button>
-            </form>
+                <div className="flex-1 min-w-[180px]">
+                  <label className="block text-xs font-bold text-indigo-900 mb-1">
+                    নতুন বিষয়ের নাম (বাংলায়)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="যেমন: কৃষিশিক্ষা"
+                    value={newSubName}
+                    onChange={(e) => setNewSubName(e.target.value)}
+                    className="w-full text-sm border border-indigo-300 rounded-lg p-1.5 bg-white"
+                  />
+                </div>
+
+                <div className="w-24">
+                  <label className="block text-xs font-bold text-indigo-900 mb-1">পূর্ণমান</label>
+                  <input
+                    type="number"
+                    required
+                    value={newSubMarks}
+                    onChange={(e) => setNewSubMarks(parseInt(e.target.value, 10) || 100)}
+                    className="w-full text-sm border border-indigo-300 rounded-lg p-1.5 bg-white font-bold text-center"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs flex items-center"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" /> বিষয় যুক্ত করুন
+                </button>
+              </form>
+            )}
           </div>
         )}
 
@@ -602,8 +626,8 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
                 </button>
               </div>
 
-              {/* Import Restore Card (Developer Only) */}
-              {isDeveloper && (
+              {/* Import Restore Card (Developer Only & Not Core-Locked) */}
+              {isDeveloper && !coreLocked && (
                 <div className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50">
                   <h4 className="font-bold text-slate-900 text-sm flex items-center">
                     <Upload className="w-4 h-4 mr-1.5 text-indigo-600" /> ডাটাবেস রিস্টোর
@@ -624,8 +648,8 @@ export const BackupSettingsModal: React.FC<BackupSettingsModalProps> = ({
               )}
             </div>
 
-            {/* Reset data (Developer Only) */}
-            {isDeveloper && (
+            {/* Reset data (Developer Only & Not Core-Locked) */}
+            {isDeveloper && !coreLocked && (
               <div className="pt-4 border-t border-slate-200 flex justify-between items-center text-xs">
                 <span className="text-slate-500">প্রয়োজনে ডেমো ডাটাবেসে রিসেট করুন:</span>
                 <button

@@ -208,6 +208,36 @@ function verifyOfficialSessionToken(
   return { ok: true, accountId: checked.accountId };
 }
 
+const DEVELOPER_CONFIRM_LOCK_MESSAGE =
+  '⛔ ডেভেলপার কর্তৃক সকল তথ্য যাচাই ও চূড়ান্ত রিড-অনলি লক সক্রিয় রয়েছে — এখন কেউ কোনো মূল তথ্য পরিবর্তন করতে পারবে না, শুধুমাত্র দেখা ও প্রিন্ট করা যাবে।';
+
+function getAuthenticatedStaffAccountServer(
+  req: express.Request,
+  staffAccounts: any[]
+): any | null {
+  const checked = verifyStaffSessionToken(req, staffAccounts);
+  if (!checked.ok) return null;
+  return staffAccounts.find((a: any) => a && a.id === checked.accountId) || null;
+}
+
+function isDeveloperConfirmLockedForRequest(
+  req: express.Request,
+  db: any,
+  staffAccounts: any[]
+): { locked: boolean; message?: string } {
+  if (db?.schoolInfo?.developerDataConfirmedLocked !== true) {
+    return { locked: false };
+  }
+  const caller = getAuthenticatedStaffAccountServer(req, staffAccounts);
+  if (caller && isDeveloperOfficialAccount(caller)) {
+    return { locked: false };
+  }
+  return {
+    locked: true,
+    message: DEVELOPER_CONFIRM_LOCK_MESSAGE,
+  };
+}
+
 // In-memory cache for fast response and concurrency safety
 let memoryDb: any = null;
 
@@ -320,6 +350,15 @@ function normalizeServerDb(db: any): any {
     !Array.isArray(db.finalMeritSlips)
       ? db.finalMeritSlips
       : {};
+  const dailyDiaries =
+    db.dailyDiaries &&
+    typeof db.dailyDiaries === 'object' &&
+    !Array.isArray(db.dailyDiaries)
+      ? db.dailyDiaries
+      : {};
+  const deletedDailyDiaryIds = Array.isArray(db.deletedDailyDiaryIds)
+    ? db.deletedDailyDiaryIds.filter((id: any) => typeof id === 'string').slice(-200)
+    : [];
   const classes = Array.isArray(db.classes)
     ? normalizeSchoolClassesSubjects(db.classes)
     : db.classes;
@@ -367,6 +406,8 @@ function normalizeServerDb(db: any): any {
     studentTrackingEvents,
     studentDevelopmentProfiles,
     finalMeritSlips,
+    dailyDiaries,
+    deletedDailyDiaryIds,
     ...(signupInvites !== undefined ? { signupInvites } : {}),
     ...(devicePresence !== undefined ? { devicePresence } : {}),
   };
@@ -1246,6 +1287,81 @@ async function startServer() {
     }
   };
 
+  const broadcastDailyDiaryEvent = (
+    diaryOrId: any,
+    action: 'upsert' | 'delete'
+  ) => {
+    const targetClassId =
+      action === 'upsert' && diaryOrId && typeof diaryOrId === 'object'
+        ? String(diaryOrId.classId || '')
+        : '';
+    const diaryId =
+      typeof diaryOrId === 'string' ? diaryOrId : String(diaryOrId?.id || '');
+    const serialized = JSON.stringify({
+      type: 'daily_diary:updated',
+      action,
+      diary: action === 'upsert' ? diaryOrId : null,
+      diaryId,
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    const canReceiveDiary = (client: { role: string; classId?: string }) => {
+      if (client.role === 'official' || client.role === 'employee') return true;
+      if (client.role === 'student') {
+        return !targetClassId || !client.classId || client.classId === targetClassId;
+      }
+      return false;
+    };
+
+    for (const client of gatepassWsClients) {
+      if (client.ws.readyState === WebSocket.OPEN && canReceiveDiary(client)) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      if (canReceiveDiary(sseClient)) {
+        try {
+          sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+        } catch {
+          gatepassSseClients.delete(sseClient);
+        }
+      }
+    }
+  };
+
+  const broadcastSchoolInfoUpdatedEvent = (schoolInfoPatch: Record<string, any>) => {
+    const serialized = JSON.stringify({
+      type: 'school_info:updated',
+      schoolInfoPatch,
+      serverTime: Date.now(),
+      serverInstanceId: SERVER_INSTANCE_ID,
+    });
+
+    for (const client of gatepassWsClients) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket
+        }
+      }
+    }
+
+    for (const sseClient of gatepassSseClients) {
+      try {
+        sseClient.res.write(`event: gatepass\ndata: ${serialized}\n\n`);
+      } catch {
+        gatepassSseClients.delete(sseClient);
+      }
+    }
+  };
+
   const broadcastScannerDelegationEvent = (delegation: {
     authorizedGateScannerIds: string[];
     gateScannerDelegationUpdatedAt: string;
@@ -1481,8 +1597,8 @@ async function startServer() {
   app.post('/api/school-data', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
       if (req.headers.authorization) {
-        const accounts = ensureStarterStaffAccounts(memoryDb);
         const authCheck = verifyStaffSessionToken(req, accounts);
         if (authCheck.ok && authCheck.isTeacherReadOnly) {
           return res.status(403).json({
@@ -1492,6 +1608,16 @@ async function startServer() {
           });
         }
       }
+      const devLock = isDeveloperConfirmLockedForRequest(req, memoryDb, accounts);
+      if (devLock.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLock.message,
+        });
+      }
+      const callerAccount = getAuthenticatedStaffAccountServer(req, accounts);
+      const isCallerDeveloper = Boolean(callerAccount && isDeveloperOfficialAccount(callerAccount));
       const incoming = req.body;
       if (!incoming || typeof incoming !== 'object') {
         return res.status(400).json({ success: false, message: 'Invalid payload' });
@@ -1741,6 +1867,17 @@ async function startServer() {
           : true,
         lockUpdatedAt:
           memoryDb?.schoolInfo?.lockUpdatedAt || incoming.schoolInfo?.lockUpdatedAt || undefined,
+        developerDataConfirmedLocked: isCallerDeveloper
+          ? typeof incoming.schoolInfo?.developerDataConfirmedLocked === 'boolean'
+            ? incoming.schoolInfo.developerDataConfirmedLocked
+            : Boolean(memoryDb?.schoolInfo?.developerDataConfirmedLocked)
+          : Boolean(memoryDb?.schoolInfo?.developerDataConfirmedLocked),
+        developerDataConfirmedAt: isCallerDeveloper
+          ? incoming.schoolInfo?.developerDataConfirmedAt || memoryDb?.schoolInfo?.developerDataConfirmedAt
+          : memoryDb?.schoolInfo?.developerDataConfirmedAt,
+        developerDataConfirmedBy: isCallerDeveloper
+          ? incoming.schoolInfo?.developerDataConfirmedBy || memoryDb?.schoolInfo?.developerDataConfirmedBy
+          : memoryDb?.schoolInfo?.developerDataConfirmedBy,
       };
 
       const existingExamRoutines: any[] = Array.isArray(memoryDb?.examRoutines)
@@ -1944,6 +2081,34 @@ async function startServer() {
         ? mergeMarkEntrySubmissionsMap(existingMarkEntrySubmissions, sanitizedIncomingSubmissions)
         : existingMarkEntrySubmissions;
 
+      const deletedDiarySet = new Set<string>(
+        Array.isArray(memoryDb?.deletedDailyDiaryIds) ? memoryDb.deletedDailyDiaryIds : []
+      );
+      const existingDailyDiaries: Record<string, any> =
+        memoryDb?.dailyDiaries &&
+        typeof memoryDb.dailyDiaries === 'object' &&
+        !Array.isArray(memoryDb.dailyDiaries)
+          ? memoryDb.dailyDiaries
+          : {};
+      const incomingDailyDiaries: Record<string, any> | null =
+        incoming.dailyDiaries &&
+        typeof incoming.dailyDiaries === 'object' &&
+        !Array.isArray(incoming.dailyDiaries)
+          ? incoming.dailyDiaries
+          : null;
+      const mergedDailyDiaries: Record<string, any> = { ...existingDailyDiaries };
+      if (incomingDailyDiaries) {
+        for (const [dk, item] of Object.entries(incomingDailyDiaries)) {
+          if (!item || typeof item !== 'object' || deletedDiarySet.has(dk)) continue;
+          const prevItem = mergedDailyDiaries[dk];
+          const prevTs = prevItem?.updatedAt ? Date.parse(prevItem.updatedAt) : 0;
+          const nextTs = item?.updatedAt ? Date.parse(item.updatedAt) : 0;
+          if (!prevItem || nextTs >= prevTs) {
+            mergedDailyDiaries[dk] = item;
+          }
+        }
+      }
+
       const normalizedIncomingClasses = Array.isArray(incoming.classes)
         ? normalizeSchoolClassesSubjects(incoming.classes)
         : incoming.classes;
@@ -1964,6 +2129,8 @@ async function startServer() {
           examRecords: mergedExamRecords,
           finalMeritSlips: mergedFinalMeritSlips,
           markEntrySubmissions: mergedMarkEntrySubmissions,
+          dailyDiaries: mergedDailyDiaries,
+          deletedDailyDiaryIds: Array.from(deletedDiarySet).slice(-200),
           securityLogs: mergedSecurityLogs,
           scannerAuditLogs: incoming.isExplicitClearScannerAudit
             ? []
@@ -2042,6 +2209,15 @@ async function startServer() {
 
       if (!memoryDb) {
         loadDatabaseFromFile();
+      }
+      const accountsBulk = ensureStarterStaffAccounts(memoryDb);
+      const devLockBulk = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsBulk);
+      if (devLockBulk.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockBulk.message,
+        });
       }
 
       let currentStudents = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
@@ -2123,6 +2299,29 @@ async function startServer() {
 
       if (!memoryDb) {
         loadDatabaseFromFile();
+      }
+      const personalPortfolioOnlyKeys = new Set([
+        'monerBari',
+        'timeManagement',
+        'futurePlan',
+        'achievements',
+        'dreamGallery',
+        'academicRoadmap',
+        'updatedAt',
+      ]);
+      const updateKeys = Object.keys(updates).filter((k) => k !== 'id');
+      const isPersonalPortfolioOnly =
+        updateKeys.length > 0 && updateKeys.every((k) => personalPortfolioOnlyKeys.has(k));
+      if (!isPersonalPortfolioOnly) {
+        const accountsProf = ensureStarterStaffAccounts(memoryDb);
+        const devLockProf = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsProf);
+        if (devLockProf.locked) {
+          return res.status(403).json({
+            success: false,
+            code: 'DEVELOPER_CONFIRMED_LOCKED',
+            message: devLockProf.message,
+          });
+        }
       }
 
       const hasPhotoUpdate =
@@ -2217,6 +2416,15 @@ async function startServer() {
 
       if (!memoryDb) {
         loadDatabaseFromFile();
+      }
+      const accountsPhotos = ensureStarterStaffAccounts(memoryDb);
+      const devLockPhotos = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsPhotos);
+      if (devLockPhotos.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockPhotos.message,
+        });
       }
 
       const existingRegistry: Record<string, any> =
@@ -2403,10 +2611,19 @@ async function startServer() {
   });
 
   // Dedicated endpoint to clear all student records (for preparing fresh imports)
-  app.post('/api/students/clear-all', (_req, res) => {
+  app.post('/api/students/clear-all', (req, res) => {
     try {
       if (!memoryDb) {
         loadDatabaseFromFile();
+      }
+      const accountsClear = ensureStarterStaffAccounts(memoryDb);
+      const devLockClear = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsClear);
+      if (devLockClear.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockClear.message,
+        });
       }
       const updatedDb = {
         ...(memoryDb || {}),
@@ -3242,6 +3459,16 @@ async function startServer() {
   // POST restore from a server backup
   app.post('/api/backups/restore', (req, res) => {
     try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accountsRestore = ensureStarterStaffAccounts(memoryDb);
+      const devLockRestore = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsRestore);
+      if (devLockRestore.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockRestore.message,
+        });
+      }
       const { filename } = req.body;
       if (!filename || typeof filename !== 'string') {
         return res.status(400).json({ success: false, message: 'Filename required' });
@@ -5619,9 +5846,9 @@ async function startServer() {
   app.post('/api/attendance/daily', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
+      const accountsAtt = ensureStarterStaffAccounts(memoryDb);
       if (req.headers.authorization) {
-        const accounts = ensureStarterStaffAccounts(memoryDb);
-        const authCheck = verifyStaffSessionToken(req, accounts);
+        const authCheck = verifyStaffSessionToken(req, accountsAtt);
         if (authCheck.ok && authCheck.isTeacherReadOnly) {
           return res.status(403).json({
             success: false,
@@ -5629,6 +5856,14 @@ async function startServer() {
             message: TEACHER_READ_ONLY_MESSAGE,
           });
         }
+      }
+      const devLockAtt = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsAtt);
+      if (devLockAtt.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockAtt.message,
+        });
       }
       const record = req.body?.record;
       if (!record || !record.id || !record.classId || !record.date) {
@@ -5681,6 +5916,14 @@ async function startServer() {
           success: false,
           code: 'TEACHER_READ_ONLY_MODE',
           message: TEACHER_READ_ONLY_MESSAGE,
+        });
+      }
+      const devLockMarks = isDeveloperConfirmLockedForRequest(req, memoryDb, accounts);
+      if (devLockMarks.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockMarks.message,
         });
       }
 
@@ -6121,6 +6364,14 @@ async function startServer() {
           message: TEACHER_READ_ONLY_MESSAGE,
         });
       }
+      const devLockSubmit = isDeveloperConfirmLockedForRequest(req, memoryDb, accounts);
+      if (devLockSubmit.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockSubmit.message,
+        });
+      }
 
       const actor = accounts.find((a: any) => a && a.id === authCheck.accountId);
       const actorName = actor?.nameBn || (authCheck.role === 'official' ? 'অফিসিয়াল' : 'শিক্ষক');
@@ -6243,6 +6494,14 @@ async function startServer() {
           code: 'PRINCIPAL_ONLY',
           message:
             '⛔ নিরাপত্তা নীতি: কেবল অধ্যক্ষ (প্রিন্সিপাল) মহোদয় শিক্ষকদের মার্ক এন্ট্রি অনুমোদন (Approve) বা প্রত্যাখ্যান (Disapprove) করতে পারেন।',
+        });
+      }
+      const devLockReview = isDeveloperConfirmLockedForRequest(req, memoryDb, accounts);
+      if (devLockReview.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockReview.message,
         });
       }
 
@@ -6404,17 +6663,8 @@ async function startServer() {
   app.post('/api/student-tracking/action', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
-      if (req.headers.authorization) {
-        const accounts = ensureStarterStaffAccounts(memoryDb);
-        const authCheck = verifyStaffSessionToken(req, accounts);
-        if (authCheck.ok && authCheck.isTeacherReadOnly) {
-          return res.status(403).json({
-            success: false,
-            code: 'TEACHER_READ_ONLY_MODE',
-            message: TEACHER_READ_ONLY_MESSAGE,
-          });
-        }
-      }
+      // Daily 4-point classroom checklist & positive student tracking remain ALWAYS enabled for classroom teachers
+      // even when core marks/data are locked in read-only mode.
       const { dailyEntry, event, profile, handwritingAssessment, studentId } = req.body || {};
       if (!dailyEntry && !event && !profile && !handwritingAssessment) {
         return res.status(400).json({ success: false, message: 'At least one student tracking payload is required' });
@@ -6514,19 +6764,236 @@ async function startServer() {
     }
   });
 
+  // POST Persist Daily Class Diary (প্রতিদিনের ডাইরী) for chronological display on Guardian Roadmap
+  app.post('/api/daily-diary/save', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const raw = req.body?.diary || req.body;
+      if (!raw || typeof raw !== 'object' || !raw.date || !raw.classId) {
+        return res.status(400).json({
+          success: false,
+          message: 'তারিখ ও শ্রেণি উল্লেখ করে ডাইরী সংরক্ষণ করুন।',
+        });
+      }
+      const dateStr = String(raw.date).trim().slice(0, 20);
+      const classIdStr = String(raw.classId).trim().slice(0, 64);
+      const sectionStr = raw.section ? String(raw.section).trim().slice(0, 24) : '';
+      const diaryId =
+        typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim().slice(0, 128)
+          : `${dateStr}__${classIdStr}__${sectionStr || 'all'}`;
+      const nowIso = new Date().toISOString();
+      const subjects = Array.isArray(raw.subjects)
+        ? raw.subjects
+            .filter((s: any) => s && typeof s === 'object' && s.subjectNameBn)
+            .slice(0, 20)
+            .map((s: any) => ({
+              ...(s.subjectId ? { subjectId: String(s.subjectId).slice(0, 64) } : {}),
+              subjectNameBn: String(s.subjectNameBn).trim().slice(0, 120),
+              classWorkBn: typeof s.classWorkBn === 'string' ? s.classWorkBn.trim().slice(0, 800) : '',
+              homeworkBn: typeof s.homeworkBn === 'string' ? s.homeworkBn.trim().slice(0, 800) : '',
+              ...(typeof s.noteBn === 'string' && s.noteBn.trim()
+                ? { noteBn: s.noteBn.trim().slice(0, 400) }
+                : {}),
+            }))
+        : [];
+      const prevDiaries: Record<string, any> =
+        memoryDb?.dailyDiaries && typeof memoryDb.dailyDiaries === 'object'
+          ? { ...memoryDb.dailyDiaries }
+          : {};
+      const existing = prevDiaries[diaryId];
+      const savedDiary = {
+        id: diaryId,
+        date: dateStr,
+        classId: classIdStr,
+        ...(sectionStr ? { section: sectionStr } : {}),
+        ...(raw.academicYear ? { academicYear: String(raw.academicYear).slice(0, 20) } : {}),
+        subjects,
+        ...(typeof raw.generalNoteBn === 'string' && raw.generalNoteBn.trim()
+          ? { generalNoteBn: raw.generalNoteBn.trim().slice(0, 1000) }
+          : {}),
+        ...(raw.teacherId ? { teacherId: String(raw.teacherId).slice(0, 64) } : {}),
+        teacherNameBn: String(raw.teacherNameBn || existing?.teacherNameBn || 'শ্রেণি শিক্ষক')
+          .trim()
+          .slice(0, 120),
+        createdAt: existing?.createdAt || raw.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      prevDiaries[diaryId] = savedDiary;
+      const deletedIds: string[] = Array.isArray(memoryDb?.deletedDailyDiaryIds)
+        ? memoryDb.deletedDailyDiaryIds.filter((id: string) => id !== diaryId)
+        : [];
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        dailyDiaries: prevDiaries,
+        deletedDailyDiaryIds: deletedIds,
+        _lastUpdated: nowIso,
+      });
+
+      broadcastDailyDiaryEvent(savedDiary, 'upsert');
+
+      return res.json({
+        success: true,
+        diary: savedDiary,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Daily diary save error' });
+    }
+  });
+
+  app.post('/api/daily-diary/delete', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const diaryId = String(req.body?.diaryId || '').trim();
+      if (!diaryId) {
+        return res.status(400).json({ success: false, message: 'diaryId required' });
+      }
+      const prevDiaries: Record<string, any> =
+        memoryDb?.dailyDiaries && typeof memoryDb.dailyDiaries === 'object'
+          ? { ...memoryDb.dailyDiaries }
+          : {};
+      delete prevDiaries[diaryId];
+      const deletedIds: string[] = Array.isArray(memoryDb?.deletedDailyDiaryIds)
+        ? Array.from(new Set([...memoryDb.deletedDailyDiaryIds, diaryId])).slice(-200)
+        : [diaryId];
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        dailyDiaries: prevDiaries,
+        deletedDailyDiaryIds: deletedIds,
+        _lastUpdated: new Date().toISOString(),
+      });
+
+      broadcastDailyDiaryEvent(diaryId, 'delete');
+
+      return res.json({ success: true, diaryId, serverTime: Date.now() });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Daily diary delete error' });
+    }
+  });
+
+  // POST Developer "Verify & Confirm Global Read-Only Lock" toggle
+  app.post('/api/developer/confirm-lock', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, message: authCheck.message });
+      }
+      const caller = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      if (!caller || !isDeveloperOfficialAccount(caller)) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_ONLY',
+          message: '⛔ শুধুমাত্র ডেভেলপার অ্যাকাউন্ট চূড়ান্ত রিড-অনলি লক পরিবর্তন করতে পারবে।',
+        });
+      }
+      const locked = Boolean(req.body?.locked);
+      const nowIso = new Date().toISOString();
+      const byName = String(caller.nameBn || 'ডেভেলপার').trim();
+      const nextSchoolInfo = {
+        ...(memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {}),
+        developerDataConfirmedLocked: locked,
+        developerDataConfirmedAt: nowIso,
+        developerDataConfirmedBy: byName,
+      };
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        _lastUpdated: nowIso,
+      });
+      const patch = {
+        developerDataConfirmedLocked: locked,
+        developerDataConfirmedAt: nowIso,
+        developerDataConfirmedBy: byName,
+      };
+      broadcastSchoolInfoUpdatedEvent(patch);
+      return res.json({
+        success: true,
+        schoolInfo: nextSchoolInfo,
+        patch,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Developer lock toggle error' });
+    }
+  });
+
+  // POST Admin/Developer permission toggle for Exam Results visibility on Guardian Human Development Roadmap
+  app.post('/api/guardian-roadmap/results-permission', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, message: authCheck.message });
+      }
+      const caller = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      const enabled = Boolean(req.body?.enabled);
+      const allowedExamIds = Array.isArray(req.body?.allowedExamIds)
+        ? req.body.allowedExamIds
+            .filter((x: any) => typeof x === 'string' && x.trim().length > 0)
+            .map((x: string) => x.trim())
+            .slice(0, 30)
+        : [];
+      const nowIso = new Date().toISOString();
+      const byName = String(caller?.nameBn || 'অ্যাডমিন').trim();
+      const nextSchoolInfo = {
+        ...(memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {}),
+        guardianRoadmapResultsEnabled: enabled,
+        guardianRoadmapAllowedExamIds: allowedExamIds,
+        guardianRoadmapResultsUpdatedAt: nowIso,
+        guardianRoadmapResultsUpdatedBy: byName,
+      };
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        _lastUpdated: nowIso,
+      });
+      const patch = {
+        guardianRoadmapResultsEnabled: enabled,
+        guardianRoadmapAllowedExamIds: allowedExamIds,
+        guardianRoadmapResultsUpdatedAt: nowIso,
+        guardianRoadmapResultsUpdatedBy: byName,
+      };
+      broadcastSchoolInfoUpdatedEvent(patch);
+      return res.json({
+        success: true,
+        schoolInfo: nextSchoolInfo,
+        patch,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Permission toggle error' });
+    }
+  });
+
   // POST Persist Final Merit & Promotion Slips immediately & broadcast live across Teacher / Official / Guardian portals
   app.post('/api/final-merit-slips/save', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const { slips, actorRole, updatedBy } = req.body || {};
+      const accountsMerit = ensureStarterStaffAccounts(memoryDb);
       if (actorRole !== 'guardian' && req.headers.authorization) {
-        const accounts = ensureStarterStaffAccounts(memoryDb);
-        const authCheck = verifyStaffSessionToken(req, accounts);
+        const authCheck = verifyStaffSessionToken(req, accountsMerit);
         if (authCheck.ok && authCheck.isTeacherReadOnly) {
           return res.status(403).json({
             success: false,
             code: 'TEACHER_READ_ONLY_MODE',
             message: TEACHER_READ_ONLY_MESSAGE,
+          });
+        }
+      }
+      if (actorRole !== 'guardian') {
+        const devLockMerit = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsMerit);
+        if (devLockMerit.locked) {
+          return res.status(403).json({
+            success: false,
+            code: 'DEVELOPER_CONFIRMED_LOCKED',
+            message: devLockMerit.message,
           });
         }
       }
@@ -7558,9 +8025,9 @@ async function startServer() {
       if (!memoryDb) {
         loadDatabaseFromFile();
       }
+      const accountsLib = ensureStarterStaffAccounts(memoryDb);
       if (req.headers.authorization) {
-        const accounts = ensureStarterStaffAccounts(memoryDb);
-        const authCheck = verifyStaffSessionToken(req, accounts);
+        const authCheck = verifyStaffSessionToken(req, accountsLib);
         if (authCheck.ok && authCheck.isTeacherReadOnly) {
           return res.status(403).json({
             success: false,
@@ -7568,6 +8035,14 @@ async function startServer() {
             message: TEACHER_READ_ONLY_MESSAGE,
           });
         }
+      }
+      const devLockLib = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsLib);
+      if (devLockLib.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockLib.message,
+        });
       }
       const {
         id,
@@ -7681,6 +8156,15 @@ async function startServer() {
       if (!memoryDb) {
         loadDatabaseFromFile();
       }
+      const accountsLibPut = ensureStarterStaffAccounts(memoryDb);
+      const devLockLibPut = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsLibPut);
+      if (devLockLibPut.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockLibPut.message,
+        });
+      }
       const targetId = req.params.id;
       const updates = req.body || {};
       const currentItems: any[] = Array.isArray(memoryDb?.libraryMaterials) ? memoryDb.libraryMaterials : [];
@@ -7761,6 +8245,15 @@ async function startServer() {
     try {
       if (!memoryDb) {
         loadDatabaseFromFile();
+      }
+      const accountsLibDel = ensureStarterStaffAccounts(memoryDb);
+      const devLockLibDel = isDeveloperConfirmLockedForRequest(req, memoryDb, accountsLibDel);
+      if (devLockLibDel.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLockLibDel.message,
+        });
       }
       const targetId = req.params.id;
       const safeId = sanitizeLibraryId(targetId);

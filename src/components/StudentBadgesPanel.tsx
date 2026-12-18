@@ -47,6 +47,10 @@ interface StudentBadgesPanelProps {
     percentage: number;
   };
   latestTermResult: CalculatedStudentResult | null;
+  resultsPermission?: {
+    enabled: boolean;
+    allowedExamIds: string[];
+  };
   variant?: 'summary' | 'full';
   onViewAllBadges?: () => void;
 }
@@ -97,13 +101,27 @@ export const StudentBadgesPanel: React.FC<StudentBadgesPanelProps> = ({
   allTermResults,
   attendanceMetrics,
   latestTermResult,
+  resultsPermission,
   variant = 'full',
   onViewAllBadges,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'earned' | 'in_progress'>('all');
 
   const badges = useMemo<VirtualBadge[]>(() => {
-    // 1. Attendance calculation (Daily attendance first, fallback to latest marksheet attendance)
+    const isExamResultsPermitted = resultsPermission ? Boolean(resultsPermission.enabled) : true;
+    const allowedExamSet = new Set(resultsPermission?.allowedExamIds || []);
+    const permittedTermResults = isExamResultsPermitted
+      ? resultsPermission
+        ? allTermResults.filter((item) => allowedExamSet.has(item.termId))
+        : allTermResults
+      : [];
+    const permittedLatestTermResult = isExamResultsPermitted
+      ? resultsPermission
+        ? permittedTermResults[permittedTermResults.length - 1]?.result || null
+        : latestTermResult
+      : null;
+
+    // 1. Attendance calculation (Daily attendance first, fallback to latest permitted marksheet attendance)
     let attendancePct: number | null = null;
     let workingDays = 0;
     let presentDays = 0;
@@ -111,9 +129,9 @@ export const StudentBadgesPanel: React.FC<StudentBadgesPanelProps> = ({
       attendancePct = attendanceMetrics.percentage;
       workingDays = attendanceMetrics.totalWorkingDays;
       presentDays = attendanceMetrics.presentDays;
-    } else if (latestTermResult && latestTermResult.totalWorkingDays > 0) {
-      workingDays = latestTermResult.totalWorkingDays;
-      presentDays = latestTermResult.attendanceDays;
+    } else if (permittedLatestTermResult && permittedLatestTermResult.totalWorkingDays > 0) {
+      workingDays = permittedLatestTermResult.totalWorkingDays;
+      presentDays = permittedLatestTermResult.attendanceDays;
       attendancePct = Math.round((presentDays / workingDays) * 100);
     }
 
@@ -124,19 +142,20 @@ export const StudentBadgesPanel: React.FC<StudentBadgesPanelProps> = ({
         ? `${toBengaliNumber(attendancePct)}% (${toBengaliNumber(presentDays)}/${toBengaliNumber(workingDays)} দিন)`
         : 'হাজিরা তথ্য অপেক্ষমাণ';
 
-    // 2. Academic Top Scorer & A+ Stars
+    // 2. Academic Top Scorer & A+ Stars (Strictly gated by admin permission)
+    const awaitingPermissionText = 'অ্যাডমিন অনুমোদনের অপেক্ষায়';
     const bestGpa =
-      allTermResults.length > 0
-        ? Math.max(...allTermResults.map((t) => t.result.gpa))
+      permittedTermResults.length > 0
+        ? Math.max(...permittedTermResults.map((t) => t.result.gpa))
         : 0;
     const bestRank =
-      allTermResults.length > 0
-        ? Math.min(...allTermResults.map((t) => t.result.meritPosition))
+      permittedTermResults.length > 0
+        ? Math.min(...permittedTermResults.map((t) => t.result.meritPosition))
         : null;
     const bestPct =
-      allTermResults.length > 0
+      permittedTermResults.length > 0
         ? Math.max(
-            ...allTermResults.map((t) =>
+            ...permittedTermResults.map((t) =>
               t.result.totalFullMarks > 0
                 ? Math.round((t.result.grandTotalObtained / t.result.totalFullMarks) * 100)
                 : 0
@@ -144,59 +163,62 @@ export const StudentBadgesPanel: React.FC<StudentBadgesPanelProps> = ({
           )
         : 0;
 
-    const aPlusSubjectsCount = allTermResults.reduce((maxCount, item) => {
+    const aPlusSubjectsCount = permittedTermResults.reduce((maxCount, item) => {
       const cnt = item.result.subjectRows.filter((sr) => sr.letterGrade === 'A+').length;
       return Math.max(maxCount, cnt);
     }, 0);
 
     const topScorerEarned =
-      allTermResults.length > 0 &&
+      permittedTermResults.length > 0 &&
       ((bestRank !== null && bestRank <= 3) || bestGpa >= 4.75 || bestPct >= 85);
     const topScorerProgress =
-      allTermResults.length === 0
+      permittedTermResults.length === 0
         ? 0
         : topScorerEarned
         ? 100
         : Math.min(99, Math.round((bestGpa / 4.75) * 100));
-    const topScorerText =
-      allTermResults.length === 0
-        ? 'পরীক্ষার নম্বর অপেক্ষমাণ'
-        : bestRank !== null && bestRank <= 3
-        ? `মেধাক্রম ${toBengaliNumber(bestRank)} · সর্বোচ্চ ${toBengaliNumber(bestPct)}%`
-        : `সর্বোচ্চ GPA ${formatGpa(bestGpa)} (${toBengaliNumber(bestPct)}%)`;
+    const topScorerText = !isExamResultsPermitted || (resultsPermission && permittedTermResults.length === 0)
+      ? awaitingPermissionText
+      : permittedTermResults.length === 0
+      ? 'পরীক্ষার নম্বর অপেক্ষমাণ'
+      : bestRank !== null && bestRank <= 3
+      ? `মেধাক্রম ${toBengaliNumber(bestRank)} · সর্বোচ্চ ${toBengaliNumber(bestPct)}%`
+      : `সর্বোচ্চ GPA ${formatGpa(bestGpa)} (${toBengaliNumber(bestPct)}%)`;
 
-    const aPlusStarEarned = bestGpa >= 5.0 || aPlusSubjectsCount >= 2;
+    const aPlusStarEarned = permittedTermResults.length > 0 && (bestGpa >= 5.0 || aPlusSubjectsCount >= 2);
     const aPlusProgress = aPlusStarEarned
       ? 100
-      : allTermResults.length === 0
+      : permittedTermResults.length === 0
       ? 0
       : Math.min(99, Math.round((aPlusSubjectsCount / 2) * 100));
-    const aPlusText =
-      allTermResults.length === 0
-        ? 'ফলাফল প্রকাশিত হয়নি'
-        : bestGpa >= 5.0
-        ? `অর্জিত GPA ${formatGpa(bestGpa)} (A+)`
-        : `${toBengaliNumber(aPlusSubjectsCount)} / ২টি বিষয়ে A+`;
+    const aPlusText = !isExamResultsPermitted || (resultsPermission && permittedTermResults.length === 0)
+      ? awaitingPermissionText
+      : permittedTermResults.length === 0
+      ? 'ফলাফল প্রকাশিত হয়নি'
+      : bestGpa >= 5.0
+      ? `অর্জিত GPA ${formatGpa(bestGpa)} (A+)`
+      : `${toBengaliNumber(aPlusSubjectsCount)} / ২টি বিষয়ে A+`;
 
     // 3. Exam Consistency & Progress Climber
-    const passedTermsCount = allTermResults.filter((t) => t.result.isPassed).length;
+    const passedTermsCount = permittedTermResults.filter((t) => t.result.isPassed).length;
     const improvedAcrossTerms =
-      allTermResults.length >= 2 &&
-      allTermResults[allTermResults.length - 1].result.gpa >= allTermResults[0].result.gpa &&
-      allTermResults[allTermResults.length - 1].result.isPassed;
+      permittedTermResults.length >= 2 &&
+      permittedTermResults[permittedTermResults.length - 1].result.gpa >= permittedTermResults[0].result.gpa &&
+      permittedTermResults[permittedTermResults.length - 1].result.isPassed;
     const consistencyEarned =
-      improvedAcrossTerms || (allTermResults.length >= 2 && passedTermsCount === allTermResults.length);
+      improvedAcrossTerms || (permittedTermResults.length >= 2 && passedTermsCount === permittedTermResults.length);
     const consistencyProgress = consistencyEarned
       ? 100
-      : allTermResults.length === 1 && allTermResults[0].result.isPassed
+      : permittedTermResults.length === 1 && permittedTermResults[0].result.isPassed
       ? 50
       : 0;
-    const consistencyText =
-      allTermResults.length >= 2
-        ? `${toBengaliNumber(passedTermsCount)}/${toBengaliNumber(allTermResults.length)} পরীক্ষায় উত্তীর্ণ`
-        : allTermResults.length === 1
-        ? '১/২টি পরীক্ষার ফলাফল সম্পন্ন'
-        : 'একাধিক পরীক্ষার ফলাফল প্রয়োজন';
+    const consistencyText = !isExamResultsPermitted || (resultsPermission && permittedTermResults.length === 0)
+      ? awaitingPermissionText
+      : permittedTermResults.length >= 2
+      ? `${toBengaliNumber(passedTermsCount)}/${toBengaliNumber(permittedTermResults.length)} পরীক্ষায় উত্তীর্ণ`
+      : permittedTermResults.length === 1
+      ? '১/২টি পরীক্ষার ফলাফল সম্পন্ন'
+      : 'একাধিক পরীক্ষার ফলাফল প্রয়োজন';
 
     // 4. Time Management Champion
     const routineCount = student.timeManagement?.routineBlocks?.length || 0;
@@ -341,7 +363,7 @@ export const StudentBadgesPanel: React.FC<StudentBadgesPanelProps> = ({
     };
 
     return [...coreBadges, allRounderBadge];
-  }, [allTermResults, attendanceMetrics, latestTermResult, student]);
+  }, [allTermResults, attendanceMetrics, latestTermResult, resultsPermission, student]);
 
   const earnedBadges = useMemo(() => badges.filter((b) => b.earned), [badges]);
   const lockedBadges = useMemo(() => badges.filter((b) => !b.earned), [badges]);

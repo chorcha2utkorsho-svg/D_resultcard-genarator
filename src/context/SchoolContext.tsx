@@ -55,6 +55,8 @@ import {
   PrepExamMarks,
   MarkEntrySubmission,
   MarkEntrySubmissionStatus,
+  DailyClassDiarySubjectEntry,
+  DailyClassDiaryEntry,
 } from '../types';
 import {
   DEFAULT_DEVELOPMENT_SCALES,
@@ -162,6 +164,14 @@ import {
   upsertMarkSubmissionsInFirestore,
   subscribeCloudMarkEntrySubmissions,
   upsertSchoolConfigInFirestore,
+  syncDeveloperConfirmLockToFirestore,
+  upsertStudentDailyTrackerToFirestore,
+  subscribeCloudStudentDailyTrackers,
+  pullLatestCloudStudentDailyTrackers,
+  upsertDailyDiaryToFirestore,
+  deleteDailyDiaryFromFirestore,
+  subscribeCloudDailyDiaries,
+  pullLatestCloudDailyDiaries,
 } from '../services/firestoreSyncService';
 import { parseJsonApiResponse } from '../utils/apiResponse';
 import {
@@ -171,6 +181,7 @@ import {
   saveLocalSignupInvites,
 } from '../utils/inviteToken';
 import {
+  getActivePortalSession,
   getLocalStaffAccounts,
   getLocalStaffActivities,
   getLocalStaffAttendance,
@@ -179,6 +190,7 @@ import {
   getOfficialAuthHeaders,
   getStaffOrOfficialAuthHeaders,
   isActiveSessionTeacherReadOnly,
+  isCoreDataLockedForActiveSession,
   safeFetchJson,
   saveLocalStaffAccounts,
   saveLocalStaffActivities,
@@ -965,6 +977,34 @@ interface SchoolContextType {
     profile?: StudentDevelopmentProfile | null;
     handwritingAssessment?: StudentHandwritingAssessment | null;
   }) => void;
+  dailyDiaries: Record<string, DailyClassDiaryEntry>;
+  saveDailyClassDiary: (params: {
+    id?: string;
+    date: string;
+    academicYear: string;
+    classId: string;
+    section?: string;
+    subjects: DailyClassDiarySubjectEntry[];
+    generalNoteBn?: string;
+    teacherId?: string;
+    teacherNameBn: string;
+  }) => Promise<{ ok: boolean; diary?: DailyClassDiaryEntry; message?: string }>;
+  deleteDailyClassDiary: (diaryId: string) => Promise<{ ok: boolean; message?: string }>;
+  applyDailyDiaryEventFromServer: (payload: {
+    action: 'saved' | 'deleted';
+    diary?: DailyClassDiaryEntry | null;
+    diaryId?: string;
+  }) => void;
+  applySchoolInfoPatchFromServer: (patch: Partial<SchoolInfo>) => void;
+  toggleDeveloperDataConfirmLock: (
+    locked: boolean
+  ) => Promise<{ ok: boolean; locked: boolean; message: string }>;
+  updateGuardianRoadmapResultPermission: (params: {
+    enabled: boolean;
+    allowedExamIds: string[];
+  }) => Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }>;
+  pullLatestCloudDailyDiaries: (user: User | null, classId?: string) => Promise<void>;
+  pullLatestCloudStudentDailyTrackers: (user: User | null) => Promise<void>;
   finalMeritSlips: Record<string, StudentFinalMeritSlip>;
   applyFinalMeritSlipsFromServer: (
     slipsMap: Record<string, StudentFinalMeritSlip>,
@@ -1335,6 +1375,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return {};
     }
   });
+  const [dailyDiaries, setDailyDiaries] = useState<Record<string, DailyClassDiaryEntry>>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY}_daily_diaries_v1`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const deletedDailyDiaryIdsRef = useRef<Set<string>>(new Set());
   const [studentTrackingEvents, setStudentTrackingEvents] = useState<StudentTrackingEvent[]>(() => {
     try {
       const saved = localStorage.getItem(`${STORAGE_KEY}_student_tracking_events`);
@@ -1466,6 +1515,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save student daily trackers', e);
     }
   }, [studentDailyTrackers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_daily_diaries_v1`, JSON.stringify(dailyDiaries));
+    } catch (e) {
+      console.error('Failed to save daily diaries', e);
+    }
+  }, [dailyDiaries]);
 
   useEffect(() => {
     try {
@@ -3425,11 +3482,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       subjectId: string;
       teacherNote?: string;
     }): Promise<{ ok: boolean; message: string; submission?: MarkEntrySubmission }> => {
-      if (isActiveSessionTeacherReadOnly()) {
+      if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
         return {
           ok: false,
-          message:
-            'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া জমা বা এডিট করা যাবে না।',
+          message: isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+            ? 'ডেভেলপার কর্তৃক সকল তথ্য যাচাই ও চূড়ান্ত নিশ্চিত (Read-Only Lock) করা হয়েছে।'
+            : 'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া জমা বা এডিট করা যাবে না।',
         };
       }
       try {
@@ -3581,6 +3639,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       submissions?: Record<string, MarkEntrySubmission>;
     }> => {
       try {
+        if (isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+          return {
+            ok: false,
+            message: 'ডেভেলপার কর্তৃক সকল তথ্য যাচাই ও চূড়ান্ত নিশ্চিত (Read-Only Lock) করা হয়েছে।',
+          };
+        }
         const res = await fetch('/api/marks/submission/review', {
           method: 'POST',
           credentials: 'same-origin',
@@ -3779,7 +3843,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }): Promise<StudentFinalMeritSlip> => {
       const slipId = buildFinalMeritSlipId(params.studentId, params.academicYear);
       const existing = latestStateRef.current.finalMeritSlips[slipId];
-      if (isActiveSessionTeacherReadOnly()) {
+      if (
+        isActiveSessionTeacherReadOnly() ||
+        isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+      ) {
         return (
           existing || {
             id: slipId,
@@ -3902,7 +3969,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedBy?: string;
       }>
     ): Promise<number> => {
-      if (isActiveSessionTeacherReadOnly()) return 0;
+      if (
+        isActiveSessionTeacherReadOnly() ||
+        isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+      ) {
+        return 0;
+      }
       if (!Array.isArray(items) || items.length === 0) return 0;
       const nowIso = new Date().toISOString();
       const updatedMap: Record<string, StudentFinalMeritSlip> = {};
@@ -4052,7 +4124,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       enabled: boolean;
       updatedBy?: string;
     }): Promise<number> => {
-      if (isActiveSessionTeacherReadOnly()) return 0;
+      if (
+        isActiveSessionTeacherReadOnly() ||
+        isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+      ) {
+        return 0;
+      }
       const nowIso = new Date().toISOString();
       const actorName = params.updatedBy?.trim() || getActiveActorDisplayName();
       const classStudents = latestStateRef.current.students.filter(
@@ -4203,7 +4280,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       handwritingAssessment?: StudentHandwritingAssessment;
       studentId?: string;
     }) => {
-      if (isActiveSessionTeacherReadOnly()) return;
+      // Classroom 4-point daily checklist stays unlocked even during Teacher Read-Only or Developer Confirm Lock
       try {
         if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
           const ch = new BroadcastChannel('dlikon_gatepass_live');
@@ -4222,6 +4299,23 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         headers: getStaffOrOfficialAuthHeaders(),
         body: JSON.stringify(actionPayload),
       }).catch(() => {});
+
+      const activeCloudUser = cloudUserRef.current;
+      if (
+        activeCloudUser?.emailVerified &&
+        actionPayload.dailyEntry &&
+        !isFirestoreWriteQuotaExhausted()
+      ) {
+        const stuHint = latestStateRef.current.students.find(
+          (s) => s.id === actionPayload.dailyEntry?.studentId
+        );
+        void upsertStudentDailyTrackerToFirestore(
+          actionPayload.dailyEntry,
+          activeCloudUser,
+          latestStateRef.current.schoolInfo,
+          stuHint || null
+        ).catch(() => {});
+      }
     },
     []
   );
@@ -4243,7 +4337,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       autoTarget?: StudentTargetAreaKey | null;
       autoResolveTarget?: StudentTargetAreaKey | null;
     }) => {
-      if (isActiveSessionTeacherReadOnly()) return;
+      // Intentionally unlocked for classroom teachers even under global read-only / Developer confirm lock
       const nowIso = new Date().toISOString();
       const key = `${params.date}__${params.studentId}`;
       const existingDaily = latestStateRef.current.studentDailyTrackers[key];
@@ -4487,7 +4581,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       teacherId?: string;
       teacherNameBn: string;
     }) => {
-      if (isActiveSessionTeacherReadOnly()) return;
       const nowIso = new Date().toISOString();
       const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
       const clampedScales: StudentDevelopmentScales = {
@@ -4551,7 +4644,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       teacherId?: string;
       teacherNameBn: string;
     }) => {
-      if (isActiveSessionTeacherReadOnly()) return;
       const nowIso = new Date().toISOString();
       const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
       const existingProf = latestStateRef.current.studentDevelopmentProfiles[params.studentId];
@@ -4650,6 +4742,390 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     },
     [pushStudentTrackingAction]
+  );
+
+  const applyDailyDiaryEventFromServer = useCallback(
+    (payload: {
+      action: 'saved' | 'deleted';
+      diary?: DailyClassDiaryEntry | null;
+      diaryId?: string;
+    }) => {
+      if (!payload) return;
+      if (payload.action === 'deleted') {
+        const delId = payload.diaryId || payload.diary?.id;
+        if (!delId) return;
+        deletedDailyDiaryIdsRef.current.add(delId);
+        suppressNextAutoPushRef.current = true;
+        setDailyDiaries((prev) => {
+          if (!prev[delId]) return prev;
+          const next = { ...prev };
+          delete next[delId];
+          return next;
+        });
+        return;
+      }
+      if (payload.diary?.id) {
+        deletedDailyDiaryIdsRef.current.delete(payload.diary.id);
+        suppressNextAutoPushRef.current = true;
+        setDailyDiaries((prev) => {
+          const existing = prev[payload.diary!.id];
+          const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+          const incomingMs = payload.diary?.updatedAt ? Date.parse(payload.diary.updatedAt) || 0 : 0;
+          if (existing && existingMs > incomingMs) return prev;
+          return {
+            ...prev,
+            [payload.diary!.id]: payload.diary!,
+          };
+        });
+      }
+    },
+    []
+  );
+
+  const applySchoolInfoPatchFromServer = useCallback((patch: Partial<SchoolInfo>) => {
+    if (!patch || typeof patch !== 'object') return;
+    suppressNextAutoPushRef.current = true;
+    skipNextCloudConfigPushRef.current = true;
+    setSchoolInfo((prev) => {
+      const next = { ...prev, ...patch };
+      if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  const saveDailyClassDiary = useCallback(
+    async (params: {
+      id?: string;
+      date: string;
+      academicYear: string;
+      classId: string;
+      section?: string;
+      subjects: DailyClassDiarySubjectEntry[];
+      generalNoteBn?: string;
+      teacherId?: string;
+      teacherNameBn: string;
+    }): Promise<{ ok: boolean; diary?: DailyClassDiaryEntry; message?: string }> => {
+      const cleanDate = (params.date || '').trim();
+      const cleanClassId = (params.classId || '').trim();
+      const cleanSection = (params.section || '').trim();
+      if (!cleanDate || !cleanClassId) {
+        return { ok: false, message: 'তারিখ ও শ্রেণি নির্বাচন করুন।' };
+      }
+      const nowIso = new Date().toISOString();
+      const diaryId =
+        (params.id || '').trim() ||
+        `${cleanDate}__${cleanClassId}__${cleanSection || 'all'}`;
+      const existing = latestStateRef.current.dailyDiaries[diaryId];
+      const normalizedSubjects: DailyClassDiarySubjectEntry[] = (params.subjects || [])
+        .filter((s) => s && (s.subjectNameBn || s.classWorkBn || s.homeWorkBn || s.lessonNoteBn))
+        .map((s) => ({
+          ...(s.subjectId ? { subjectId: s.subjectId } : {}),
+          subjectNameBn: (s.subjectNameBn || 'সাধারণ বিষয়').trim(),
+          ...(s.classWorkBn !== undefined ? { classWorkBn: s.classWorkBn.trim() } : {}),
+          ...(s.homeWorkBn !== undefined ? { homeWorkBn: s.homeWorkBn.trim() } : {}),
+          ...(s.lessonNoteBn !== undefined ? { lessonNoteBn: s.lessonNoteBn.trim() } : {}),
+        }));
+
+      const nextDiary: DailyClassDiaryEntry = {
+        id: diaryId,
+        date: cleanDate,
+        academicYear: (params.academicYear || '২০২৬').trim(),
+        classId: cleanClassId,
+        ...(cleanSection ? { section: cleanSection } : {}),
+        subjects: normalizedSubjects,
+        ...(params.generalNoteBn !== undefined ? { generalNoteBn: params.generalNoteBn.trim() } : {}),
+        ...(params.teacherId ? { teacherId: params.teacherId } : {}),
+        teacherNameBn: (params.teacherNameBn || getActiveActorDisplayName()).trim(),
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+
+      deletedDailyDiaryIdsRef.current.delete(diaryId);
+      setDailyDiaries((prev) => ({
+        ...prev,
+        [diaryId]: nextDiary,
+      }));
+
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'daily_diary:updated',
+            action: 'saved',
+            diary: nextDiary,
+            diaryId,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore BroadcastChannel error
+      }
+
+      const apiRes = await safeFetchJson('/api/daily-diary/save', {
+        method: 'POST',
+        headers: getStaffOrOfficialAuthHeaders(),
+        body: JSON.stringify({ diary: nextDiary }),
+      });
+
+      const activeCloudUser = cloudUserRef.current;
+      let cloudOk = false;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        const fsRes = await upsertDailyDiaryToFirestore(
+          nextDiary,
+          activeCloudUser,
+          latestStateRef.current.schoolInfo
+        ).catch(() => ({ ok: false }));
+        cloudOk = Boolean(fsRes?.ok);
+      }
+
+      if (apiRes.reachable && apiRes.ok && apiRes.data?.diary) {
+        applyDailyDiaryEventFromServer({ action: 'saved', diary: apiRes.data.diary });
+        return {
+          ok: true,
+          diary: apiRes.data.diary,
+          message: 'প্রতিদিনের ডাইরী সফলভাবে সংরক্ষিত ও অভিভাবক ড্যাশবোর্ডে প্রকাশিত হয়েছে।',
+        };
+      }
+      if (apiRes.staticHostNoBackend && cloudOk) {
+        return {
+          ok: true,
+          diary: nextDiary,
+          message: 'প্রতিদিনের ডাইরী Google ক্লাউডের মাধ্যমে অভিভাবক ড্যাশবোর্ডে প্রকাশিত হয়েছে।',
+        };
+      }
+      if (apiRes.reachable && !apiRes.ok) {
+        return {
+          ok: cloudOk,
+          diary: nextDiary,
+          message:
+            apiRes.data?.message ||
+            (cloudOk
+              ? 'ক্লাউডে সংরক্ষিত হয়েছে।'
+              : 'ডাইরী সার্ভারে সংরক্ষণ করা যায়নি — অনুগ্রহ করে পুনরায় চেষ্টা করুন।'),
+        };
+      }
+
+      return {
+        ok: true,
+        diary: nextDiary,
+        message: 'ডাইরী স্থানীয়ভাবে সংরক্ষিত হয়েছে।',
+      };
+    },
+    [applyDailyDiaryEventFromServer]
+  );
+
+  const deleteDailyClassDiary = useCallback(
+    async (diaryId: string): Promise<{ ok: boolean; message?: string }> => {
+      if (!diaryId) return { ok: false, message: 'ডাইরী আইডি পাওয়া যায়নি।' };
+      deletedDailyDiaryIdsRef.current.add(diaryId);
+      setDailyDiaries((prev) => {
+        const next = { ...prev };
+        delete next[diaryId];
+        return next;
+      });
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'daily_diary:updated',
+            action: 'deleted',
+            diaryId,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore BroadcastChannel error
+      }
+
+      await safeFetchJson('/api/daily-diary/delete', {
+        method: 'POST',
+        headers: getStaffOrOfficialAuthHeaders(),
+        body: JSON.stringify({ diaryId }),
+      }).catch(() => {});
+
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await deleteDailyDiaryFromFirestore(diaryId, activeCloudUser).catch(() => {});
+      }
+      return { ok: true, message: 'ডাইরী মুছে ফেলা হয়েছে।' };
+    },
+    []
+  );
+
+  const toggleDeveloperDataConfirmLock = useCallback(
+    async (locked: boolean): Promise<{ ok: boolean; locked: boolean; message: string }> => {
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+      const res = await safeFetchJson('/api/developer/confirm-lock', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify({ locked: Boolean(locked), updatedBy: actorName }),
+      });
+
+      if (res.reachable && !res.ok && !res.staticHostNoBackend) {
+        return {
+          ok: false,
+          locked: Boolean(latestStateRef.current.schoolInfo.developerDataConfirmedLocked),
+          message:
+            res.data?.message ||
+            'শুধুমাত্র ডেভেলপার অ্যাকাউন্ট থেকে তথ্য যাচাই ও Read-Only লক পরিবর্তন করা যাবে।',
+        };
+      }
+
+      const patch: Partial<SchoolInfo> =
+        res.reachable && res.ok && res.data?.schoolInfo
+          ? {
+              developerDataConfirmedLocked: Boolean(res.data.schoolInfo.developerDataConfirmedLocked),
+              developerDataConfirmedAt: res.data.schoolInfo.developerDataConfirmedAt || nowIso,
+              developerDataConfirmedBy: res.data.schoolInfo.developerDataConfirmedBy || actorName,
+            }
+          : {
+              developerDataConfirmedLocked: Boolean(locked),
+              developerDataConfirmedAt: nowIso,
+              developerDataConfirmedBy: actorName,
+            };
+
+      applySchoolInfoPatchFromServer(patch);
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'school_info:updated',
+            schoolInfoPatch: patch,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore
+      }
+
+      const nextSchoolInfo: SchoolInfo = {
+        ...latestStateRef.current.schoolInfo,
+        ...patch,
+      };
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await Promise.all([
+          syncDeveloperConfirmLockToFirestore(Boolean(patch.developerDataConfirmedLocked), activeCloudUser, nextSchoolInfo).catch(() => {}),
+          upsertSchoolConfigInFirestore(
+            latestStateRef.current.classes,
+            latestExamMetaRef.current.examTerms,
+            nextSchoolInfo,
+            activeCloudUser,
+            actorName
+          ).catch(() => {}),
+        ]);
+      }
+
+      return {
+        ok: true,
+        locked: Boolean(patch.developerDataConfirmedLocked),
+        message: patch.developerDataConfirmedLocked
+          ? 'সব তথ্য যাচাই ও চূড়ান্ত নিশ্চিত হয়েছে — এখন থেকে ডেভেলপার ছাড়া অন্য সবার জন্য মূল তথ্য Read-Only।'
+          : 'ডেভেলপার Read-Only লক খোলা হয়েছে — এখন অনুমোদিতরা তথ্য সম্পাদনা করতে পারবেন।',
+      };
+    },
+    [applySchoolInfoPatchFromServer]
+  );
+
+  const updateGuardianRoadmapResultPermission = useCallback(
+    async (params: {
+      enabled: boolean;
+      allowedExamIds: string[];
+    }): Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }> => {
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+      const cleanIds = Array.from(
+        new Set(
+          (Array.isArray(params.allowedExamIds) ? params.allowedExamIds : [])
+            .map((id) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      );
+
+      const res = await safeFetchJson('/api/guardian-roadmap/results-permission', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify({
+          enabled: Boolean(params.enabled),
+          allowedExamIds: cleanIds,
+          updatedBy: actorName,
+        }),
+      });
+
+      if (res.reachable && !res.ok && !res.staticHostNoBackend) {
+        return {
+          ok: false,
+          message:
+            res.data?.message ||
+            'শুধুমাত্র অ্যাডমিন/অফিশিয়াল অভিভাবক রোডম্যাপের রেজাল্ট অনুমোদন পরিবর্তন করতে পারবেন।',
+        };
+      }
+
+      const patch: Partial<SchoolInfo> =
+        res.reachable && res.ok && res.data?.schoolInfo
+          ? {
+              guardianRoadmapResultsEnabled: Boolean(res.data.schoolInfo.guardianRoadmapResultsEnabled),
+              guardianRoadmapAllowedExamIds: Array.isArray(res.data.schoolInfo.guardianRoadmapAllowedExamIds)
+                ? res.data.schoolInfo.guardianRoadmapAllowedExamIds
+                : cleanIds,
+              guardianRoadmapResultsUpdatedAt: res.data.schoolInfo.guardianRoadmapResultsUpdatedAt || nowIso,
+              guardianRoadmapResultsUpdatedBy: res.data.schoolInfo.guardianRoadmapResultsUpdatedBy || actorName,
+            }
+          : {
+              guardianRoadmapResultsEnabled: Boolean(params.enabled),
+              guardianRoadmapAllowedExamIds: cleanIds,
+              guardianRoadmapResultsUpdatedAt: nowIso,
+              guardianRoadmapResultsUpdatedBy: actorName,
+            };
+
+      applySchoolInfoPatchFromServer(patch);
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'school_info:updated',
+            schoolInfoPatch: patch,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore
+      }
+
+      const nextSchoolInfo: SchoolInfo = {
+        ...latestStateRef.current.schoolInfo,
+        ...patch,
+      };
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await upsertSchoolConfigInFirestore(
+          latestStateRef.current.classes,
+          latestExamMetaRef.current.examTerms,
+          nextSchoolInfo,
+          activeCloudUser,
+          actorName
+        ).catch(() => {});
+      }
+
+      return {
+        ok: true,
+        schoolInfo: nextSchoolInfo,
+        message: patch.guardianRoadmapResultsEnabled
+          ? `অভিভাবক রোডম্যাপে নির্বাচিত পরীক্ষার ফলাফল দৃশ্যমান করার অনুমোদন সংরক্ষিত হয়েছে (${cleanIds.length}টি পরীক্ষা)।`
+          : 'অভিভাবক রোডম্যাপে সকল পরীক্ষার ফলাফল প্রদর্শন বন্ধ রাখা হয়েছে।',
+      };
+    },
+    [applySchoolInfoPatchFromServer]
   );
 
   const toggleGlobalDeviceLock = useCallback(async (alwaysLocked: boolean): Promise<boolean> => {
@@ -5069,6 +5545,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (cancelled) return;
           setCloudStaffAccess(staffAccess);
           setCloudPushAuthorized(staffAccess.authorized);
+          if (!staffAccess.authorized) {
+            pullSchoolConfigFromFirestore(cloudUser)
+              .then((cfg) => applyPulledSchoolConfig(cfg))
+              .catch(() => {});
+          }
           if (staffAccess.authorized) {
             setCloudConnectionStatus('connected');
             setServerSyncStatus('synced');
@@ -5089,6 +5570,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               });
             });
 
+            pullSchoolConfigFromFirestore(cloudUser)
+              .then((cfg) => applyPulledSchoolConfig(cfg))
+              .catch(() => {});
+
             if (staffAccess.isAdmin) {
               ensureSchoolDocument(cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
               void syncAuthorizedStaffEmailsToFirestore(
@@ -5097,10 +5582,6 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 latestStateRef.current.schoolInfo
               ).catch(() => {});
             }
-
-            pullSchoolConfigFromFirestore(cloudUser)
-              .then((cfg) => applyPulledSchoolConfig(cfg))
-              .catch(() => {});
 
             pullStudentsFromFirestore(cloudUser)
               .then((cloudStudents) => {
@@ -5208,7 +5689,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             if (hasAutoSyncedCloudSessionRef.current !== cloudUser.uid) {
               hasAutoSyncedCloudSessionRef.current = cloudUser.uid;
-              const canWriteCloud = staffAccess.canApproveOrWrite && !isActiveSessionTeacherReadOnly();
+                const canWriteCloud =
+                  staffAccess.canApproveOrWrite &&
+                  !isActiveSessionTeacherReadOnly() &&
+                  !isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo);
               if (canWriteCloud) {
                 const sessionSyncKey = `dlikon_auto_photo_sync_v1:${cloudUser.uid}`;
                 let alreadySyncedInBrowserSession = false;
@@ -5247,7 +5731,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 if (!alreadyAcademicSynced && !isFirestoreWriteQuotaExhausted()) {
                   academicBackfillTimer = setTimeout(async () => {
                     academicBackfillTimer = null;
-                    if (cancelled || isFirestoreWriteQuotaExhausted() || isActiveSessionTeacherReadOnly()) {
+                    if (
+                      cancelled ||
+                      isFirestoreWriteQuotaExhausted() ||
+                      isActiveSessionTeacherReadOnly() ||
+                      isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+                    ) {
                       return;
                     }
                     const snap = latestStateRef.current;
@@ -5293,7 +5782,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                       );
                       const results = await Promise.all([
                         recordsToBackfill.length > 0
-                          ? upsertExamRecordsInFirestore(recordsToBackfill, cloudUser, snap.schoolInfo)
+                          ? upsertExamRecordsInFirestore(
+                              recordsToBackfill,
+                              cloudUser,
+                              snap.schoolInfo,
+                              snap.students
+                            )
                           : Promise.resolve({ ok: true }),
                         subsToBackfill.length > 0
                           ? upsertMarkSubmissionsInFirestore(subsToBackfill, cloudUser, snap.schoolInfo)
@@ -5576,6 +6070,70 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       () => {}
     );
 
+    const mergeDailyTrackersIntoState = (incomingMap: Record<string, StudentDailyTrackingEntry>) => {
+      if (cancelled || !incomingMap || Object.keys(incomingMap).length === 0) return;
+      suppressNextAutoPushRef.current = true;
+      setStudentDailyTrackers((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [k, incoming] of Object.entries(incomingMap)) {
+          if (!incoming?.key) continue;
+          const existing = next[k];
+          const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+          const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) || 0 : 0;
+          if (!existing || incomingMs >= existingMs) {
+            if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
+              next[k] = incoming;
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    const mergeDailyDiariesListIntoState = (items: DailyClassDiaryEntry[]) => {
+      if (cancelled || !Array.isArray(items) || items.length === 0) return;
+      suppressNextAutoPushRef.current = true;
+      setDailyDiaries((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const item of items) {
+          if (!item?.id || deletedDailyDiaryIdsRef.current.has(item.id)) continue;
+          const existing = next[item.id];
+          const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+          const incomingMs = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
+          if (!existing || incomingMs >= existingMs) {
+            if (JSON.stringify(existing) !== JSON.stringify(item)) {
+              next[item.id] = item;
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    const resolveActiveGuardianClassId = (): string | undefined => {
+      const sess = getActivePortalSession();
+      if (sess?.role !== 'student') return undefined;
+      const stu = latestStateRef.current.students.find((s) => s.id === sess.accountId);
+      return stu?.classId || undefined;
+    };
+
+    const unsubDailyTrackers = subscribeCloudStudentDailyTrackers(
+      cloudUser,
+      (trackersMap) => mergeDailyTrackersIntoState(trackersMap),
+      () => {}
+    );
+
+    const unsubDailyDiaries = subscribeCloudDailyDiaries(
+      cloudUser,
+      { studentClassId: resolveActiveGuardianClassId() },
+      (diariesList) => mergeDailyDiariesListIntoState(diariesList),
+      () => {}
+    );
+
     // Immediate catch-up pull in case scans occurred while offline or waking from sleep
     pullLatestCloudSecurityLogs(cloudUser)
       .then((logs) => {
@@ -5614,6 +6172,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return next;
         });
       })
+      .catch(() => {});
+
+    pullLatestCloudStudentDailyTrackers(cloudUser)
+      .then((trackersMap) => mergeDailyTrackersIntoState(trackersMap))
+      .catch(() => {});
+
+    pullLatestCloudDailyDiaries(cloudUser, resolveActiveGuardianClassId())
+      .then((diariesList) => mergeDailyDiariesListIntoState(diariesList))
       .catch(() => {});
 
     const handleCloudOnline = () => {
@@ -5691,6 +6257,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             });
           })
           .catch(() => {});
+        pullLatestCloudStudentDailyTrackers(cloudUser)
+          .then((trackersMap) => mergeDailyTrackersIntoState(trackersMap))
+          .catch(() => {});
+        pullLatestCloudDailyDiaries(cloudUser, resolveActiveGuardianClassId())
+          .then((diariesList) => mergeDailyDiariesListIntoState(diariesList))
+          .catch(() => {});
       }
     };
 
@@ -5725,6 +6297,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubFinalMeritSlips();
       unsubExamRecords();
       unsubMarkSubmissions();
+      unsubDailyTrackers();
+      unsubDailyDiaries();
     };
   }, [
     cloudUser,
@@ -5739,7 +6313,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Debounced push of classes, examTerms & schoolInfo config to Firestore when Admin/Principal updates them
   useEffect(() => {
     if (!isInitialServerLoadDone.current) return;
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(schoolInfo)) return;
     if (!cloudUser?.emailVerified || !cloudStaffAccess.canApproveOrWrite) return;
     if (isFirestoreWriteQuotaExhausted()) return;
     if (skipNextCloudConfigPushRef.current) {
@@ -5994,6 +6568,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     studentDailyTrackers,
     studentTrackingEvents,
     studentDevelopmentProfiles,
+    dailyDiaries,
     finalMeritSlips,
     markEntrySubmissions,
     staffRequisitions,
@@ -6023,6 +6598,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       studentDailyTrackers,
       studentTrackingEvents,
       studentDevelopmentProfiles,
+      dailyDiaries,
       finalMeritSlips,
       markEntrySubmissions,
       staffRequisitions,
@@ -6131,7 +6707,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Push latest application data to central full-stack server with dirty-photo tracking & chunked fallback
   const pushToServer = useCallback(async () => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     if (isPushingRef.current) return;
     isPushingRef.current = true;
     try {
@@ -6477,16 +7053,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 JSON.stringify(curInfo.authorizedGateScannerIds || []) !==
                   JSON.stringify(db.schoolInfo.authorizedGateScannerIds || []) ||
                 (curInfo.gateScannerDelegationUpdatedAt || '') !==
-                  (db.schoolInfo.gateScannerDelegationUpdatedAt || '')
+                  (db.schoolInfo.gateScannerDelegationUpdatedAt || '') ||
+                Boolean(curInfo.developerDataConfirmedLocked) !== Boolean(db.schoolInfo.developerDataConfirmedLocked) ||
+                (curInfo.developerDataConfirmedAt || '') !== (db.schoolInfo.developerDataConfirmedAt || '') ||
+                (curInfo.developerDataConfirmedBy || '') !== (db.schoolInfo.developerDataConfirmedBy || '') ||
+                Boolean(curInfo.guardianRoadmapResultsEnabled) !== Boolean(db.schoolInfo.guardianRoadmapResultsEnabled) ||
+                JSON.stringify(curInfo.guardianRoadmapAllowedExamIds || []) !==
+                  JSON.stringify(db.schoolInfo.guardianRoadmapAllowedExamIds || []) ||
+                (curInfo.guardianRoadmapResultsUpdatedAt || '') !==
+                  (db.schoolInfo.guardianRoadmapResultsUpdatedAt || '') ||
+                (curInfo.guardianRoadmapResultsUpdatedBy || '') !==
+                  (db.schoolInfo.guardianRoadmapResultsUpdatedBy || '')
               ) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
                 setSchoolInfo({
+                  ...DEFAULT_SCHOOL_INFO,
                   ...db.schoolInfo,
                   alwaysLockDevices:
                     typeof db.schoolInfo.alwaysLockDevices === 'boolean'
                       ? db.schoolInfo.alwaysLockDevices
                       : true,
+                  developerDataConfirmedLocked: Boolean(db.schoolInfo.developerDataConfirmedLocked),
+                  guardianRoadmapResultsEnabled: Boolean(db.schoolInfo.guardianRoadmapResultsEnabled),
+                  guardianRoadmapAllowedExamIds: Array.isArray(db.schoolInfo.guardianRoadmapAllowedExamIds)
+                    ? db.schoolInfo.guardianRoadmapAllowedExamIds
+                    : [],
                 });
               }
             }
@@ -6625,6 +7217,33 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
                 setStudentDailyTrackers(db.studentDailyTrackers as Record<string, StudentDailyTrackingEntry>);
+              }
+            }
+            if (db.dailyDiaries && typeof db.dailyDiaries === 'object' && !Array.isArray(db.dailyDiaries)) {
+              const deletedSet = deletedDailyDiaryIdsRef.current;
+              const serverDeletedIds = Array.isArray(db.deletedDailyDiaryIds)
+                ? new Set<string>(db.deletedDailyDiaryIds as string[])
+                : new Set<string>();
+              const curDiaries = latestStateRef.current.dailyDiaries;
+              const nextDiaries: Record<string, DailyClassDiaryEntry> = {};
+              for (const [id, curItem] of Object.entries(curDiaries)) {
+                if (id && curItem && !deletedSet.has(id) && !serverDeletedIds.has(id)) {
+                  nextDiaries[id] = curItem;
+                }
+              }
+              for (const [id, srvItem] of Object.entries(db.dailyDiaries as Record<string, DailyClassDiaryEntry>)) {
+                if (!id || !srvItem || deletedSet.has(id) || serverDeletedIds.has(id)) continue;
+                const ex = nextDiaries[id];
+                const exMs = ex?.updatedAt ? Date.parse(ex.updatedAt) || 0 : 0;
+                const srvMs = srvItem.updatedAt ? Date.parse(srvItem.updatedAt) || 0 : 0;
+                if (!ex || srvMs >= exMs) {
+                  nextDiaries[id] = srvItem;
+                }
+              }
+              if (JSON.stringify(curDiaries) !== JSON.stringify(nextDiaries)) {
+                anySliceChanged = true;
+                suppressNextAutoPushRef.current = true;
+                setDailyDiaries(nextDiaries);
               }
             }
             if (Array.isArray(db.studentTrackingEvents)) {
@@ -7071,7 +7690,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Debounced auto-save to central server ONLY on actual local user mutations
   useEffect(() => {
     if (!isInitialServerLoadDone.current) return;
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(schoolInfo)) return;
     if (suppressNextAutoPushRef.current) {
       suppressNextAutoPushRef.current = false;
       return;
@@ -7191,14 +7810,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [libraryMaterials]);
 
   const updateSchoolInfo = (info: Partial<SchoolInfo>) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setSchoolInfo((prev) => ({ ...prev, ...info }));
   };
 
   const updateClasses = (newClasses: SchoolClass[]) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setClasses(newClasses);
   };
 
   const updateClassSubjects = (classId: string, subjects: Subject[]) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setClasses((prev) =>
       prev.map((c) => (c.id === classId ? { ...c, defaultSubjects: subjects } : c))
     );
@@ -7211,6 +7833,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: newId,
       classId,
     };
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return newSubject;
+    }
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === classId) {
@@ -7226,6 +7851,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addSubjectToMultipleClasses = (classIds: string[], subjectData: Omit<Subject, 'id' | 'classId'>) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setClasses((prev) =>
       prev.map((c) => {
         if (classIds.includes(c.id)) {
@@ -7246,6 +7872,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const updateSubjectInClass = (classId: string, updatedSubject: Subject) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === classId) {
@@ -7260,6 +7887,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteSubjectFromClass = (classId: string, subjectId: string) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === classId) {
@@ -7274,6 +7902,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const reorderClassSubjects = (classId: string, newSubjects: Subject[]) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setClasses((prev) =>
       prev.map((c) => (c.id === classId ? { ...c, defaultSubjects: newSubjects } : c))
     );
@@ -7284,6 +7913,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     targetClassId: string,
     mode: 'replace' | 'append' = 'replace'
   ) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const sourceClass = classes.find((c) => c.id === sourceClassId);
     if (!sourceClass) return;
 
@@ -7307,6 +7937,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const resetClassSubjectsToDefault = (classId: string) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const defaultCls = DEFAULT_CLASSES.find((c) => c.id === classId);
     if (!defaultCls) return;
     setClasses((prev) =>
@@ -7316,6 +7947,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const addStudent = (studentData: Omit<Student, 'id'>): Student => {
     const newId = `std_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return {
+        ...studentData,
+        id: newId,
+      };
+    }
     const qrCode = studentData.securityQrCode || `DLIKON-SEC-${(studentData.classId || 'CLS').toUpperCase()}-${studentData.roll}-${newId.slice(-4).toUpperCase()}`;
     const hasAnyPhoto = Boolean(
       studentData.avatarUrl ||
@@ -7491,6 +8128,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     options?: { explicitPhotoClear?: ExplicitPhotoClearFlags }
   ): Promise<boolean> => {
     const existing = latestStateRef.current.students.find((s) => s.id === student.id);
+    const coreLocked =
+      isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo);
+    if (coreLocked) {
+      if (!existing) return false;
+      const portfolioUpdated: Student = {
+        ...existing,
+        ...(student.monerBari !== undefined ? { monerBari: student.monerBari } : {}),
+        ...(student.timeManagement !== undefined ? { timeManagement: student.timeManagement } : {}),
+        ...(student.futurePlan !== undefined ? { futurePlan: student.futurePlan } : {}),
+        ...(student.achievements !== undefined ? { achievements: student.achievements } : {}),
+        ...(student.dreamGallery !== undefined ? { dreamGallery: student.dreamGallery } : {}),
+        ...(student.academicRoadmap !== undefined ? { academicRoadmap: student.academicRoadmap } : {}),
+      };
+      setStudents((prev) => {
+        const next = prev.map((s) => (s.id === portfolioUpdated.id ? portfolioUpdated : s));
+        idbSet(`${STORAGE_KEY}_students`, next);
+        return next;
+      });
+      return pushSingleStudentWithRetry(portfolioUpdated);
+    }
     const explicitClear = options?.explicitPhotoClear;
 
     inFlightPhotoSyncCountRef.current++;
@@ -7616,6 +8273,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     role: 'student' | 'father' | 'mother' | 'parents_couple',
     base64: string
   ): Promise<{ ok: boolean; avatarUrl: string; message: string }> => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return {
+        ok: false,
+        avatarUrl: base64 || '',
+        message: 'ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) থাকায় ছবি পরিবর্তন করা যাবে না।',
+      };
+    }
     lastLocalPhotoMutationTimeRef.current = Date.now();
     inFlightPhotoSyncCountRef.current++;
     try {
@@ -7711,6 +8375,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!items || items.length === 0) {
       return { ok: true, updatedCount: 0, message: 'কোনো ছবি নির্বাচন করা হয়নি।' };
     }
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return {
+        ok: false,
+        updatedCount: 0,
+        message: 'ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) থাকায় ছবি পরিবর্তন করা যাবে না।',
+      };
+    }
     lastLocalPhotoMutationTimeRef.current = Date.now();
     inFlightPhotoSyncCountRef.current++;
     try {
@@ -7803,7 +8474,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteStudent = (studentId: string) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     recentlyDeletedStudentIdsRef.current.add(studentId);
     setStudents((prev) => prev.filter((s) => s.id !== studentId));
     if (
@@ -7983,6 +8654,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       targetSection?: string;
     }
   ): number => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return 0;
     const mode = options?.mode || 'append';
     const targetClassId = options?.targetClassId;
     const targetClassIds = options?.targetClassIds;
@@ -8100,6 +8772,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const moveStudentsToClass = (studentIds: string[], targetClassId: string, targetSection?: string): number => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return 0;
     const idSet = new Set(studentIds);
     let count = 0;
     setStudents((prev) => {
@@ -8127,7 +8800,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteStudentsByClass = (classId: string, section?: string): number => {
-    if (isActiveSessionTeacherReadOnly()) return 0;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return 0;
     const deletedIds: string[] = [];
     setStudents((prev) => {
       const remaining = prev.filter((s) => {
@@ -8152,7 +8825,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteMultipleStudents = (studentIds: string[]): number => {
-    if (isActiveSessionTeacherReadOnly()) return 0;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return 0;
     const idSet = new Set(studentIds);
     const deletedIds: string[] = [];
     setStudents((prev) => {
@@ -8271,8 +8944,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (
       explicitUpdates?: PendingMarkDelta[]
     ): Promise<{ ok: boolean; savedCount: number; message?: string; failureKind?: string }> => {
-      if (isActiveSessionTeacherReadOnly()) {
-        // Teacher devices stay strictly Read-Only: never push stale queued phone marks over Office PC data
+      if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+        // Teacher devices & Developer-confirmed Read-Only devices never push queued mark edits over confirmed server data
         if (marksFlushTimerRef.current) {
           clearTimeout(marksFlushTimerRef.current);
           marksFlushTimerRef.current = null;
@@ -8540,7 +9213,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     const fsRes = await upsertExamRecordsInFirestore(
                       recordsToCloud,
                       cloudUserActive,
-                      latestStateRef.current.schoolInfo
+                      latestStateRef.current.schoolInfo,
+                      latestStateRef.current.students
                     );
                     if (fsRes.ok) {
                       clearProcessedBatch();
@@ -8570,7 +9244,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     const fsRes = await upsertExamRecordsInFirestore(
                       recordsToCloud,
                       cloudUserActive,
-                      latestStateRef.current.schoolInfo
+                      latestStateRef.current.schoolInfo,
+                      latestStateRef.current.students
                     );
                     fsFallbackOk = Boolean(fsRes.ok);
                   } catch {
@@ -8605,7 +9280,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 void upsertExamRecordsInFirestore(
                   recordsToCloud,
                   cloudUserActive,
-                  latestStateRef.current.schoolInfo
+                  latestStateRef.current.schoolInfo,
+                  latestStateRef.current.students
                 ).catch(() => {});
               }
 
@@ -8694,7 +9370,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               void upsertExamRecordsInFirestore(
                 savedRecList,
                 cloudUserActive,
-                latestStateRef.current.schoolInfo
+                latestStateRef.current.schoolInfo,
+                latestStateRef.current.students
               ).catch(() => {});
               if (json.markEntrySubmissions && typeof json.markEntrySubmissions === 'object') {
                 void upsertMarkSubmissionsInFirestore(
@@ -8837,7 +9514,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     markData: Partial<StudentSubjectMark>,
     meta?: { workingDays?: number; attendance?: number; teacherRemarks?: string }
   ) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const recordId = `${studentId}_${examId}_${normYear}`;
     const nowIso = new Date().toISOString();
@@ -8993,7 +9670,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     subjectId: string,
     studentMarks: { studentId: string; examMarks: number | null; monthlyMarks20: number | null }[]
   ) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     const currentClass = classes.find((c) => c.id === classId);
     const subject = currentClass?.defaultSubjects.find((s) => s.id === subjectId) || null;
@@ -9131,7 +9808,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     academicYear: string,
     records: Record<string, { status: AttendanceStatus; remarks?: string }>
   ) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const id = `${classId}_${section || 'all'}_${date}`;
     const newRecord: DailyAttendanceRecord = {
       id,
@@ -9405,7 +10082,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     academicYear: string,
     workingDaysOverride?: number
   ) => {
-    if (isActiveSessionTeacherReadOnly()) return { updatedCount: 0 };
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return { updatedCount: 0 };
     const normYear = normalizeAcademicYearKey(academicYear) || '২০২৬';
     let updatedCount = 0;
     const nowIso = new Date().toISOString();
@@ -9499,12 +10176,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       attendance?: number;
     }>;
   }): Promise<{ savedCount: number; synced: boolean; message?: string }> => {
-    if (isActiveSessionTeacherReadOnly()) {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
       return {
         savedCount: 0,
         synced: false,
-        message:
-          'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া এডিট বা সেভ করা যাবে না।',
+        message: isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+          ? 'ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) করা হয়েছে।'
+          : 'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া এডিট বা সেভ করা যাবে না।',
       };
     }
     const { examId, academicYear, classId, entries } = params;
@@ -9594,21 +10272,27 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...eventData,
       id: `evt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     };
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return newEvent;
+    }
     setCalendarEvents((prev) => [...prev, newEvent]);
     return newEvent;
   };
 
   const updateCalendarEvent = (updatedEvent: AcademicCalendarEvent) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setCalendarEvents((prev) =>
       prev.map((e) => (e.id === updatedEvent.id ? updatedEvent : e))
     );
   };
 
   const deleteCalendarEvent = (eventId: string) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setCalendarEvents((prev) => prev.filter((e) => e.id !== eventId));
   };
 
   const resetCalendarEvents = () => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setCalendarEvents(INITIAL_CALENDAR_EVENTS);
   };
 
@@ -9619,6 +10303,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...routineData,
       updatedAt: routineData.updatedAt || new Date().toISOString(),
     };
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return saved;
+    }
     setExamRoutines((prev) => {
       const idx = prev.findIndex((r) => r.id === saved.id);
       if (idx >= 0) {
@@ -9632,11 +10319,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteExamRoutine = (routineId: string) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setExamRoutines((prev) => prev.filter((r) => r.id !== routineId));
   };
 
   // ==================== STUDENT FEES & DUES IMPLEMENTATION ====================
   const updateFeeHeads = (heads: FeeHead[]) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setFeeHeads(heads);
   };
 
@@ -9667,11 +10356,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createdAt: new Date().toISOString().split('T')[0],
     };
 
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return newInvoice;
+    }
+
     setFeeInvoices((prev) => [newInvoice, ...prev]);
     return newInvoice;
   };
 
   const updateFeeInvoice = (updatedInvoice: FeeInvoice) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const totalPayable = (updatedInvoice.subtotal || 0) + (updatedInvoice.previousDue || 0) + (updatedInvoice.fineAmount || 0);
     const dueAmount = Math.max(0, totalPayable - (updatedInvoice.paidAmount || 0));
     const status: FeeInvoiceStatus = dueAmount === 0 ? 'paid' : ((updatedInvoice.paidAmount || 0) > 0 ? 'partial' : 'unpaid');
@@ -9687,6 +10381,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteFeeInvoice = (id: string) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setFeeInvoices((prev) => prev.filter((inv) => inv.id !== id));
   };
 
@@ -9700,6 +10395,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     dueDate: string;
     customFine?: number;
   }): { createdCount: number } => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return { createdCount: 0 };
+    }
     const classStudents = students.filter(
       (s) => s.classId === params.classId && (!params.section || s.section === params.section)
     );
@@ -9772,6 +10470,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     notes?: string;
     itemsBreakdown?: { nameBn: string; amount: number }[];
   }): PaymentRecord => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      throw new Error('ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) থাকায় ফি সংগ্রহ করা যাবে না।');
+    }
     const student = students.find((s) => s.id === params.studentId);
     if (!student) {
       throw new Error('শিক্ষার্থী খুঁজে পাওয়া যায়নি');
@@ -9864,6 +10565,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deletePaymentReceipt = (id: string) => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setFeeReceipts((prev) => prev.filter((r) => r.id !== id));
   };
 
@@ -10212,7 +10914,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addSyllabus = (item: Omit<SyllabusItem, 'id' | 'createdAt'>) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const newItem: SyllabusItem = {
       ...item,
       id: `syl_${Date.now()}`,
@@ -10222,12 +10924,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteSyllabus = (id: string) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setSyllabi((prev) => prev.filter((s) => s.id !== id));
   };
 
   const addNote = (note: Omit<StudyNote, 'id' | 'createdAt'>) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const newNote: StudyNote = {
       ...note,
       id: `note_${Date.now()}`,
@@ -10237,12 +10939,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteNote = (id: string) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setNotes((prev) => prev.filter((n) => n.id !== id));
   };
 
   const addQuestionPaper = (paper: Omit<QuestionPaper, 'id' | 'createdAt'>) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const newPaper: QuestionPaper = {
       ...paper,
       id: `qp_${Date.now()}`,
@@ -10252,7 +10954,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteQuestionPaper = (id: string) => {
-    if (isActiveSessionTeacherReadOnly()) return;
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setQuestionPapers((prev) => prev.filter((p) => p.id !== id));
   };
 
@@ -10274,11 +10976,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     uploadedByRole?: 'official' | 'employee';
     academicYear: string;
   }): Promise<{ success: boolean; material?: LibraryMaterial; message?: string }> => {
-    if (isActiveSessionTeacherReadOnly()) {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
       return {
         success: false,
-        message:
-          'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া আপলোড করা যাবে না।',
+        message: isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)
+          ? 'ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) থাকায় লাইব্রেরিতে আপলোড করা যাবে না।'
+          : 'আপাতত সকল শিক্ষক আইডি শুধুমাত্র দেখার মোডে (Read-Only) রয়েছে — অফিস পিসি ছাড়া আপলোড করা যাবে না।',
       };
     }
     const newId = `lib_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -10351,6 +11054,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       >
     >
   ): Promise<{ success: boolean; message?: string }> => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return {
+        success: false,
+        message: 'ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) থাকায় পরিবর্তন করা যাবে না।',
+      };
+    }
     const nowIso = new Date().toISOString();
     let updatedMaterial: LibraryMaterial | null = null;
     setLibraryMaterials((prev) =>
@@ -10381,6 +11090,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const deleteLibraryMaterial = async (id: string): Promise<void> => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setLibraryMaterials((prev) => prev.filter((m) => m.id !== id));
     try {
       const res = await fetch(`/api/library/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -10663,6 +11373,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const importDatabaseBackup = (jsonContent: string): { success: boolean; message: string } => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return {
+        success: false,
+        message: 'ডেভেলপার কর্তৃক সকল তথ্য চূড়ান্ত নিশ্চিত (Read-Only Lock) থাকায় ব্যাকআপ রিস্টোর করা যাবে না।',
+      };
+    }
     try {
       const data = JSON.parse(jsonContent);
       if (!data.schoolInfo && !data.students) {
@@ -10700,14 +11416,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const forceServerSync = async (): Promise<void> => {
-    await pushToServer();
+    if (!isActiveSessionTeacherReadOnly() && !isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      await pushToServer();
+    }
     await fetchFromServer({ force: true });
     const activeUser = cloudUserRef.current;
     if (activeUser && activeUser.emailVerified) {
       const access = await checkCloudStaffAccess(activeUser);
       setCloudStaffAccess(access);
       setCloudPushAuthorized(access.authorized);
-      if (access.canApproveOrWrite && !isActiveSessionTeacherReadOnly() && !isFirestoreWriteQuotaExhausted()) {
+      if (
+        access.canApproveOrWrite &&
+        !isActiveSessionTeacherReadOnly() &&
+        !isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo) &&
+        !isFirestoreWriteQuotaExhausted()
+      ) {
         const snap = latestStateRef.current;
         if (access.isAdmin) {
           await syncAuthorizedStaffEmailsToFirestore(
@@ -10725,7 +11448,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await syncAllPhotosToCloudWithUser(activeUser).catch(() => {});
         const allRecords = Object.values(snap.examRecords || {});
         if (allRecords.length > 0) {
-          await upsertExamRecordsInFirestore(allRecords, activeUser, snap.schoolInfo).catch(() => {});
+          await upsertExamRecordsInFirestore(
+            allRecords,
+            activeUser,
+            snap.schoolInfo,
+            snap.students
+          ).catch(() => {});
         }
         const allSubs = Object.values(snap.markEntrySubmissions || {});
         if (allSubs.length > 0) {
@@ -10742,6 +11470,29 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       await syncAcademicMarksFromServer();
+      const sess = getActivePortalSession();
+      const stuCls =
+        sess?.role === 'student'
+          ? latestStateRef.current.students.find((s) => s.id === sess.accountId)?.classId
+          : undefined;
+      const [pulledTrackers, pulledDiaries] = await Promise.all([
+        pullLatestCloudStudentDailyTrackers(activeUser).catch(() => ({})),
+        pullLatestCloudDailyDiaries(activeUser, stuCls).catch(() => []),
+      ]);
+      if (pulledTrackers && Object.keys(pulledTrackers).length > 0) {
+        setStudentDailyTrackers((prev) => ({ ...prev, ...pulledTrackers }));
+      }
+      if (Array.isArray(pulledDiaries) && pulledDiaries.length > 0) {
+        setDailyDiaries((prev) => {
+          const next = { ...prev };
+          for (const d of pulledDiaries) {
+            if (d?.id && !deletedDailyDiaryIdsRef.current.has(d.id)) {
+              next[d.id] = d;
+            }
+          }
+          return next;
+        });
+      }
     }
   };
 
@@ -10872,6 +11623,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [persistStudentPhotoMapToIdb, pushPhotosInChunks]);
 
   const seedParentDetailsForClass = (classId: string): number => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return 0;
     const sampleParents = [
       { father: 'মোঃ আবুল কাশেম', fatherEn: 'Md. Abul Kashem', mother: 'নাসরিন জাহান', motherEn: 'Nasrin Jahan', phone: '01712345678', nid: '1984261529100012' },
       { father: 'আনিসুর রহমান', fatherEn: 'Anisur Rahman', mother: 'শাহানাজ পারভীন', motherEn: 'Shahanaj Parvin', phone: '01812345679', nid: '1982261529100088' },
@@ -10932,6 +11684,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const clearAllStudents = async () => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setStudents([]);
     setExamRecords({});
     setAttendanceRecords({});
@@ -11094,6 +11847,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const resetToDefaultData = () => {
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setSchoolInfo(DEFAULT_SCHOOL_INFO);
     setClasses(DEFAULT_CLASSES);
     setStudents(INITIAL_STUDENTS);
@@ -11288,6 +12042,59 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateStudentDevelopmentScales,
         toggleStudentTargetFlag,
         applyStudentTrackingUpdateFromServer,
+        dailyDiaries,
+        saveDailyClassDiary,
+        deleteDailyClassDiary,
+        applyDailyDiaryEventFromServer,
+        applySchoolInfoPatchFromServer,
+        toggleDeveloperDataConfirmLock,
+        updateGuardianRoadmapResultPermission,
+        pullLatestCloudDailyDiaries: async (user: User | null, classId?: string) => {
+          if (!user) return;
+          const items = await pullLatestCloudDailyDiaries(user, classId).catch(() => []);
+          if (!Array.isArray(items) || items.length === 0) return;
+          suppressNextAutoPushRef.current = true;
+          setDailyDiaries((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const item of items) {
+              if (!item?.id || deletedDailyDiaryIdsRef.current.has(item.id)) continue;
+              const existing = next[item.id];
+              const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+              const incomingMs = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
+              if (!existing || incomingMs >= existingMs) {
+                if (JSON.stringify(existing) !== JSON.stringify(item)) {
+                  next[item.id] = item;
+                  changed = true;
+                }
+              }
+            }
+            return changed ? next : prev;
+          });
+        },
+        pullLatestCloudStudentDailyTrackers: async (user: User | null) => {
+          if (!user) return;
+          const incomingMap = await pullLatestCloudStudentDailyTrackers(user).catch(() => ({}));
+          if (!incomingMap || Object.keys(incomingMap).length === 0) return;
+          suppressNextAutoPushRef.current = true;
+          setStudentDailyTrackers((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const [k, incoming] of Object.entries(incomingMap)) {
+              if (!incoming?.key) continue;
+              const existing = next[k];
+              const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+              const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) || 0 : 0;
+              if (!existing || incomingMs >= existingMs) {
+                if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
+                  next[k] = incoming;
+                  changed = true;
+                }
+              }
+            }
+            return changed ? next : prev;
+          });
+        },
         finalMeritSlips,
         applyFinalMeritSlipsFromServer,
         saveFinalMeritSlip,

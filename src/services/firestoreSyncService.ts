@@ -29,6 +29,8 @@ import {
 import {
   SchoolClass,
   DailyAttendanceRecord,
+  DailyClassDiaryEntry,
+  DailyClassDiarySubjectEntry,
   DevicePresenceRecord,
   ExamTerm,
   LibraryMaterial,
@@ -44,6 +46,7 @@ import {
   StaffCategoryKey,
   StaffLeaveRequest,
   Student,
+  StudentDailyTrackingEntry,
   StudentExamRecord,
   StudentFinalMeritSlip,
   StudentSubjectMark,
@@ -678,9 +681,74 @@ export async function registerGuardianSubscription(
         }
       }
     }
+    await ensureGuardianAccessLinksInFirestore(student, user).catch(() => {});
     return { bindingId };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function ensureGuardianAccessLinksInFirestore(
+  student: Student,
+  user: User
+): Promise<void> {
+  if (!user?.emailVerified || !student?.id || isFirestoreWriteQuotaExhausted()) return;
+  const cleanUid = safeId(user.uid);
+  const cleanStudentId = safeId(student.id);
+  const cleanClassId = clampStr(student.classId || 'class_1', 64);
+  const cleanSection = clampStr(student.section || '', 32);
+
+  try {
+    const userRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianUsers', cleanUid);
+    const userSnap = await getDoc(userRef).catch(() => null);
+    const existingUser = userSnap?.exists() ? (userSnap.data() as Record<string, any>) : undefined;
+    if (
+      !userSnap?.exists() ||
+      existingUser?.studentId !== cleanStudentId ||
+      existingUser?.classId !== cleanClassId
+    ) {
+      const userPayload: Record<string, any> = {
+        id: cleanUid,
+        uid: cleanUid,
+        studentId: cleanStudentId,
+        classId: cleanClassId,
+        ...(cleanSection ? { section: cleanSection } : {}),
+        updatedAt: serverTimestamp(),
+      };
+      if (userSnap?.exists()) {
+        await updateDoc(userRef, userPayload);
+      } else {
+        await setDoc(userRef, {
+          ...userPayload,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+
+    const linkDocId = safeId(`${cleanClassId}__${cleanUid}`);
+    const linkRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianClassLinks', linkDocId);
+    const linkSnap = await getDoc(linkRef).catch(() => null);
+    const existingLink = linkSnap?.exists() ? (linkSnap.data() as Record<string, any>) : undefined;
+    if (!linkSnap?.exists() || existingLink?.studentId !== cleanStudentId) {
+      const linkPayload: Record<string, any> = {
+        id: linkDocId,
+        classId: cleanClassId,
+        studentId: cleanStudentId,
+        guardianUid: cleanUid,
+        ...(cleanSection ? { section: cleanSection } : {}),
+        updatedAt: serverTimestamp(),
+      };
+      if (linkSnap?.exists()) {
+        await updateDoc(linkRef, linkPayload);
+      } else {
+        await setDoc(linkRef, {
+          ...linkPayload,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
   }
 }
 
@@ -720,6 +788,7 @@ export async function ensureSchoolDocument(
         phone: clampStr(schoolInfo.phone || '', 50),
         email: clampStr(schoolInfo.email || '', 150),
         alwaysLockDevices: schoolInfo.alwaysLockDevices !== false,
+        developerDataConfirmedLocked: Boolean(schoolInfo.developerDataConfirmedLocked),
         ownerUid: cleanUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -746,6 +815,25 @@ export async function syncSchoolLockPolicyToFirestore(
   try {
     await updateDoc(ref, {
       alwaysLockDevices: Boolean(alwaysLockDevices),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function syncDeveloperConfirmLockToFirestore(
+  locked: boolean,
+  user: User,
+  schoolInfo: SchoolInfo
+): Promise<void> {
+  if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
+  await ensureSchoolDocument(user, { ...schoolInfo, developerDataConfirmedLocked: locked });
+  const path = `schools/${DEFAULT_SCHOOL_ID}`;
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID);
+  try {
+    await updateDoc(ref, {
+      developerDataConfirmedLocked: Boolean(locked),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -3490,10 +3578,57 @@ function sanitizeMarksMapForFirestore(
   return out;
 }
 
+async function resolveBoundGuardianUidsForStudent(
+  cleanStudentId: string,
+  studentHint?: Partial<Student> | null
+): Promise<string[]> {
+  const uidSet = new Set<string>();
+  const addValidUid = (candidate: unknown) => {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      uidSet.add(safeId(candidate.trim()));
+    }
+  };
+  if (studentHint?.guardianUid) addValidUid(studentHint.guardianUid);
+  if (Array.isArray(studentHint?.guardianUids)) {
+    for (const g of studentHint.guardianUids) addValidUid(g);
+  }
+
+  try {
+    const stuSnap = await getDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId));
+    if (stuSnap.exists()) {
+      const stuData = (stuSnap.data() || {}) as Record<string, any>;
+      addValidUid(stuData.guardianUid);
+      if (Array.isArray(stuData.guardianUids)) {
+        for (const g of stuData.guardianUids) addValidUid(g);
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  if (uidSet.size === 0) {
+    try {
+      const subSnap = await getDocs(
+        query(
+          collection(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers'),
+          where('studentId', '==', cleanStudentId),
+          limit(10)
+        )
+      );
+      subSnap.docs.forEach((d) => addValidUid((d.data() || {})?.guardianUid));
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return Array.from(uidSet).slice(0, 10);
+}
+
 export async function upsertExamRecordsInFirestore(
   records: StudentExamRecord[],
   user: User,
-  schoolInfo: SchoolInfo
+  schoolInfo: SchoolInfo,
+  studentsHint?: Student[]
 ): Promise<{ ok: boolean; writtenCount: number; failedCount?: number; error?: string }> {
   if (!user?.emailVerified) {
     return { ok: false, writtenCount: 0, error: 'Google ক্লাউড সাইন ইন ভেরিফাইড নয়।' };
@@ -3517,6 +3652,13 @@ export async function upsertExamRecordsInFirestore(
     await ensureSchoolDocument(user, schoolInfo).catch(() => {});
   }
   const schoolOwnerUid = await getCachedSchoolOwnerUid(safeId(user.uid));
+  const studentHintMap = new Map<string, Student>();
+  if (Array.isArray(studentsHint)) {
+    for (const s of studentsHint) {
+      if (s?.id) studentHintMap.set(safeId(s.id), s);
+    }
+  }
+  const guardianCache = new Map<string, string[]>();
   let writtenCount = 0;
   let failedCount = 0;
   let firstError: string | undefined;
@@ -3544,6 +3686,15 @@ export async function upsertExamRecordsInFirestore(
         const existingData = existingSnap?.exists()
           ? (existingSnap.data() as Record<string, any>)
           : undefined;
+
+        let boundedGuardianUids = guardianCache.get(cleanStudentId);
+        if (!boundedGuardianUids) {
+          boundedGuardianUids = await resolveBoundGuardianUidsForStudent(
+            cleanStudentId,
+            studentHintMap.get(cleanStudentId)
+          );
+          guardianCache.set(cleanStudentId, boundedGuardianUids);
+        }
 
         const cleanMarks = sanitizeMarksMapForFirestore(rec.marks);
         const payload: Record<string, any> = {
@@ -3577,6 +3728,15 @@ export async function upsertExamRecordsInFirestore(
         if (rec.updatedAt) {
           payload.clientUpdatedAt = clampStr(rec.updatedAt, 64);
         }
+        if (boundedGuardianUids.length > 0) {
+          payload.guardianUid = boundedGuardianUids[0];
+          payload.guardianUids = boundedGuardianUids;
+        } else if (existingData?.guardianUid) {
+          payload.guardianUid = safeId(existingData.guardianUid);
+          if (Array.isArray(existingData.guardianUids) && existingData.guardianUids.length > 0) {
+            payload.guardianUids = existingData.guardianUids.slice(0, 10);
+          }
+        }
 
         if (
           existingData &&
@@ -3585,6 +3745,7 @@ export async function upsertExamRecordsInFirestore(
           Number(existingData.workingDays ?? -1) === Number(payload.workingDays ?? -1) &&
           Number(existingData.attendance ?? -1) === Number(payload.attendance ?? -1) &&
           String(existingData.teacherRemarks || '') === String(payload.teacherRemarks || '') &&
+          String(existingData.guardianUid || '') === String(payload.guardianUid || '') &&
           JSON.stringify(existingData.marks || {}) === JSON.stringify(cleanMarks)
         ) {
           writtenCount++;
@@ -3623,7 +3784,7 @@ export async function upsertExamRecordsInFirestore(
 }
 
 function mapExamRecordDocFromFirestore(d: any): StudentExamRecord {
-  const data = d.data();
+  const data = (d.data() || {}) as Record<string, any>;
   const updatedAtIso =
     typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt.trim()
       ? data.clientUpdatedAt
@@ -3674,26 +3835,87 @@ export function subscribeCloudExamRecords(
   checkCloudStaffAccess(user)
     .then((access) => {
       if (cancelled) return;
-      const q = access.isSchoolWideReader
-        ? query(colRef, limit(ACADEMIC_QUERY_LIMIT))
-        : query(colRef, where('ownerUid', '==', safeId(user.uid)), limit(500));
+      if (access.isSchoolWideReader) {
+        let isFirst = true;
+        innerUnsub = onSnapshot(
+          query(colRef, limit(ACADEMIC_QUERY_LIMIT)),
+          (snapshot) => {
+            if (cancelled) return;
+            const nextMap: Record<string, StudentExamRecord> = {};
+            for (const d of snapshot.docs) {
+              const rec = mapExamRecordDocFromFirestore(d);
+              if (rec.id && rec.studentId) {
+                nextMap[rec.id] = rec;
+              }
+            }
+            onRecords(nextMap, isFirst);
+            isFirst = false;
+          },
+          reportSnapshotError
+        );
+        return;
+      }
+
+      const uid = safeId(user.uid);
+      const ownerMap = new Map<string, StudentExamRecord>();
+      const guardianMap = new Map<string, StudentExamRecord>();
+      const guardianArrMap = new Map<string, StudentExamRecord>();
       let isFirst = true;
-      innerUnsub = onSnapshot(
-        q,
+
+      const emitMerged = () => {
+        if (cancelled) return;
+        const merged: Record<string, StudentExamRecord> = {};
+        for (const [k, v] of ownerMap.entries()) merged[k] = v;
+        for (const [k, v] of guardianMap.entries()) merged[k] = v;
+        for (const [k, v] of guardianArrMap.entries()) merged[k] = v;
+        onRecords(merged, isFirst);
+        isFirst = false;
+      };
+
+      const unsubOwner = onSnapshot(
+        query(colRef, where('ownerUid', '==', uid), limit(500)),
         (snapshot) => {
-          if (cancelled) return;
-          const nextMap: Record<string, StudentExamRecord> = {};
+          ownerMap.clear();
           for (const d of snapshot.docs) {
             const rec = mapExamRecordDocFromFirestore(d);
-            if (rec.id && rec.studentId) {
-              nextMap[rec.id] = rec;
-            }
+            if (rec.id && rec.studentId) ownerMap.set(rec.id, rec);
           }
-          onRecords(nextMap, isFirst);
-          isFirst = false;
+          emitMerged();
         },
         reportSnapshotError
       );
+
+      const unsubGuardian = onSnapshot(
+        query(colRef, where('guardianUid', '==', uid), limit(500)),
+        (snapshot) => {
+          guardianMap.clear();
+          for (const d of snapshot.docs) {
+            const rec = mapExamRecordDocFromFirestore(d);
+            if (rec.id && rec.studentId) guardianMap.set(rec.id, rec);
+          }
+          emitMerged();
+        },
+        reportSnapshotError
+      );
+
+      const unsubGuardianArr = onSnapshot(
+        query(colRef, where('guardianUids', 'array-contains', uid), limit(500)),
+        (snapshot) => {
+          guardianArrMap.clear();
+          for (const d of snapshot.docs) {
+            const rec = mapExamRecordDocFromFirestore(d);
+            if (rec.id && rec.studentId) guardianArrMap.set(rec.id, rec);
+          }
+          emitMerged();
+        },
+        reportSnapshotError
+      );
+
+      innerUnsub = () => {
+        unsubOwner();
+        unsubGuardian();
+        unsubGuardianArr();
+      };
     })
     .catch(() => {});
 
@@ -4052,7 +4274,6 @@ export interface PulledSchoolConfig {
 export async function pullSchoolConfigFromFirestore(user: User): Promise<PulledSchoolConfig> {
   if (!user?.emailVerified) return {};
   const access = await checkCloudStaffAccess(user);
-  if (!access.isSchoolWideReader) return {};
 
   const result: PulledSchoolConfig = {};
   const readDocServerFirst = async (ref: ReturnType<typeof doc>) => {
@@ -4065,12 +4286,14 @@ export async function pullSchoolConfigFromFirestore(user: User): Promise<PulledS
 
   try {
     const [coreSnap, infoSnap] = await Promise.all([
-      readDocServerFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig')),
-      readDocServerFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'schoolInfo')),
+      access.isSchoolWideReader
+        ? readDocServerFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig')).catch(() => null)
+        : Promise.resolve(null),
+      readDocServerFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'schoolInfo')).catch(() => null),
     ]);
 
-    if (coreSnap.exists()) {
-      const data = coreSnap.data();
+    if (coreSnap?.exists()) {
+      const data = (coreSnap.data() || {}) as Record<string, any>;
       if (typeof data.classesJson === 'string' && data.classesJson.trim()) {
         const parsedClasses = JSON.parse(data.classesJson);
         if (Array.isArray(parsedClasses) && parsedClasses.length > 0) {
@@ -4085,8 +4308,8 @@ export async function pullSchoolConfigFromFirestore(user: User): Promise<PulledS
       }
     }
 
-    if (infoSnap.exists()) {
-      const data = infoSnap.data();
+    if (infoSnap?.exists()) {
+      const data = (infoSnap.data() || {}) as Record<string, any>;
       if (typeof data.schoolInfoJson === 'string' && data.schoolInfoJson.trim()) {
         const parsedInfo = JSON.parse(data.schoolInfoJson);
         if (parsedInfo && typeof parsedInfo === 'object' && parsedInfo.name) {
@@ -4112,38 +4335,40 @@ export function subscribeCloudSchoolConfig(
 
   checkCloudStaffAccess(user)
     .then((access) => {
-      if (cancelled || !access.isSchoolWideReader) return;
+      if (cancelled) return;
 
-      unsubCore = onSnapshot(
-        doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig'),
-        (snap) => {
-          if (cancelled || !snap.exists()) return;
-          const data = snap.data();
-          const out: PulledSchoolConfig = {};
-          try {
-            if (typeof data.classesJson === 'string' && data.classesJson.trim()) {
-              const parsed = JSON.parse(data.classesJson);
-              if (Array.isArray(parsed) && parsed.length > 0) out.classes = parsed;
+      if (access.isSchoolWideReader) {
+        unsubCore = onSnapshot(
+          doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig'),
+          (snap) => {
+            if (cancelled || !snap.exists()) return;
+            const data = (snap.data() || {}) as Record<string, any>;
+            const out: PulledSchoolConfig = {};
+            try {
+              if (typeof data.classesJson === 'string' && data.classesJson.trim()) {
+                const parsed = JSON.parse(data.classesJson);
+                if (Array.isArray(parsed) && parsed.length > 0) out.classes = parsed;
+              }
+              if (typeof data.examTermsJson === 'string' && data.examTermsJson.trim()) {
+                const parsed = JSON.parse(data.examTermsJson);
+                if (Array.isArray(parsed) && parsed.length > 0) out.examTerms = parsed;
+              }
+            } catch {
+              // Ignore malformed JSON
             }
-            if (typeof data.examTermsJson === 'string' && data.examTermsJson.trim()) {
-              const parsed = JSON.parse(data.examTermsJson);
-              if (Array.isArray(parsed) && parsed.length > 0) out.examTerms = parsed;
+            if (out.classes || out.examTerms) {
+              onConfig(out);
             }
-          } catch {
-            // Ignore malformed JSON
-          }
-          if (out.classes || out.examTerms) {
-            onConfig(out);
-          }
-        },
-        () => {}
-      );
+          },
+          () => {}
+        );
+      }
 
       unsubInfo = onSnapshot(
         doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'schoolInfo'),
         (snap) => {
           if (cancelled || !snap.exists()) return;
-          const data = snap.data();
+          const data = (snap.data() || {}) as Record<string, any>;
           try {
             if (typeof data.schoolInfoJson === 'string' && data.schoolInfoJson.trim()) {
               const parsed = JSON.parse(data.schoolInfoJson);
@@ -4202,7 +4427,18 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
   const subCol = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'markEntrySubmissions');
   const slipCol = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'finalMeritSlips');
 
-  const [config, students, staffAccounts, examSnap, subSnap, slipSnap] = await Promise.all([
+  const [
+    config,
+    students,
+    staffAccounts,
+    examOwnerSnap,
+    examGuardianSnap,
+    examGuardianArrSnap,
+    subSnap,
+    slipOwnerSnap,
+    slipGuardianSnap,
+    slipGuardianArrSnap,
+  ] = await Promise.all([
     pullSchoolConfigFromFirestore(user).catch(() => ({} as PulledSchoolConfig)),
     pullStudentsFromFirestore(user).catch(() => [] as Partial<Student>[]),
     pullStaffAccountsFromFirestore(user).catch(() => [] as StaffAccount[]),
@@ -4211,21 +4447,32 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
         ? query(examCol, limit(ACADEMIC_QUERY_LIMIT))
         : query(examCol, where('ownerUid', '==', uid), limit(500))
     ).catch(() => null),
-    runServerFirst(
-      access.isSchoolWideReader
-        ? query(subCol, limit(ACADEMIC_QUERY_LIMIT))
-        : query(subCol, where('ownerUid', '==', uid), limit(500))
-    ).catch(() => null),
+    !access.isSchoolWideReader
+      ? runServerFirst(query(examCol, where('guardianUid', '==', uid), limit(500))).catch(() => null)
+      : Promise.resolve(null),
+    !access.isSchoolWideReader
+      ? runServerFirst(query(examCol, where('guardianUids', 'array-contains', uid), limit(500))).catch(() => null)
+      : Promise.resolve(null),
+    access.isSchoolWideReader
+      ? runServerFirst(query(subCol, limit(ACADEMIC_QUERY_LIMIT))).catch(() => null)
+      : runServerFirst(query(subCol, where('ownerUid', '==', uid), limit(500))).catch(() => null),
     runServerFirst(
       access.isSchoolWideReader
         ? query(slipCol, limit(ACADEMIC_QUERY_LIMIT))
         : query(slipCol, where('ownerUid', '==', uid), limit(500))
     ).catch(() => null),
+    !access.isSchoolWideReader
+      ? runServerFirst(query(slipCol, where('guardianUid', '==', uid), limit(500))).catch(() => null)
+      : Promise.resolve(null),
+    !access.isSchoolWideReader
+      ? runServerFirst(query(slipCol, where('guardianUids', 'array-contains', uid), limit(500))).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const examRecords: Record<string, StudentExamRecord> = {};
-  if (examSnap) {
-    for (const d of examSnap.docs) {
+  for (const snap of [examOwnerSnap, examGuardianSnap, examGuardianArrSnap]) {
+    if (!snap) continue;
+    for (const d of snap.docs) {
       const rec = mapExamRecordDocFromFirestore(d);
       if (rec.id && rec.studentId) examRecords[rec.id] = rec;
     }
@@ -4241,16 +4488,18 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
     }
   }
 
-  const finalMeritSlips: StudentFinalMeritSlip[] = [];
-  if (slipSnap) {
-    for (const d of slipSnap.docs) {
+  const slipMap = new Map<string, StudentFinalMeritSlip>();
+  for (const snap of [slipOwnerSnap, slipGuardianSnap, slipGuardianArrSnap]) {
+    if (!snap) continue;
+    for (const d of snap.docs) {
       const data = (d.data() || {}) as Record<string, any>;
       const updatedAtIso =
         data.updatedAt && typeof data.updatedAt.toDate === 'function'
           ? data.updatedAt.toDate().toISOString()
           : new Date().toISOString();
-      finalMeritSlips.push({
-        id: data.id || d.id,
+      const slipId = data.id || d.id;
+      slipMap.set(slipId, {
+        id: slipId,
         studentId: data.studentId || '',
         classId: data.classId || '',
         section: typeof data.section === 'string' ? data.section : undefined,
@@ -4277,9 +4526,10 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
       });
     }
   }
+  const finalMeritSlips = Array.from(slipMap.values());
 
   return {
-    ok: access.isSchoolWideReader || Boolean(examSnap || subSnap || slipSnap),
+    ok: access.isSchoolWideReader || Boolean(examOwnerSnap || examGuardianSnap || slipOwnerSnap || slipGuardianSnap),
     config,
     students,
     staffAccounts,
@@ -4287,5 +4537,480 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
     markEntrySubmissions,
     finalMeritSlips,
   };
+}
+
+// ============================================================================
+// STUDENT DAILY 4-POINT CHECKLIST & DAILY CLASS DIARY SYNC
+// ============================================================================
+
+function mapDailyTrackerDocFromFirestore(d: any): StudentDailyTrackingEntry | null {
+  const data = (d.data() || {}) as Record<string, any>;
+  const key = typeof data.trackerKey === 'string' && data.trackerKey.trim() ? data.trackerKey : data.id || d.id;
+  if (!key || !data.studentId || !data.date || !data.classId) return null;
+  const updatedAtIso =
+    typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt.trim()
+      ? data.clientUpdatedAt
+      : data.updatedAt && typeof data.updatedAt.toDate === 'function'
+      ? data.updatedAt.toDate().toISOString()
+      : new Date().toISOString();
+  return {
+    key,
+    date: data.date,
+    studentId: data.studentId,
+    classId: data.classId,
+    ...(typeof data.section === 'string' ? { section: data.section } : {}),
+    ...(typeof data.jadurKagojBrought === 'boolean' ? { jadurKagojBrought: data.jadurKagojBrought } : {}),
+    ...(typeof data.jadurKagojCompleted === 'boolean' ? { jadurKagojCompleted: data.jadurKagojCompleted } : {}),
+    ...(typeof data.jadurKagojMissed === 'boolean' ? { jadurKagojMissed: data.jadurKagojMissed } : {}),
+    ...(typeof data.jadurKagojDataEntered === 'boolean' ? { jadurKagojDataEntered: data.jadurKagojDataEntered } : {}),
+    ...(typeof data.jadurKagojDataEnteredBy === 'string' ? { jadurKagojDataEnteredBy: data.jadurKagojDataEnteredBy } : {}),
+    ...(typeof data.jadurKagojDataEnteredAt === 'string' ? { jadurKagojDataEnteredAt: data.jadurKagojDataEnteredAt } : {}),
+    ...(data.lessonStatus === 'passed' || data.lessonStatus === 'missed' ? { lessonStatus: data.lessonStatus } : {}),
+    ...(data.homeworkStatus === 'done' || data.homeworkStatus === 'missed' ? { homeworkStatus: data.homeworkStatus } : {}),
+    ...(typeof data.handwritingStatus === 'string' ? { handwritingStatus: data.handwritingStatus as any } : {}),
+    ...(typeof data.handwritingHomeworkSubmitted === 'boolean'
+      ? { handwritingHomeworkSubmitted: data.handwritingHomeworkSubmitted }
+      : {}),
+    ...(typeof data.arrivedLate === 'boolean' ? { arrivedLate: data.arrivedLate } : {}),
+    ...(typeof data.attendedPt === 'boolean' ? { attendedPt: data.attendedPt } : {}),
+    ...(typeof data.positivePrep === 'boolean' ? { positivePrep: data.positivePrep } : {}),
+    ...(typeof data.teacherId === 'string' ? { teacherId: data.teacherId } : {}),
+    ...(typeof data.teacherNameBn === 'string' ? { teacherNameBn: data.teacherNameBn } : {}),
+    ...(typeof data.subjectNameBn === 'string' ? { subjectNameBn: data.subjectNameBn } : {}),
+    ...(typeof data.noteBn === 'string' ? { noteBn: data.noteBn } : {}),
+    updatedAt: updatedAtIso,
+  };
+}
+
+export async function upsertStudentDailyTrackerToFirestore(
+  entry: StudentDailyTrackingEntry,
+  user: User,
+  schoolInfo: SchoolInfo,
+  studentHint?: Student | null
+): Promise<{ ok: boolean; error?: string }> {
+  if (!user?.emailVerified || !entry?.key || !entry.studentId || !entry.date || !entry.classId) {
+    return { ok: false, error: 'অসম্পূর্ণ ট্র্যাকার তথ্য বা ক্লাউড সাইন ইন প্রয়োজন।' };
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { ok: false, error: 'Firebase দৈনিক কোটা সাময়িকভাবে পূর্ণ।' };
+  }
+
+  const access = await checkCloudStaffAccess(user);
+  if (!access.authorized) {
+    return { ok: false, error: 'শুধুমাত্র অনুমোদিত শিক্ষক/অ্যাডমিন ক্লাউডে দৈনিক চেকলিস্ট সেভ করতে পারবেন।' };
+  }
+
+  const docId = toFirestoreAcademicDocId(entry.key);
+  const cleanStudentId = safeId(entry.studentId);
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'studentDailyTrackers', docId);
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(safeId(user.uid));
+
+  try {
+    const existingSnap = await getDoc(ref).catch(() => null);
+    const existingData = existingSnap?.exists() ? (existingSnap.data() as Record<string, any>) : undefined;
+    const boundedGuardianUids = await resolveBoundGuardianUidsForStudent(cleanStudentId, studentHint);
+
+    const payload: Record<string, any> = {
+      id: docId,
+      trackerKey: clampStr(entry.key, 180),
+      date: clampStr(entry.date, 24),
+      studentId: cleanStudentId,
+      classId: clampStr(entry.classId, 64),
+      ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : schoolOwnerUid,
+      teacherUid: safeId(user.uid),
+      clientUpdatedAt: clampStr(entry.updatedAt || new Date().toISOString(), 64),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (entry.section) payload.section = clampStr(entry.section, 32);
+    if (typeof entry.jadurKagojBrought === 'boolean') payload.jadurKagojBrought = entry.jadurKagojBrought;
+    if (typeof entry.jadurKagojCompleted === 'boolean') payload.jadurKagojCompleted = entry.jadurKagojCompleted;
+    if (typeof entry.jadurKagojMissed === 'boolean') payload.jadurKagojMissed = entry.jadurKagojMissed;
+    if (typeof entry.jadurKagojDataEntered === 'boolean') payload.jadurKagojDataEntered = entry.jadurKagojDataEntered;
+    if (entry.jadurKagojDataEnteredBy) payload.jadurKagojDataEnteredBy = clampStr(entry.jadurKagojDataEnteredBy, 160);
+    if (entry.jadurKagojDataEnteredAt) payload.jadurKagojDataEnteredAt = clampStr(entry.jadurKagojDataEnteredAt, 64);
+    if (entry.lessonStatus) payload.lessonStatus = entry.lessonStatus;
+    if (entry.homeworkStatus) payload.homeworkStatus = entry.homeworkStatus;
+    if (entry.handwritingStatus) payload.handwritingStatus = clampStr(entry.handwritingStatus, 40);
+    if (typeof entry.handwritingHomeworkSubmitted === 'boolean') {
+      payload.handwritingHomeworkSubmitted = entry.handwritingHomeworkSubmitted;
+    }
+    if (typeof entry.arrivedLate === 'boolean') payload.arrivedLate = entry.arrivedLate;
+    if (typeof entry.attendedPt === 'boolean') payload.attendedPt = entry.attendedPt;
+    if (typeof entry.positivePrep === 'boolean') payload.positivePrep = entry.positivePrep;
+    if (entry.teacherId) payload.teacherId = clampStr(entry.teacherId, 128);
+    if (entry.teacherNameBn) payload.teacherNameBn = clampStr(entry.teacherNameBn, 160);
+    if (entry.subjectNameBn) payload.subjectNameBn = clampStr(entry.subjectNameBn, 120);
+    if (entry.noteBn !== undefined) payload.noteBn = clampStr(entry.noteBn, 600);
+
+    if (boundedGuardianUids.length > 0) {
+      payload.guardianUid = boundedGuardianUids[0];
+      payload.guardianUids = boundedGuardianUids;
+    } else if (existingData?.guardianUid) {
+      payload.guardianUid = safeId(existingData.guardianUid);
+      if (Array.isArray(existingData.guardianUids) && existingData.guardianUids.length > 0) {
+        payload.guardianUids = existingData.guardianUids.slice(0, 10);
+      }
+    }
+
+    if (existingSnap?.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      if (access.isAdmin) {
+        await ensureSchoolDocument(user, schoolInfo).catch(() => {});
+      }
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return { ok: true };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+    return { ok: false, error: err?.message || 'দৈনিক চেকলিস্ট ক্লাউড সিঙ্ক ব্যর্থ।' };
+  }
+}
+
+export function subscribeCloudStudentDailyTrackers(
+  user: User,
+  onTrackers: (trackersMap: Record<string, StudentDailyTrackingEntry>) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user?.emailVerified) return () => {};
+  const path = `schools/${DEFAULT_SCHOOL_ID}/studentDailyTrackers`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'studentDailyTrackers');
+
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const reportSnapshotError = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrappedErr: any) {
+      onError?.(wrappedErr instanceof Error ? wrappedErr : new Error(String(error)));
+    }
+  };
+
+  checkCloudStaffAccess(user)
+    .then((access) => {
+      if (cancelled) return;
+      if (access.isSchoolWideReader) {
+        innerUnsub = onSnapshot(
+          query(colRef, limit(1500)),
+          (snapshot) => {
+            if (cancelled) return;
+            const out: Record<string, StudentDailyTrackingEntry> = {};
+            for (const d of snapshot.docs) {
+              const entry = mapDailyTrackerDocFromFirestore(d);
+              if (entry) out[entry.key] = entry;
+            }
+            onTrackers(out);
+          },
+          reportSnapshotError
+        );
+        return;
+      }
+
+      const uid = safeId(user.uid);
+      const map1 = new Map<string, StudentDailyTrackingEntry>();
+      const map2 = new Map<string, StudentDailyTrackingEntry>();
+      const map3 = new Map<string, StudentDailyTrackingEntry>();
+      const emit = () => {
+        if (cancelled) return;
+        const merged: Record<string, StudentDailyTrackingEntry> = {};
+        for (const [k, v] of map1.entries()) merged[k] = v;
+        for (const [k, v] of map2.entries()) merged[k] = v;
+        for (const [k, v] of map3.entries()) merged[k] = v;
+        onTrackers(merged);
+      };
+
+      const u1 = onSnapshot(
+        query(colRef, where('guardianUid', '==', uid), limit(400)),
+        (snap) => {
+          map1.clear();
+          snap.docs.forEach((d) => {
+            const e = mapDailyTrackerDocFromFirestore(d);
+            if (e) map1.set(e.key, e);
+          });
+          emit();
+        },
+        reportSnapshotError
+      );
+      const u2 = onSnapshot(
+        query(colRef, where('guardianUids', 'array-contains', uid), limit(400)),
+        (snap) => {
+          map2.clear();
+          snap.docs.forEach((d) => {
+            const e = mapDailyTrackerDocFromFirestore(d);
+            if (e) map2.set(e.key, e);
+          });
+          emit();
+        },
+        reportSnapshotError
+      );
+      const u3 = onSnapshot(
+        query(colRef, where('teacherUid', '==', uid), limit(400)),
+        (snap) => {
+          map3.clear();
+          snap.docs.forEach((d) => {
+            const e = mapDailyTrackerDocFromFirestore(d);
+            if (e) map3.set(e.key, e);
+          });
+          emit();
+        },
+        reportSnapshotError
+      );
+
+      innerUnsub = () => {
+        u1();
+        u2();
+        u3();
+      };
+    })
+    .catch(() => {});
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
+}
+
+export async function pullLatestCloudStudentDailyTrackers(
+  user: User
+): Promise<Record<string, StudentDailyTrackingEntry>> {
+  if (!user?.emailVerified) return {};
+  const access = await checkCloudStaffAccess(user);
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'studentDailyTrackers');
+  const out: Record<string, StudentDailyTrackingEntry> = {};
+  const runServerFirst = async (q: ReturnType<typeof query>) => {
+    try {
+      return await getDocsFromServer(q);
+    } catch {
+      return await getDocs(q);
+    }
+  };
+  try {
+    if (access.isSchoolWideReader) {
+      const snap = await runServerFirst(query(colRef, limit(1500)));
+      snap.docs.forEach((d) => {
+        const e = mapDailyTrackerDocFromFirestore(d);
+        if (e) out[e.key] = e;
+      });
+    } else {
+      const uid = safeId(user.uid);
+      const [s1, s2] = await Promise.all([
+        runServerFirst(query(colRef, where('guardianUid', '==', uid), limit(400))).catch(() => null),
+        runServerFirst(query(colRef, where('guardianUids', 'array-contains', uid), limit(400))).catch(() => null),
+      ]);
+      for (const s of [s1, s2]) {
+        s?.docs.forEach((d) => {
+          const e = mapDailyTrackerDocFromFirestore(d);
+          if (e) out[e.key] = e;
+        });
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+  return out;
+}
+
+function mapDailyDiaryDocFromFirestore(d: any): DailyClassDiaryEntry | null {
+  const data = (d.data() || {}) as Record<string, any>;
+  const id = typeof data.diaryKey === 'string' && data.diaryKey.trim() ? data.diaryKey : data.id || d.id;
+  if (!id || !data.date || !data.classId) return null;
+  let subjects: DailyClassDiarySubjectEntry[] = [];
+  if (typeof data.subjectsJson === 'string' && data.subjectsJson.trim()) {
+    try {
+      const parsed = JSON.parse(data.subjectsJson);
+      if (Array.isArray(parsed)) subjects = parsed;
+    } catch {
+      subjects = [];
+    }
+  }
+  const updatedAtIso =
+    typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt.trim()
+      ? data.clientUpdatedAt
+      : data.updatedAt && typeof data.updatedAt.toDate === 'function'
+      ? data.updatedAt.toDate().toISOString()
+      : new Date().toISOString();
+  const createdAtIso =
+    typeof data.clientCreatedAt === 'string' && data.clientCreatedAt.trim()
+      ? data.clientCreatedAt
+      : updatedAtIso;
+  return {
+    id,
+    date: data.date,
+    academicYear: data.academicYear || '২০২৬',
+    classId: data.classId,
+    ...(typeof data.section === 'string' ? { section: data.section } : {}),
+    subjects,
+    ...(typeof data.generalNoteBn === 'string' ? { generalNoteBn: data.generalNoteBn } : {}),
+    ...(typeof data.teacherId === 'string' ? { teacherId: data.teacherId } : {}),
+    teacherNameBn: data.teacherNameBn || 'শ্রেণি শিক্ষক',
+    createdAt: createdAtIso,
+    updatedAt: updatedAtIso,
+  };
+}
+
+export async function upsertDailyDiaryToFirestore(
+  entry: DailyClassDiaryEntry,
+  user: User,
+  schoolInfo: SchoolInfo
+): Promise<{ ok: boolean; error?: string }> {
+  if (!user?.emailVerified || !entry?.id || !entry.date || !entry.classId) {
+    return { ok: false, error: 'অসম্পূর্ণ ডাইরী তথ্য বা ক্লাউড সাইন ইন প্রয়োজন।' };
+  }
+  if (isFirestoreWriteQuotaExhausted()) {
+    return { ok: false, error: 'Firebase দৈনিক কোটা সাময়িকভাবে পূর্ণ।' };
+  }
+  const access = await checkCloudStaffAccess(user);
+  if (!access.authorized) {
+    return { ok: false, error: 'শুধুমাত্র অনুমোদিত শিক্ষক/অ্যাডমিন প্রতিদিনের ডাইরী ক্লাউডে সংরক্ষণ করতে পারবেন।' };
+  }
+
+  const docId = toFirestoreAcademicDocId(entry.id);
+  const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'dailyDiaries', docId);
+  const schoolOwnerUid = await getCachedSchoolOwnerUid(safeId(user.uid));
+
+  try {
+    const existingSnap = await getDoc(ref).catch(() => null);
+    const existingData = existingSnap?.exists() ? (existingSnap.data() as Record<string, any>) : undefined;
+    const subjectsClean = (Array.isArray(entry.subjects) ? entry.subjects : []).slice(0, 30);
+    const payload: Record<string, any> = {
+      id: docId,
+      diaryKey: clampStr(entry.id, 160),
+      date: clampStr(entry.date, 24),
+      academicYear: clampStr(entry.academicYear || '২০২৬', 24),
+      classId: clampStr(entry.classId, 64),
+      section: clampStr(entry.section || 'all', 32),
+      subjectsJson: clampStr(JSON.stringify(subjectsClean), 60000),
+      teacherNameBn: clampStr(entry.teacherNameBn || 'শ্রেণি শিক্ষক', 160),
+      teacherUid: safeId(user.uid),
+      ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : schoolOwnerUid,
+      clientCreatedAt: clampStr(entry.createdAt || new Date().toISOString(), 64),
+      clientUpdatedAt: clampStr(entry.updatedAt || new Date().toISOString(), 64),
+      updatedAt: serverTimestamp(),
+    };
+    if (entry.generalNoteBn !== undefined) payload.generalNoteBn = clampStr(entry.generalNoteBn, 1500);
+    if (entry.teacherId) payload.teacherId = clampStr(entry.teacherId, 128);
+
+    if (existingSnap?.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      if (access.isAdmin) {
+        await ensureSchoolDocument(user, schoolInfo).catch(() => {});
+      }
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return { ok: true };
+  } catch (err: any) {
+    if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+    return { ok: false, error: err?.message || 'ডাইরী ক্লাউড সিঙ্ক ব্যর্থ।' };
+  }
+}
+
+export async function deleteDailyDiaryFromFirestore(
+  diaryId: string,
+  user: User
+): Promise<{ ok: boolean; error?: string }> {
+  if (!user?.emailVerified || !diaryId || isFirestoreWriteQuotaExhausted()) {
+    return { ok: false };
+  }
+  const docId = toFirestoreAcademicDocId(diaryId);
+  try {
+    await deleteDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'dailyDiaries', docId));
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'ডাইরী মুছতে সমস্যা হয়েছে।' };
+  }
+}
+
+export function subscribeCloudDailyDiaries(
+  user: User,
+  options: { studentClassId?: string },
+  onDiaries: (list: DailyClassDiaryEntry[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user?.emailVerified) return () => {};
+  const path = `schools/${DEFAULT_SCHOOL_ID}/dailyDiaries`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'dailyDiaries');
+
+  let cancelled = false;
+  let innerUnsub: Unsubscribe = () => {};
+
+  const reportSnapshotError = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrappedErr: any) {
+      onError?.(wrappedErr instanceof Error ? wrappedErr : new Error(String(error)));
+    }
+  };
+
+  checkCloudStaffAccess(user)
+    .then((access) => {
+      if (cancelled) return;
+      const targetClassId = options?.studentClassId?.trim();
+      const q = access.isSchoolWideReader
+        ? query(colRef, limit(500))
+        : targetClassId
+        ? query(colRef, where('classId', '==', targetClassId), limit(250))
+        : null;
+      if (!q) return;
+
+      innerUnsub = onSnapshot(
+        q,
+        (snapshot) => {
+          if (cancelled) return;
+          const items: DailyClassDiaryEntry[] = [];
+          for (const d of snapshot.docs) {
+            const entry = mapDailyDiaryDocFromFirestore(d);
+            if (entry) items.push(entry);
+          }
+          onDiaries(items);
+        },
+        reportSnapshotError
+      );
+    })
+    .catch(() => {});
+
+  return () => {
+    cancelled = true;
+    innerUnsub();
+  };
+}
+
+export async function pullLatestCloudDailyDiaries(
+  user: User,
+  studentClassId?: string
+): Promise<DailyClassDiaryEntry[]> {
+  if (!user?.emailVerified) return [];
+  const access = await checkCloudStaffAccess(user);
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'dailyDiaries');
+  const q = access.isSchoolWideReader
+    ? query(colRef, limit(500))
+    : studentClassId
+    ? query(colRef, where('classId', '==', studentClassId.trim()), limit(250))
+    : null;
+  if (!q) return [];
+  try {
+    let snap;
+    try {
+      snap = await getDocsFromServer(q);
+    } catch {
+      snap = await getDocs(q);
+    }
+    const items: DailyClassDiaryEntry[] = [];
+    snap.docs.forEach((d) => {
+      const e = mapDailyDiaryDocFromFirestore(d);
+      if (e) items.push(e);
+    });
+    return items;
+  } catch {
+    return [];
+  }
 }
 

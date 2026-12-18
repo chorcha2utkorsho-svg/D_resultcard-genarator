@@ -51,6 +51,7 @@ import { DashboardWidget } from './DashboardWidget';
 import { InviteLinkManager } from './InviteLinkManager';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
+import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -164,6 +165,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     serverSyncStatus,
     lastSyncedTime,
     toggleGlobalDeviceLock,
+    toggleDeveloperDataConfirmLock,
   } = useSchool();
 
   const [staffVoiceEnabled, setStaffVoiceEnabled] = useState<boolean>(() => {
@@ -193,6 +195,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [leaveActionFeedback, setLeaveActionFeedback] = useState<string | null>(null);
   const [isTogglingLock, setIsTogglingLock] = useState(false);
   const [lockControlFeedback, setLockControlFeedback] = useState<string | null>(null);
+  const [isTogglingConfirmLock, setIsTogglingConfirmLock] = useState(false);
+  const [confirmLockFeedback, setConfirmLockFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const mountedAtRef = useRef<number>(Date.now());
   const spokenEventIdRef = useRef<string | null>(null);
@@ -682,6 +689,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  const isDeveloperDataConfirmedLocked = Boolean(schoolInfo.developerDataConfirmedLocked);
+
+  const handleToggleDeveloperDataConfirmLock = async () => {
+    setIsTogglingConfirmLock(true);
+    setConfirmLockFeedback(null);
+    try {
+      const targetLocked = !isDeveloperDataConfirmedLocked;
+      const res = await toggleDeveloperDataConfirmLock(targetLocked);
+      setConfirmLockFeedback({ ok: res.ok, message: res.message });
+      setTimeout(() => setConfirmLockFeedback(null), 6500);
+    } finally {
+      setIsTogglingConfirmLock(false);
+    }
+  };
+
   const totalStudents = students.length;
   const totalClasses = classes.length;
   const totalSyllabi = syllabi.length;
@@ -1113,6 +1135,114 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Developer Core Data Verify & Confirm Global Read-Only Lock */}
+      <section
+        data-testid="developer-confirm-readonly-lock-panel"
+        className={`rounded-2xl border p-4 sm:p-5 transition space-y-3 ${
+          isDeveloperDataConfirmedLocked
+            ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+            : 'bg-amber-50/75 border-amber-300 text-slate-900'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+                isDeveloperDataConfirmedLocked
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-[#0F1E3D] text-amber-300'
+              }`}
+            >
+              {isDeveloperDataConfirmedLocked ? (
+                <Lock className="w-5 h-5" />
+              ) : (
+                <Unlock className="w-5 h-5" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold font-serif">
+                  {isDeveloperDataConfirmedLocked
+                    ? 'তথ্য যাচাই ও চূড়ান্ত নিশ্চিতকৃত — সবার জন্য Read-Only সুরক্ষা চালু'
+                    : 'মূল তথ্য যাচাই ও চূড়ান্ত লক (Read-Only সুরক্ষা)'}
+                </h2>
+                <span
+                  data-testid="developer-confirm-readonly-status"
+                  className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                    isDeveloperDataConfirmedLocked
+                      ? 'bg-emerald-700 text-white border-emerald-800'
+                      : 'bg-amber-600 text-white border-amber-700'
+                  }`}
+                >
+                  {isDeveloperDataConfirmedLocked ? 'LOCKED (READ-ONLY)' : 'EDITABLE'}
+                </span>
+              </div>
+              <p className="text-xs opacity-90 leading-relaxed max-w-3xl">
+                {isDeveloperDataConfirmedLocked
+                  ? 'আপনি সকল মূল তথ্য সঠিক বলে নিশ্চিত করেছেন। এখন প্রিন্সিপাল, শিক্ষক ও অন্যান্যরা সব মূল তথ্য (শিক্ষার্থী, নম্বর, ফি, হাজিরা) শুধু দেখতে ও প্রিন্ট/PDF ডাউনলোড করতে পারবেন—কেউ পরিবর্তন করতে পারবে না। তবে ক্লাস শিক্ষকদের দৈনিক ৪-দফা চেকলিস্ট ও প্রতিদিনের ডাইরী সচল রয়েছে।'
+                  : 'ডেভেলপার হিসেবে সব তথ্য রিভাইজ করে সঠিক পেলে “সকল তথ্য সঠিক — Read-Only লক চালু করুন” বাটনে চাপ দিন। এরপর থেকে অন্য সবার জন্য মূল তথ্য এডিট বন্ধ হয়ে যাবে, শুধু দৈনিক ৪-দফা ক্লাস চেকলিস্ট, প্রতিদিনের ডাইরী ও প্রিন্ট/PDF সচল থাকবে।'}
+              </p>
+              {schoolInfo.developerDataConfirmedAt && (
+                <p className="text-[11px] opacity-80">
+                  সর্বশেষ নিশ্চিতকরণ:{' '}
+                  <strong>{schoolInfo.developerDataConfirmedBy || 'ডেভেলপার'}</strong> ·{' '}
+                  {new Date(schoolInfo.developerDataConfirmedAt).toLocaleString('bn-BD')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="developer-confirm-readonly-toggle"
+              disabled={isTogglingConfirmLock}
+              onClick={handleToggleDeveloperDataConfirmLock}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs transition ${
+                isDeveloperDataConfirmedLocked
+                  ? 'bg-amber-700 hover:bg-amber-800 text-white'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+              }`}
+            >
+              {isDeveloperDataConfirmedLocked ? (
+                <>
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>
+                    {isTogglingConfirmLock
+                      ? 'আপডেট হচ্ছে...'
+                      : 'তথ্য এডিট পুনরায় সচল করুন (Unlock)'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>
+                    {isTogglingConfirmLock
+                      ? 'নিশ্চিত করা হচ্ছে...'
+                      : 'সকল তথ্য সঠিক — Read-Only লক চালু করুন'}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {confirmLockFeedback && (
+          <div
+            className={`px-3.5 py-2 rounded-lg border text-xs font-semibold ${
+              confirmLockFeedback.ok
+                ? 'bg-white/95 border-emerald-300 text-emerald-900'
+                : 'bg-rose-50 border-rose-300 text-rose-900'
+            }`}
+          >
+            {confirmLockFeedback.message}
+          </div>
+        )}
+      </section>
+
+      {/* Admin/Developer Permission Control for Guardian Roadmap Exam Results */}
+      <GuardianRoadmapResultPermissionCard />
 
       {/* Directly Accessible Referral / Personal Invite Signup Link Generator on Signed-In Official Dashboard */}
       <InviteLinkManager staffAccountsOverride={staffAccounts} />

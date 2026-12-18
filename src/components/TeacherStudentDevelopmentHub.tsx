@@ -8,14 +8,18 @@ import {
   CheckCheck,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
+  Edit2,
   FileText,
   Filter,
   PenTool,
+  Plus,
   RotateCcw,
   Save,
   Search,
   Sparkles,
   Target,
+  Trash2,
   TrendingUp,
   UserCheck,
   Users,
@@ -26,6 +30,8 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import {
   AttendanceStatus,
+  DailyClassDiaryEntry,
+  DailyClassDiarySubjectEntry,
   HandwritingGradeStatus,
   Student,
   StudentDevelopmentScales,
@@ -51,7 +57,11 @@ interface TeacherStudentDevelopmentHubProps {
   readOnly?: boolean;
 }
 
-type HubWorkMode = 'attendance_jadur' | 'evaluation_no_attendance';
+type HubWorkMode =
+  | 'daily_checklist'
+  | 'daily_diary'
+  | 'attendance_jadur'
+  | 'evaluation_no_attendance';
 type HubFilterKey =
   | 'all'
   | 'targeted'
@@ -134,6 +144,12 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     updateStudentDailyTracking,
     updateStudentDevelopmentScales,
     toggleStudentTargetFlag,
+    dailyDiaries,
+    saveDailyClassDiary,
+    deleteDailyClassDiary,
+    cloudUser,
+    pullLatestCloudDailyDiaries,
+    pullLatestCloudStudentDailyTrackers,
   } = useSchool();
 
   const todayIso = getDhakaTodayIso();
@@ -159,7 +175,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
   const [activeSection, setActiveSection] = useState<string>('all');
   const [activeDate, setActiveDate] = useState<string>(todayIso);
   const [activeSubject, setActiveSubject] = useState<string>('');
-  const [workMode, setWorkMode] = useState<HubWorkMode>('attendance_jadur');
+  const [workMode, setWorkMode] = useState<HubWorkMode>('daily_checklist');
   const [filterKey, setFilterKey] = useState<HubFilterKey>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
@@ -173,6 +189,12 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
   // Quick Note draft per student
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+
+  // Daily Class Diary (প্রতিদিনের ডাইরী) editor state
+  const [diarySubjectsDraft, setDiarySubjectsDraft] = useState<DailyClassDiarySubjectEntry[]>([]);
+  const [diaryGeneralNote, setDiaryGeneralNote] = useState<string>('');
+  const [isSavingDiary, setIsSavingDiary] = useState<boolean>(false);
+  const [deletingDiaryId, setDeletingDiaryId] = useState<string | null>(null);
 
   // Individual 360° Student Scaling & Target Drawer state
   const [inspectedStudentId, setInspectedStudentId] = useState<string | null>(null);
@@ -234,6 +256,75 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     setAttendanceDraft(nextDraft);
     setAttendanceDirty(false);
   }, [activeClassId, activeSection, activeDate, classStudents.length, persistedAttendanceRecord]);
+
+  // Pull latest cloud daily diaries & trackers when signed in or class changes
+  useEffect(() => {
+    if (!cloudUser?.emailVerified) return;
+    void pullLatestCloudDailyDiaries(cloudUser, activeClassId);
+    void pullLatestCloudStudentDailyTrackers(cloudUser);
+  }, [
+    cloudUser,
+    activeClassId,
+    pullLatestCloudDailyDiaries,
+    pullLatestCloudStudentDailyTrackers,
+  ]);
+
+  const activeDiaryKey = `${activeDate}__${activeClassId}__${activeSection || 'all'}`;
+  const existingDiaryForSelection = dailyDiaries[activeDiaryKey] || null;
+
+  useEffect(() => {
+    if (existingDiaryForSelection) {
+      setDiarySubjectsDraft(
+        (existingDiaryForSelection.subjects || []).map((s) => ({
+          subjectId: s.subjectId,
+          subjectNameBn: s.subjectNameBn,
+          classWorkBn: s.classWorkBn || '',
+          homeWorkBn: s.homeWorkBn || '',
+          lessonNoteBn: s.lessonNoteBn || '',
+        }))
+      );
+      setDiaryGeneralNote(existingDiaryForSelection.generalNoteBn || '');
+    } else {
+      const defaults = (activeClassObj?.defaultSubjects || []).map((sub) => ({
+        subjectId: sub.id,
+        subjectNameBn: sub.nameBn,
+        classWorkBn: '',
+        homeWorkBn: '',
+        lessonNoteBn: '',
+      }));
+      setDiarySubjectsDraft(
+        defaults.length > 0
+          ? defaults
+          : [
+              {
+                subjectId: 'general',
+                subjectNameBn: 'বাংলা',
+                classWorkBn: '',
+                homeWorkBn: '',
+                lessonNoteBn: '',
+              },
+            ]
+      );
+      setDiaryGeneralNote('');
+    }
+  }, [activeDiaryKey, existingDiaryForSelection, activeClassObj]);
+
+  const classDiaryHistory = useMemo(() => {
+    return Object.values(dailyDiaries || {})
+      .filter((d) => d && d.classId === activeClassId)
+      .filter(
+        (d) =>
+          activeSection === 'all' ||
+          !d.section ||
+          d.section === 'all' ||
+          d.section === activeSection
+      )
+      .sort(
+        (a, b) =>
+          b.date.localeCompare(a.date) ||
+          (b.updatedAt || '').localeCompare(a.updatedAt || '')
+      );
+  }, [dailyDiaries, activeClassId, activeSection]);
 
   const studentStatsMap = useMemo(() => {
     const map = new Map<
@@ -748,6 +839,259 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     }
   };
 
+  // ==================== 4-POINT DAILY CLASSROOM CHECKLIST HANDLERS (Always Active for Teachers) ====================
+  const handleHandwritingHomeworkChecklist = async (std: Student, submitted: boolean) => {
+    const dailyKey = `${activeDate}__${std.id}`;
+    const current = studentDailyTrackers[dailyKey];
+    const toggledOff = current?.handwritingHomeworkSubmitted === submitted;
+    const noteText = (noteDrafts[std.id] || '').trim() || undefined;
+    setBusyStudentKey(`${std.id}_hw_submit`);
+    try {
+      await updateStudentDailyTracking({
+        date: activeDate,
+        studentId: std.id,
+        classId: std.classId,
+        section: std.section || 'ক',
+        patch: {
+          handwritingHomeworkSubmitted: toggledOff ? undefined : submitted,
+          homeworkStatus: toggledOff ? undefined : submitted ? 'done' : 'missed',
+          ...(toggledOff
+            ? {}
+            : submitted
+            ? { handwritingStatus: 'satisfactory' }
+            : { handwritingStatus: 'needs_improvement' }),
+        },
+        eventType: toggledOff
+          ? undefined
+          : submitted
+          ? 'homework_done'
+          : 'homework_missed',
+        eventSummaryBn: toggledOff
+          ? undefined
+          : submitted
+          ? `${activeSubject ? `${activeSubject} · ` : ''}হাতের লেখা ও হোমওয়ার্ক জমা দিয়েছে ✓`
+          : `${activeSubject ? `${activeSubject} · ` : ''}হাতের লেখা বা হোমওয়ার্ক জমা দেয়নি ✗`,
+        teacherId,
+        teacherNameBn,
+        subjectNameBn: activeSubject || undefined,
+        noteBn: noteText,
+        autoTarget: !toggledOff && !submitted ? 'homework' : null,
+        autoResolveTarget: !toggledOff && submitted ? 'homework' : null,
+      });
+      if (!toggledOff) {
+        showFeedback(
+          submitted
+            ? `${std.nameBn}: হাতের লেখা / হোমওয়ার্ক জমা দিয়েছে ✓ (অভিভাবক ড্যাশবোর্ডে সিঙ্ক হয়েছে)`
+            : `${std.nameBn}: হাতের লেখা / হোমওয়ার্ক জমা দেয়নি ✗ সংরক্ষিত হয়েছে`
+        );
+      }
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleArrivedLateChecklist = async (std: Student, late: boolean) => {
+    const dailyKey = `${activeDate}__${std.id}`;
+    const current = studentDailyTrackers[dailyKey];
+    const toggledOff = current?.arrivedLate === late;
+    const noteText = (noteDrafts[std.id] || '').trim() || undefined;
+    setBusyStudentKey(`${std.id}_late`);
+    try {
+      await updateStudentDailyTracking({
+        date: activeDate,
+        studentId: std.id,
+        classId: std.classId,
+        section: std.section || 'ক',
+        patch: {
+          arrivedLate: toggledOff ? undefined : late,
+        },
+        eventType: toggledOff ? undefined : late ? 'arrived_late' : 'on_time',
+        eventSummaryBn: toggledOff
+          ? undefined
+          : late
+          ? 'শ্রেণিতে দেরিতে এসেছে ⏰'
+          : 'সময়মতো শ্রেণিতে উপস্থিত হয়েছে ✓',
+        teacherId,
+        teacherNameBn,
+        subjectNameBn: activeSubject || undefined,
+        noteBn: noteText,
+      });
+      if (!toggledOff) {
+        showFeedback(
+          late
+            ? `${std.nameBn}: দেরিতে এসেছে রেকর্ড হয়েছে (অভিভাবকের কাছে পৌঁছেছে)`
+            : `${std.nameBn}: সময়মতো উপস্থিত হয়েছে ✓`
+        );
+      }
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handlePtAttendanceChecklist = async (std: Student, attended: boolean) => {
+    const dailyKey = `${activeDate}__${std.id}`;
+    const current = studentDailyTrackers[dailyKey];
+    const toggledOff = current?.attendedPt === attended;
+    const noteText = (noteDrafts[std.id] || '').trim() || undefined;
+    setBusyStudentKey(`${std.id}_pt`);
+    try {
+      await updateStudentDailyTracking({
+        date: activeDate,
+        studentId: std.id,
+        classId: std.classId,
+        section: std.section || 'ক',
+        patch: {
+          attendedPt: toggledOff ? undefined : attended,
+        },
+        eventType: toggledOff ? undefined : attended ? 'pt_attended' : 'pt_missed',
+        eventSummaryBn: toggledOff
+          ? undefined
+          : attended
+          ? 'সকালের পিটিতে (PT) অংশগ্রহণ করেছে ✓'
+          : 'সকালের পিটিতে (PT) অনুপস্থিত ছিল ✗',
+        teacherId,
+        teacherNameBn,
+        subjectNameBn: activeSubject || undefined,
+        noteBn: noteText,
+      });
+      if (!toggledOff) {
+        showFeedback(
+          attended
+            ? `${std.nameBn}: পিটিতে উপস্থিত ছিল ✓`
+            : `${std.nameBn}: পিটিতে অনুপস্থিত ✗`
+        );
+      }
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleBatchMarkAllPtPresent = async () => {
+    if (classStudents.length === 0) return;
+    setBusyStudentKey('batch_pt_all');
+    try {
+      for (const std of classStudents) {
+        const d = studentDailyTrackers[`${activeDate}__${std.id}`];
+        if (d?.attendedPt !== true) {
+          await updateStudentDailyTracking({
+            date: activeDate,
+            studentId: std.id,
+            classId: std.classId,
+            section: std.section || 'ক',
+            patch: { attendedPt: true },
+            eventType: 'pt_attended',
+            eventSummaryBn: 'সকালের পিটিতে (PT) অংশগ্রহণ করেছে ✓',
+            teacherId,
+            teacherNameBn,
+          });
+        }
+      }
+      showFeedback(
+        `${toBengaliNumber(classStudents.length)} জন শিক্ষার্থীকে পিটিতে উপস্থিত ✓ দেওয়া হয়েছে।`
+      );
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  // ==================== DAILY CLASS DIARY (প্রতিদিনের ডাইরী) HANDLERS ====================
+  const handleDiarySubjectChange = (
+    index: number,
+    field: keyof DailyClassDiarySubjectEntry,
+    value: string
+  ) => {
+    setDiarySubjectsDraft((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const handleAddDiarySubjectRow = () => {
+    setDiarySubjectsDraft((prev) => [
+      ...prev,
+      {
+        subjectId: `custom_${Date.now()}`,
+        subjectNameBn: '',
+        classWorkBn: '',
+        homeWorkBn: '',
+        lessonNoteBn: '',
+      },
+    ]);
+  };
+
+  const handleRemoveDiarySubjectRow = (index: number) => {
+    setDiarySubjectsDraft((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSaveDailyDiary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedSubjects = diarySubjectsDraft
+      .map((row) => ({
+        ...(row.subjectId ? { subjectId: row.subjectId } : {}),
+        subjectNameBn: (row.subjectNameBn || '').trim(),
+        ...(row.classWorkBn?.trim() ? { classWorkBn: row.classWorkBn.trim() } : {}),
+        ...(row.homeWorkBn?.trim() ? { homeWorkBn: row.homeWorkBn.trim() } : {}),
+        ...(row.lessonNoteBn?.trim() ? { lessonNoteBn: row.lessonNoteBn.trim() } : {}),
+      }))
+      .filter(
+        (row) =>
+          row.subjectNameBn &&
+          (row.classWorkBn || row.homeWorkBn || row.lessonNoteBn || diaryGeneralNote.trim())
+      );
+
+    if (cleanedSubjects.length === 0 && !diaryGeneralNote.trim()) {
+      showFeedback('অনুগ্রহ করে অন্তত একটি বিষয়ের শ্রেণির কাজ, বাড়ির কাজ অথবা সাধারণ নির্দেশনা লিখুন।');
+      return;
+    }
+
+    setIsSavingDiary(true);
+    try {
+      const res = await saveDailyClassDiary({
+        id: activeDiaryKey,
+        date: activeDate,
+        academicYear: selectedYear,
+        classId: activeClassId,
+        section: activeSection || 'all',
+        subjects: cleanedSubjects,
+        generalNoteBn: diaryGeneralNote.trim() || undefined,
+        teacherId,
+        teacherNameBn,
+      });
+      showFeedback(
+        res.message ||
+          `${activeClassObj?.nameBn || activeClassId}-এর প্রতিদিনের ডাইরী সংরক্ষিত ও অভিভাবক ড্যাশবোর্ডে প্রকাশিত হয়েছে ✓`
+      );
+    } finally {
+      setIsSavingDiary(false);
+    }
+  };
+
+  const handleEditHistoryDiary = (entry: DailyClassDiaryEntry) => {
+    setActiveClassId(entry.classId);
+    setActiveSection(entry.section || 'all');
+    setActiveDate(entry.date);
+    setDiarySubjectsDraft(
+      (entry.subjects || []).map((s) => ({
+        subjectId: s.subjectId,
+        subjectNameBn: s.subjectNameBn,
+        classWorkBn: s.classWorkBn || '',
+        homeWorkBn: s.homeWorkBn || '',
+        lessonNoteBn: s.lessonNoteBn || '',
+      }))
+    );
+    setDiaryGeneralNote(entry.generalNoteBn || '');
+    showFeedback(`${entry.date} তারিখের ডাইরী সম্পাদনার জন্য লোড করা হয়েছে।`);
+  };
+
+  const handleDeleteDiaryEntry = async (diaryId: string) => {
+    setDeletingDiaryId(diaryId);
+    try {
+      const res = await deleteDailyClassDiary(diaryId);
+      showFeedback(res.message || 'ডাইরী এন্ট্রি মুছে ফেলা হয়েছে।');
+    } finally {
+      setDeletingDiaryId(null);
+    }
+  };
+
   const inspectedStudent = useMemo(
     () => students.find((s) => s.id === inspectedStudentId) || null,
     [students, inspectedStudentId]
@@ -832,23 +1176,45 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             )}
           </div>
           <h2 className="text-lg sm:text-xl font-serif font-bold text-[#0F1E3D]">
-            শ্রেণিভিত্তিক হাজিরা, জাদুর কাগজ ও শিক্ষার্থী উন্নয়ন বোর্ড
+            শ্রেণিভিত্তিক ৪-দফা দৈনিক চেকলিস্ট, প্রতিদিনের ডাইরী ও জাদুর কাগজ বোর্ড
           </h2>
           <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
-            {readOnly
-              ? 'যেকোনো শ্রেণি বা শিক্ষার্থী সিলেক্ট করে অফিস পিসি থেকে সংরক্ষিত হাজিরা, জাদুর কাগজ ইভেন্ট ও ৩৬০° উন্নয়ন স্কেলিং সরাসরি দেখতে পারবেন।'
-              : 'যেকোনো শ্রেণি সিলেক্ট করে হাজিরা সম্পন্ন করুন, জাদুর কাগজ আনা ও সঠিকভাবে পূরণ করার ইভেন্ট কাউন্ট করুন, অথবা হাজিরা না নিয়েই পড়া পারা/না পারা, হাতের লেখা ও হোমওয়ার্ক টার্গেট চিহ্নিত করুন। সকল তথ্য প্রিন্সিপাল, সহ-শিক্ষক ও অভিভাবকের ড্যাশবোর্ডে তাৎক্ষণিক পৌঁছে যাবে।'}
+            প্রতিদিনের ৪টি মূল চেকলিস্ট (হাতের লেখা/হোমওয়ার্ক, পড়া পারা, দেরিতে আসা, পিটি উপস্থিতি) এবং প্রতিদিনের ডাইরী এন্ট্রি দিন — সাথে সাথেই অভিভাবক ড্যাশবোর্ডে ধারাবাহিকভাবে দৃশ্যমান হবে।
           </p>
         </div>
 
         {/* Mode Switcher */}
-        <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-slate-50 shrink-0 self-start">
+        <div className="inline-flex flex-wrap rounded-xl border border-slate-200 p-1 bg-slate-50 gap-1 shrink-0 self-start">
+          <button
+            type="button"
+            onClick={() => setWorkMode('daily_checklist')}
+            className={`px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+              workMode === 'daily_checklist'
+                ? 'bg-teal-800 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-900'
+            }`}
+          >
+            <CheckCheck className="w-3.5 h-3.5" />
+            <span>৪-দফা দৈনিক চেকলিস্ট</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setWorkMode('daily_diary')}
+            className={`px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+              workMode === 'daily_diary'
+                ? 'bg-indigo-700 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-900'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>প্রতিদিনের ডাইরী</span>
+          </button>
           <button
             type="button"
             onClick={() => setWorkMode('attendance_jadur')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               workMode === 'attendance_jadur'
-                ? 'bg-[#0F1E3D] text-white'
+                ? 'bg-[#0F1E3D] text-white shadow-xs'
                 : 'text-slate-700 hover:text-slate-900'
             }`}
           >
@@ -858,14 +1224,14 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
           <button
             type="button"
             onClick={() => setWorkMode('evaluation_no_attendance')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               workMode === 'evaluation_no_attendance'
-                ? 'bg-teal-800 text-white'
+                ? 'bg-slate-800 text-white shadow-xs'
                 : 'text-slate-700 hover:text-slate-900'
             }`}
           >
             <Target className="w-3.5 h-3.5" />
-            <span>পাঠ মূল্যায়ন ও টার্গেটিং (হাজিরা ছাড়াই)</span>
+            <span>পাঠ মূল্যায়ন ও টার্গেটিং</span>
           </button>
         </div>
       </div>
@@ -874,7 +1240,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
           <Eye className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
-            <strong>শুধুমাত্র দেখুন (View-Only Mode):</strong> শিক্ষার্থীর হাজিরা, জাদুর কাগজ ও উন্নয়ন প্রোফাইল দেখতে পারবেন; তবে শিক্ষক আইডি থেকে নতুন ইভেন্ট বা স্কেল পরিবর্তন বন্ধ রাখা হয়েছে।
+            <strong>মূল তথ্য Read-Only মোড সক্রিয়:</strong> তবে আপনার{' '}
+            <strong className="text-emerald-800">৪-দফা দৈনিক চেকলিস্ট ও প্রতিদিনের ডাইরী এন্ট্রি সম্পূর্ণ সচল</strong> — এখান থেকে প্রতিদিন এন্ট্রি দিলেই অভিভাবক ড্যাশবোর্ডে সরাসরি আপডেট হবে।
           </span>
         </div>
       )}
@@ -1054,7 +1421,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         </div>
       )}
 
-      {/* Search, Filter Chips & Batch Attendance Controls */}
+      {/* Search, Filter Chips & Batch Controls (Hidden in Daily Diary Editor Mode) */}
+      {workMode !== 'daily_diary' && (
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-slate-500 mr-1 inline-flex items-center gap-1">
@@ -1110,6 +1478,18 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             />
           </div>
 
+          {workMode === 'daily_checklist' && classStudents.length > 0 && (
+            <button
+              type="button"
+              disabled={busyStudentKey === 'batch_pt_all'}
+              onClick={handleBatchMarkAllPtPresent}
+              className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>সকলকে পিটিতে উপস্থিত দিন ✓</span>
+            </button>
+          )}
+
           {!readOnly && workMode === 'attendance_jadur' && classStudents.length > 0 && (
             <>
               <button
@@ -1156,9 +1536,228 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
           )}
         </div>
       </div>
+      )}
 
-      {/* Students Roster Cards */}
-      {filteredStudents.length === 0 ? (
+      {/* DAILY CLASS DIARY MODE (প্রতিদিনের ডাইরী — Always Active Even When Core Is Read-Only) */}
+      {workMode === 'daily_diary' ? (
+        <div data-testid="teacher-daily-diary-panel" className="space-y-5">
+          <form
+            onSubmit={handleSaveDailyDiary}
+            className="rounded-2xl border border-indigo-200 bg-indigo-50/35 p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-indigo-200/80">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold font-serif text-[#0F1E3D] flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-indigo-700" />
+                  <span>
+                    প্রতিদিনের শ্রেণি ডাইরী এন্ট্রি — {activeClassObj?.nameBn || activeClassId} (
+                    {activeSection === 'all' ? 'সকল শাখা' : `শাখা ${activeSection}`}) ·{' '}
+                    {toBengaliNumber(activeDate)}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  প্রতিটি বিষয়ের শ্রেণির কাজ, বাড়ির কাজ ও বিশেষ নির্দেশনা লিখুন—সংরক্ষণ করলেই অভিভাবকের ড্যাশবোর্ডে ধারাবাহিকভাবে দেখা যাবে।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddDiarySubjectRow}
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer self-start"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>বিষয় যোগ করুন</span>
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {diarySubjectsDraft.map((row, idx) => (
+                <div
+                  key={`${row.subjectId || 'row'}_${idx}`}
+                  className="bg-white rounded-xl border border-slate-200 p-3 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start"
+                >
+                  <div className="lg:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      বিষয়ের নাম
+                    </label>
+                    <input
+                      type="text"
+                      value={row.subjectNameBn}
+                      onChange={(e) =>
+                        handleDiarySubjectChange(idx, 'subjectNameBn', e.target.value)
+                      }
+                      placeholder="যেমন: বাংলা"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-900"
+                    />
+                  </div>
+                  <div className="lg:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      শ্রেণির কাজ (Classwork)
+                    </label>
+                    <input
+                      type="text"
+                      value={row.classWorkBn || ''}
+                      onChange={(e) =>
+                        handleDiarySubjectChange(idx, 'classWorkBn', e.target.value)
+                      }
+                      placeholder="আজ শ্রেণিতে যা পড়ানো হয়েছে..."
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800"
+                    />
+                  </div>
+                  <div className="lg:col-span-4">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      বাড়ির কাজ (Homework)
+                    </label>
+                    <input
+                      type="text"
+                      value={row.homeWorkBn || ''}
+                      onChange={(e) =>
+                        handleDiarySubjectChange(idx, 'homeWorkBn', e.target.value)
+                      }
+                      placeholder="বাসায় পড়ার/লেখার কাজ..."
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800"
+                    />
+                  </div>
+                  <div className="lg:col-span-1 flex items-end justify-end h-full pt-4">
+                    {diarySubjectsDraft.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDiarySubjectRow(idx)}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="সারি মুছুন"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                শ্রেণি শিক্ষকের সাধারণ নির্দেশনা / ডাইরী নোট (ঐচ্ছিক)
+              </label>
+              <textarea
+                rows={2}
+                value={diaryGeneralNote}
+                onChange={(e) => setDiaryGeneralNote(e.target.value)}
+                placeholder="যেমন: আগামীকাল সকালের পিটিতে নিয়মিত উপস্থিত থাকবে এবং হাতের লেখার খাতা আনবে..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-600"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] text-slate-500">
+                এন্ট্রিকারী শিক্ষক: <strong className="text-slate-700">{teacherNameBn}</strong>
+              </span>
+              <button
+                type="submit"
+                disabled={isSavingDiary}
+                className="px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>
+                  {isSavingDiary
+                    ? 'সংরক্ষণ হচ্ছে...'
+                    : existingDiaryForSelection
+                    ? 'ডাইরী হালনাগাদ ও সিঙ্ক করুন'
+                    : 'প্রতিদিনের ডাইরী সংরক্ষণ ও অভিভাবকদের পাঠান'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Saved Chronological Diary History for Selected Class */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold font-serif text-[#0F1E3D]">
+                সংরক্ষিত প্রতিদিনের ডাইরী ({activeClassObj?.nameBn || activeClassId} · মোট{' '}
+                {toBengaliNumber(classDiaryHistory.length)} দিন)
+              </h4>
+            </div>
+            {classDiaryHistory.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                এই শ্রেণির জন্য এখনো কোনো প্রতিদিনের ডাইরী সংরক্ষিত হয়নি। ওপরের ফরম থেকে আজকের ডাইরী যুক্ত করুন।
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {classDiaryHistory.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-bold tabular-nums">
+                          {toBengaliNumber(entry.date)}
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {entry.section === 'all' || !entry.section
+                            ? 'সকল শাখা'
+                            : `শাখা ${entry.section}`}
+                        </span>
+                        <span className="text-slate-500">· শিক্ষক: {entry.teacherNameBn}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleEditHistoryDiary(entry)}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-indigo-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>সম্পাদনা</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingDiaryId === entry.id}
+                          onClick={() => handleDeleteDiaryEntry(entry.id)}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{deletingDiaryId === entry.id ? '...' : 'মুছুন'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {entry.subjects && entry.subjects.length > 0 && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                        {entry.subjects.map((sub, sIdx) => (
+                          <div
+                            key={`${entry.id}_${sIdx}`}
+                            className="bg-white rounded-lg border border-slate-200 px-3 py-2 space-y-0.5"
+                          >
+                            <div className="font-bold text-[#0F1E3D]">{sub.subjectNameBn}</div>
+                            {sub.classWorkBn && (
+                              <div className="text-slate-700">
+                                <span className="font-semibold text-teal-800">শ্রেণির কাজ:</span>{' '}
+                                {sub.classWorkBn}
+                              </div>
+                            )}
+                            {sub.homeWorkBn && (
+                              <div className="text-slate-700">
+                                <span className="font-semibold text-indigo-800">বাড়ির কাজ:</span>{' '}
+                                {sub.homeWorkBn}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {entry.generalNoteBn && (
+                      <div className="text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-1.5">
+                        <strong>সাধারণ নির্দেশনা:</strong> {entry.generalNoteBn}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+      /* Students Roster Cards */
+      filteredStudents.length === 0 ? (
         <div className="py-10 text-center bg-slate-50 rounded-xl border border-slate-200 space-y-1">
           <Users className="w-8 h-8 text-slate-400 mx-auto" />
           <div className="text-sm font-bold text-slate-800">
@@ -1299,7 +1898,146 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                   {/* Interactive Classroom Buttons */}
                   <div className="flex flex-col sm:flex-row sm:flex-wrap xl:justify-end items-stretch sm:items-center gap-2 shrink-0">
-                    {workMode === 'attendance_jadur' ? (
+                    {workMode === 'daily_checklist' ? (
+                      /* MODE 1: 4-POINT DAILY CLASSROOM CHECKLIST (Always Active for Teachers!) */
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full xl:w-auto">
+                        {/* Point 1: Handwriting / Homework Submitted */}
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                          <div className="text-[10px] font-bold text-slate-600">
+                            ১. হাতের লেখা / হোমওয়ার্ক
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_hw_submit`}
+                              onClick={() => handleHandwritingHomeworkChecklist(std, true)}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.handwritingHomeworkSubmitted === true ||
+                                daily?.homeworkStatus === 'done'
+                                  ? 'bg-emerald-700 text-white border-emerald-700'
+                                  : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              জমা দিয়েছে ✓
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_hw_submit`}
+                              onClick={() => handleHandwritingHomeworkChecklist(std, false)}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.handwritingHomeworkSubmitted === false ||
+                                daily?.homeworkStatus === 'missed'
+                                  ? 'bg-rose-700 text-white border-rose-700'
+                                  : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              জমা দেয়নি
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Point 2: Lesson Passed / Missed */}
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                          <div className="text-[10px] font-bold text-slate-600">
+                            ২. পড়া পেরেছে কিনা
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_lesson`}
+                              onClick={() => handleLessonStatus(std, 'passed')}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.lessonStatus === 'passed'
+                                  ? 'bg-emerald-700 text-white border-emerald-700'
+                                  : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              পেরেছে ✓
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_lesson`}
+                              onClick={() => handleLessonStatus(std, 'missed')}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.lessonStatus === 'missed'
+                                  ? 'bg-rose-700 text-white border-rose-700'
+                                  : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              পারেনি ✗
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Point 3: Arrived Late or On Time */}
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                          <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-amber-600" />
+                            <span>৩. দেরিতে এসেছে কিনা</span>
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_late`}
+                              onClick={() => handleArrivedLateChecklist(std, false)}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.arrivedLate === false
+                                  ? 'bg-teal-700 text-white border-teal-700'
+                                  : 'bg-white hover:bg-teal-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              সময়মতো ✓
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_late`}
+                              onClick={() => handleArrivedLateChecklist(std, true)}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.arrivedLate === true
+                                  ? 'bg-amber-600 text-white border-amber-600'
+                                  : 'bg-white hover:bg-amber-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              দেরিতে ⏰
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Point 4: Attended PT */}
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                          <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                            <UserCheck className="w-3 h-3 text-indigo-700" />
+                            <span>৪. পিটিতে (PT) উপস্থিত</span>
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_pt`}
+                              onClick={() => handlePtAttendanceChecklist(std, true)}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.attendedPt === true
+                                  ? 'bg-indigo-700 text-white border-indigo-700'
+                                  : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              ছিল ✓
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyStudentKey === `${std.id}_pt`}
+                              onClick={() => handlePtAttendanceChecklist(std, false)}
+                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                daily?.attendedPt === false
+                                  ? 'bg-rose-700 text-white border-rose-700'
+                                  : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              নেই ✗
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : workMode === 'attendance_jadur' ? (
                       <>
                         {/* Attendance 4-State */}
                         <div className="flex flex-wrap items-center gap-1">
@@ -1412,11 +2150,9 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         {/* Lesson Pass / Miss */}
                         <button
                           type="button"
-                          disabled={readOnly || busyStudentKey === `${std.id}_lesson`}
+                          disabled={busyStudentKey === `${std.id}_lesson`}
                           onClick={() => handleLessonStatus(std, 'passed')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
-                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
-                          } ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 cursor-pointer ${
                             daily?.lessonStatus === 'passed'
                               ? 'bg-emerald-700 text-white border-emerald-700'
                               : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-200'
@@ -1428,11 +2164,9 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                         <button
                           type="button"
-                          disabled={readOnly || busyStudentKey === `${std.id}_lesson`}
+                          disabled={busyStudentKey === `${std.id}_lesson`}
                           onClick={() => handleLessonStatus(std, 'missed')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 ${
-                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
-                          } ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition inline-flex items-center gap-1 cursor-pointer ${
                             daily?.lessonStatus === 'missed'
                               ? 'bg-rose-700 text-white border-rose-700'
                               : 'bg-slate-50 hover:bg-rose-50 text-slate-700 border-slate-200'
@@ -1445,11 +2179,9 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                         {/* Homework Done / Missed */}
                         <button
                           type="button"
-                          disabled={readOnly || busyStudentKey === `${std.id}_hw_work`}
+                          disabled={busyStudentKey === `${std.id}_hw_work`}
                           onClick={() => handleHomeworkStatus(std, 'done')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition ${
-                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
-                          } ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                             daily?.homeworkStatus === 'done'
                               ? 'bg-teal-700 text-white border-teal-700'
                               : 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200'
@@ -1460,11 +2192,9 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                         <button
                           type="button"
-                          disabled={readOnly || busyStudentKey === `${std.id}_hw_work`}
+                          disabled={busyStudentKey === `${std.id}_hw_work`}
                           onClick={() => handleHomeworkStatus(std, 'missed')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition ${
-                            readOnly ? 'cursor-default opacity-85' : 'cursor-pointer'
-                          } ${
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                             daily?.homeworkStatus === 'missed'
                               ? 'bg-amber-600 text-white border-amber-600'
                               : 'bg-slate-50 hover:bg-amber-50 text-slate-700 border-slate-200'
@@ -1518,16 +2248,15 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
 
                     {/* Quick Note & 360 Scaling Drawer Button */}
                     <div className="flex items-center gap-1.5">
-                      {workMode === 'evaluation_no_attendance' && (
+                      {(workMode === 'evaluation_no_attendance' || workMode === 'daily_checklist') && (
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={noteDrafts[std.id] ?? daily?.noteBn ?? ''}
                           onChange={(e) =>
                             setNoteDrafts((prev) => ({ ...prev, [std.id]: e.target.value }))
                           }
-                          placeholder={readOnly ? '—' : 'ছোট মন্তব্য...'}
-                          className="w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700 disabled:bg-slate-100 disabled:cursor-not-allowed"
+                          placeholder="ছোট মন্তব্য..."
+                          className="w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
                         />
                       )}
                       <button
@@ -1545,6 +2274,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             );
           })}
         </div>
+      )
       )}
 
       {/* INDIVIDUAL 360° STUDENT SCALING, CROSS-TEACHER TARGETS & TIMELINE MODAL */}

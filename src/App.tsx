@@ -83,7 +83,7 @@ import {
 } from './utils/inviteToken';
 import { upsertDevicePresenceInFirestore } from './services/firestoreSyncService';
 import { isFirestoreWriteQuotaExhausted } from './firebase';
-import { BellRing, Eye, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { BellRing, Eye, Lock, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
 
@@ -664,6 +664,10 @@ function MainContent() {
         isAlsoTeacher: effectiveIsAlsoTeacher,
       })
   );
+  const isDeveloperConfirmedReadOnly = Boolean(
+    schoolInfo.developerDataConfirmedLocked && !isDeveloperOfficial
+  );
+  const isCoreEditReadOnly = isTeacherReadOnlyView || isDeveloperConfirmedReadOnly;
 
   const {
     liveRingingAlert,
@@ -1495,6 +1499,20 @@ function MainContent() {
           </div>
         )}
 
+        {/* GLOBAL DEVELOPER DATA CONFIRMATION READ-ONLY LOCK BANNER */}
+        {isDeveloperConfirmedReadOnly && effectiveSession.role !== 'student' && (
+          <div
+            data-testid="global-developer-readonly-banner"
+            className="no-print mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 flex items-center gap-2.5"
+          >
+            <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong>ডেভেলপার কর্তৃক সকল মূল তথ্য যাচাই ও চূড়ান্ত নিশ্চিত (Read-Only):</strong>{' '}
+              মূল তথ্য সম্পাদনা বন্ধ রয়েছে; প্রিন্ট, পিডিএফ ডাউনলোড, শ্রেণি ডাইরী ও শিক্ষকের ৪-দফা দৈনিক চেকলিস্ট সচল রয়েছে।
+            </span>
+          </div>
+        )}
+
         {/* Live Staff Arrival/Departure Real-Time Banner on Secondary Official Tabs (Principal & Entrepreneurs) */}
         {effectiveSession.role === 'official' &&
           currentTab !== 'dashboard' &&
@@ -1672,11 +1690,11 @@ function MainContent() {
         {/* ================= 2. EMPLOYEE / TEACHER WORKSPACE ================= */}
         {effectiveSession.role === 'employee' && (
           <>
-            {isTeacherReadOnlyView && (
+            {isTeacherReadOnlyView && !isDeveloperConfirmedReadOnly && (
               <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 flex items-center gap-2.5">
                 <Eye className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
-                  <strong>শুধুমাত্র দেখার মোড (Read-Only):</strong> অফিস পিসি থেকে এন্ট্রি করা সকল নম্বর, উপস্থিতি ও তথ্য এখানে সরাসরি দেখতে পারবেন। শিক্ষক আইডি থেকে কোনো এডিট বা নতুন এন্ট্রি সাময়িকভাবে বন্ধ রাখা হয়েছে।
+                  <strong>শুধুমাত্র দেখার মোড (Read-Only):</strong> অফিস পিসি থেকে এন্ট্রি করা সকল নম্বর, উপস্থিতি ও তথ্য এখানে সরাসরি দেখতে পারবেন। তবে শিক্ষকের ৪-দফা দৈনিক চেকলিস্ট ও প্রতিদিনের ডাইরী এন্ট্রি সচল রয়েছে।
                 </span>
               </div>
             )}
@@ -1687,23 +1705,23 @@ function MainContent() {
                 isDeviceLocked={isPreviewingRole ? false : isDeviceLocked}
                 onLogout={handleLogout}
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
-                readOnly={isTeacherReadOnlyView}
+                readOnly={isCoreEditReadOnly}
               />
             )}
             {currentTab === 'attendance' && (
               <AttendanceView
                 onNavigateToResults={() => setCurrentTab('marks_entry')}
-                readOnly={isTeacherReadOnlyView}
+                readOnly={isCoreEditReadOnly}
               />
             )}
             {currentTab === 'marks_entry' && (
               <MarkEntryView
                 onNavigate={(tab) => setCurrentTab(tab)}
-                readOnly={isTeacherReadOnlyView}
+                readOnly={isCoreEditReadOnly}
               />
             )}
             {currentTab === 'final_merit_slip' && (
-              <FinalMeritSlipView readOnly={isTeacherReadOnlyView} />
+              <FinalMeritSlipView readOnly={isCoreEditReadOnly} />
             )}
             {currentTab === 'employee_scanner' && (() => {
               const empCategory = resolveStaffCategoryKey(
@@ -1761,20 +1779,20 @@ function MainContent() {
                 )}
               </>
             )}
-            {currentTab === 'syllabus' && <SyllabusView readOnly={isTeacherReadOnlyView} />}
+            {currentTab === 'syllabus' && <SyllabusView readOnly={isCoreEditReadOnly} />}
             {currentTab === 'question_papers' && (
-              <QuestionPaperGenerator readOnly={isTeacherReadOnlyView} />
+              <QuestionPaperGenerator readOnly={isCoreEditReadOnly} />
             )}
-            {currentTab === 'notes' && <NotesView readOnly={isTeacherReadOnlyView} />}
+            {currentTab === 'notes' && <NotesView readOnly={isCoreEditReadOnly} />}
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
-                mode={isTeacherReadOnlyView ? 'student' : 'manage'}
+                mode={isCoreEditReadOnly ? 'student' : 'manage'}
                 uploaderName={effectiveSession.displayName}
                 uploaderRole="employee"
               />
             )}
             {currentTab === 'party_badge' && (
-              <ClassPartyBadgeView readOnly={isTeacherReadOnlyView} />
+              <ClassPartyBadgeView readOnly={isCoreEditReadOnly} />
             )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
             {currentTab === 'my_children' && effectiveLinkedChildren.length > 0 && (
@@ -1946,15 +1964,26 @@ function MainContent() {
               <SubjectManagementView onNavigate={(tab) => setCurrentTab(tab)} />
             )}
             {currentTab === 'marks_entry' && (
-              <MarkEntryView onNavigate={(tab) => setCurrentTab(tab)} />
+              <MarkEntryView
+                onNavigate={(tab) => setCurrentTab(tab)}
+                readOnly={isCoreEditReadOnly}
+              />
             )}
-            {currentTab === 'results' && <ResultsView isPrincipal={isEffectivePrincipal} />}
+            {currentTab === 'results' && (
+              <ResultsView
+                isPrincipal={isEffectivePrincipal}
+                readOnly={isCoreEditReadOnly}
+              />
+            )}
             {currentTab === 'final_merit_slip' && (
-              <FinalMeritSlipView isPrincipal={isEffectivePrincipal} />
+              <FinalMeritSlipView
+                isPrincipal={isEffectivePrincipal}
+                readOnly={isCoreEditReadOnly}
+              />
             )}
             {currentTab === 'admit_card' && <AdmitCardView />}
             {currentTab === 'seat_plan' && <SeatPlanView />}
-            {currentTab === 'party_badge' && <ClassPartyBadgeView />}
+            {currentTab === 'party_badge' && <ClassPartyBadgeView readOnly={isCoreEditReadOnly} />}
             {currentTab === 'digital_security' && (
               <DigitalSecurityGatepassView
                 canScanStaffCards={
@@ -1984,7 +2013,10 @@ function MainContent() {
               />
             )}
             {currentTab === 'attendance' && (
-              <AttendanceView onNavigateToResults={() => setCurrentTab('results')} />
+              <AttendanceView
+                onNavigateToResults={() => setCurrentTab('results')}
+                readOnly={isCoreEditReadOnly}
+              />
             )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
             {currentTab === 'sms' && <SMSNotificationView />}
@@ -1997,12 +2029,14 @@ function MainContent() {
               ) : (
                 <StudentManagement canModifyStudents={false} />
               ))}
-            {currentTab === 'syllabus' && <SyllabusView />}
-            {currentTab === 'question_papers' && <QuestionPaperGenerator />}
-            {currentTab === 'notes' && <NotesView />}
+            {currentTab === 'syllabus' && <SyllabusView readOnly={isCoreEditReadOnly} />}
+            {currentTab === 'question_papers' && (
+              <QuestionPaperGenerator readOnly={isCoreEditReadOnly} />
+            )}
+            {currentTab === 'notes' && <NotesView readOnly={isCoreEditReadOnly} />}
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
-                mode="manage"
+                mode={isCoreEditReadOnly ? 'student' : 'manage'}
                 uploaderName={effectiveSession.displayName}
                 uploaderRole="official"
               />

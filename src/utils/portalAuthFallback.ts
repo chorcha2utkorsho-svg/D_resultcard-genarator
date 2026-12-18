@@ -2,6 +2,7 @@ import {
   PortalAuthSession,
   PortalRole,
   SchoolClass,
+  SchoolInfo,
   StaffAccount,
   StaffActivityLog,
   StaffAttendanceRecord,
@@ -14,6 +15,7 @@ import { getStudentPortalId, normalizeBengaliDigits } from './bengali';
 import { CANONICAL_STAFF_ROSTER, mergeCanonicalStaffRoster } from './staffDirectorySeed';
 import {
   getDesignationMeta,
+  isDeveloperOfficialAccount,
   isTeacherReadOnlyAccount,
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
@@ -260,26 +262,41 @@ export function getStaffOrOfficialAuthHeaders(): Record<string, string> {
   return headers;
 }
 
-export function isActiveSessionTeacherReadOnly(): boolean {
+export function getActivePortalSession(): PortalAuthSession | null {
   try {
     const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
     if (raw) {
       const parsed = JSON.parse(raw);
-      return isTeacherReadOnlyAccount(parsed);
+      if (parsed && typeof parsed === 'object') return parsed as PortalAuthSession;
     }
     for (const lockKey of ['dlikon_locked_device_v2', 'dlikon_locked_device_v1']) {
       const lockedRaw = localStorage.getItem(lockKey);
       if (!lockedRaw) continue;
       const lockedParsed = JSON.parse(lockedRaw);
-      const lockedSession = lockedParsed?.session;
-      if (lockedSession) {
-        return isTeacherReadOnlyAccount(lockedSession);
+      if (lockedParsed?.session && typeof lockedParsed.session === 'object') {
+        return lockedParsed.session as PortalAuthSession;
       }
     }
   } catch {
     // Ignore storage read errors
   }
-  return false;
+  return null;
+}
+
+export function isCurrentSessionDeveloper(): boolean {
+  const session = getActivePortalSession();
+  if (!session || session.role !== 'official') return false;
+  return isDeveloperOfficialAccount(session);
+}
+
+export function isCoreDataLockedForActiveSession(schoolInfo?: Partial<SchoolInfo> | null): boolean {
+  if (!schoolInfo?.developerDataConfirmedLocked) return false;
+  return !isCurrentSessionDeveloper();
+}
+
+export function isActiveSessionTeacherReadOnly(): boolean {
+  const session = getActivePortalSession();
+  return session ? isTeacherReadOnlyAccount(session) : false;
 }
 
 const collapseSpaces = (val: string): string =>

@@ -29,6 +29,9 @@ export const DEFAULT_SCHOOL_INFO: SchoolInfo = {
     dismissalTimeBn: 'বিকাল চারটায়',
   },
   alwaysLockDevices: true,
+  developerDataConfirmedLocked: false,
+  guardianRoadmapResultsEnabled: false,
+  guardianRoadmapAllowedExamIds: [],
 };
 
 export const DEFAULT_EXAM_TERMS: ExamTerm[] = [

@@ -48,12 +48,18 @@ import {
   parseAttendanceCsvText,
   triggerCsvFileDownload,
 } from '../utils/attendanceCsvParser';
+import { inferTermEffectiveFullMarks } from '../utils/finalMeritSlip';
+import { roundMarkClean } from '../utils/examRecordsMerge';
 
 interface ResultsViewProps {
   isPrincipal?: boolean;
+  readOnly?: boolean;
 }
 
-export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false }) => {
+export const ResultsView: React.FC<ResultsViewProps> = ({
+  isPrincipal = false,
+  readOnly = false,
+}) => {
   const {
     schoolInfo,
     classes,
@@ -369,14 +375,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
         selectedYear
       );
       const found = termResults.find((r) => r.student.id === activeResult.student.id);
+      const maxTermMarks = Math.max(0, ...termResults.map((r) => r.grandTotalObtained));
+      const effectiveFullMarks = inferTermEffectiveFullMarks(
+        found?.totalFullMarks || 0,
+        maxTermMarks
+      );
       const hasMarks = Boolean(
         found &&
           (found.hasAnyMarks ||
             found.subjectRows.some((sr) => sr.totalObtained !== null && sr.totalObtained !== undefined))
       );
       const percentage =
-        hasMarks && found && found.totalFullMarks > 0
-          ? Number(((found.grandTotalObtained / found.totalFullMarks) * 100).toFixed(1))
+        hasMarks && found && effectiveFullMarks > 0
+          ? Number(Math.min(100, (found.grandTotalObtained / effectiveFullMarks) * 100).toFixed(1))
           : null;
 
       const shortName = term.nameBn.replace(/\s*পরীক্ষা.*$/, '').trim() || term.nameBn;
@@ -389,7 +400,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
         gpa: hasMarks && found ? Number(found.gpa.toFixed(2)) : null,
         percentage,
         obtainedMarks: hasMarks && found ? found.grandTotalObtained : null,
-        fullMarks: found ? found.totalFullMarks : 0,
+        fullMarks: effectiveFullMarks,
         overallGrade: hasMarks && found ? found.overallGrade : '—',
         meritPosition: hasMarks && found ? found.meritPosition : null,
         meritPositionBn: hasMarks && found ? found.meritPositionBn : 'নম্বর নেই',
@@ -697,16 +708,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
               </button>
               <button
                 type="button"
-                disabled={isImportingCsv}
+                disabled={isImportingCsv || readOnly}
                 onClick={() => attendanceCsvInputRef.current?.click()}
-                className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                title={readOnly ? 'Read-Only লক চালু থাকায় CSV আপলোড বন্ধ' : 'উপস্থিতি CSV আপলোড করুন'}
               >
                 {isImportingCsv ? (
                   <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
                 ) : (
                   <Upload className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                উপস্থিতি CSV আপলোড
+                {readOnly ? 'CSV আপলোড লক্ড' : 'উপস্থিতি CSV আপলোড'}
               </button>
             </div>
           </div>
@@ -740,7 +752,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
           )}
         </div>
 
-        {viewMode !== 'merit_slip' && (
+        {viewMode !== 'merit_slip' && viewMode !== 'analytics' && (
           <>
         {/* Quick Result Stats Banner */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -795,30 +807,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
         </div>
 
         {/* Analytics Mode Banner button if on card view */}
-        {viewMode !== 'analytics' && (
-          <div className="bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center space-x-2.5">
-              <div className="p-2 bg-indigo-600 text-white rounded-lg shadow-xs">
-                <BarChart2 className="w-4 h-4" />
-              </div>
-              <div>
-                <h4 className="text-xs font-bold text-indigo-950">
-                  পারফরম্যান্স গ্রাফ ও বিষয়ভিত্তিক অ্যানালিটিক্স
-                </h4>
-                <p className="text-[11px] text-indigo-700">
-                  শ্রেণিভিত্তিক পাসের হার, গ্রেড বণ্টন, বিষয়ভিত্তিক গড় নম্বর এবং সাময়িক ট্রেন্ড চার্ট দেখুন।
-                </p>
-              </div>
+        <div className="bg-gradient-to-r from-indigo-50 via-blue-50 to-purple-50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2 bg-indigo-600 text-white rounded-lg shadow-xs">
+              <BarChart2 className="w-4 h-4" />
             </div>
-            <button
-              onClick={() => setViewMode('analytics')}
-              className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition"
-            >
-              <TrendingUp className="w-3.5 h-3.5 mr-1 text-emerald-300" />
-              গ্রাফিক্যাল বিশ্লেষণ দেখুন →
-            </button>
+            <div>
+              <h4 className="text-xs font-bold text-indigo-950">
+                পারফরম্যান্স গ্রাফ ও বিষয়ভিত্তিক অ্যানালিটিক্স
+              </h4>
+              <p className="text-[11px] text-indigo-700">
+                শ্রেণিভিত্তিক পাসের হার, গ্রেড বণ্টন, বিষয়ভিত্তিক গড় নম্বর এবং সাময়িক ট্রেন্ড চার্ট দেখুন।
+              </p>
+            </div>
           </div>
-        )}
+          <button
+            onClick={() => setViewMode('analytics')}
+            className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition"
+          >
+            <TrendingUp className="w-3.5 h-3.5 mr-1 text-emerald-300" />
+            গ্রাফিক্যাল বিশ্লেষণ দেখুন →
+          </button>
+        </div>
 
         {/* Single Student Selector Navigation */}
         {viewMode === 'single' && classResults.length > 0 && (
@@ -1021,7 +1031,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
 
       {/* VIEW CONTENT: FINAL MERIT SLIP, ANALYTICS OR RESULT CARDS */}
       {viewMode === 'merit_slip' ? (
-        <FinalMeritSlipView isPrincipal={isPrincipal} />
+        <FinalMeritSlipView isPrincipal={isPrincipal} readOnly={readOnly} />
       ) : viewMode === 'analytics' ? (
         <ResultAnalyticsView
           canPrint={canPrintOrDownload}
@@ -1043,6 +1053,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
                   <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                     রোল {toBengaliRoll(activeResult.student.roll)} • {currentClass?.nameBn} • শিক্ষাবর্ষ {selectedYear} •{' '}
                     {toBengaliNumber(enteredTrendPoints.length)}/{toBengaliNumber(studentExamTrend.length)}টি পরীক্ষার নম্বর সংযুক্ত
+                    {enteredTrendPoints.length >= 2 && (
+                      <span className="font-bold text-indigo-800">
+                        {' '}
+                        • সম্মিলিত সর্বমোট:{' '}
+                        {toBengaliNumber(
+                          roundMarkClean(
+                            enteredTrendPoints.reduce((acc, p) => acc + (p.obtainedMarks || 0), 0)
+                          )
+                        )}
+                      </span>
+                    )}
                   </p>
                 </div>
 
@@ -1430,7 +1451,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({ isPrincipal = false })
                     canPrintOrDownload ? () => handleDownloadSinglePDF(activeResult) : undefined
                   }
                   isExportingPdf={isDownloadingPdf}
-                  onPhotoUpload={handleStudentPhotoUpload}
+                  onPhotoUpload={readOnly ? undefined : handleStudentPhotoUpload}
                 />
               )
             ) : (

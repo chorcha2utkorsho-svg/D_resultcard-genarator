@@ -51,6 +51,9 @@
         "alwaysLockDevices": {
           "type": "boolean"
         },
+        "developerDataConfirmedLocked": {
+          "type": "boolean"
+        },
         "ownerUid": {
           "type": "string",
           "maxLength": 128,
@@ -1245,6 +1248,14 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "guardianUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guardianUids": {
+          "type": "array",
+          "description": "Bounded list (max 10) of verified guardian UIDs bound to this student."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -1454,6 +1465,189 @@
       },
       "required": ["id", "ownerUid", "createdAt", "updatedAt"]
     },
+    "GuardianUser": {
+      "title": "GuardianUser",
+      "description": "Verified guardian account link mapping UID to bound student and class.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "studentId", "classId", "createdAt", "updatedAt"]
+    },
+    "GuardianClassLink": {
+      "title": "GuardianClassLink",
+      "description": "Class-level guardian authorization binding allowing read access to sequential class diaries.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 258,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guardianUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "classId", "studentId", "guardianUid", "createdAt", "updatedAt"]
+    },
+    "StudentDailyTracker": {
+      "title": "StudentDailyTracker",
+      "description": "Teacher-recorded daily 4-point classroom checklist and jadur kagoj status synced live to guardian dashboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackerKey": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "jadurKagojBrought": { "type": "boolean" },
+        "jadurKagojCompleted": { "type": "boolean" },
+        "jadurKagojMissed": { "type": "boolean" },
+        "jadurKagojDataEntered": { "type": "boolean" },
+        "jadurKagojDataEnteredBy": { "type": "string", "maxLength": 160 },
+        "jadurKagojDataEnteredAt": { "type": "string", "maxLength": 64 },
+        "lessonStatus": { "type": "string", "enum": ["passed", "missed"], "maxLength": 16 },
+        "homeworkStatus": { "type": "string", "enum": ["done", "missed"], "maxLength": 16 },
+        "handwritingStatus": { "type": "string", "maxLength": 40 },
+        "handwritingHomeworkSubmitted": { "type": "boolean" },
+        "arrivedLate": { "type": "boolean" },
+        "attendedPt": { "type": "boolean" },
+        "positivePrep": { "type": "boolean" },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "teacherNameBn": { "type": "string", "maxLength": 160 },
+        "subjectNameBn": { "type": "string", "maxLength": 120 },
+        "noteBn": { "type": "string", "maxLength": 600 },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guardianUid": { "type": "string", "maxLength": 128 },
+        "guardianUids": {
+          "type": "array",
+          "description": "Bounded list (max 10) of verified guardian UIDs bound to this student."
+        },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "trackerKey", "date", "studentId", "classId", "ownerUid", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "DailyClassDiary": {
+      "title": "DailyClassDiary",
+      "description": "Daily classroom diary submitted by teachers with subject-wise classwork and homework.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "diaryKey": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 24 },
+        "academicYear": { "type": "string", "maxLength": 24 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "section": { "type": "string", "maxLength": 32 },
+        "subjectsJson": { "type": "string", "maxLength": 60000 },
+        "generalNoteBn": { "type": "string", "maxLength": 1500 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "teacherNameBn": { "type": "string", "maxLength": 160 },
+        "teacherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "diaryKey", "date", "academicYear", "classId", "subjectsJson", "teacherNameBn", "teacherUid", "ownerUid", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -1538,6 +1732,22 @@
     "/schools/{schoolId}/syncMeta/{docId}": {
       "schema": { "$ref": "#/entities/SchoolSyncMeta" },
       "description": "Stores synchronized classes, subjects, exam terms, and school profile config."
+    },
+    "/schools/{schoolId}/guardianUsers/{uid}": {
+      "schema": { "$ref": "#/entities/GuardianUser" },
+      "description": "Stores verified guardian UID bindings to student and class."
+    },
+    "/schools/{schoolId}/guardianClassLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/GuardianClassLink" },
+      "description": "Stores verified guardian class-level read authorization bindings."
+    },
+    "/schools/{schoolId}/studentDailyTrackers/{trackerId}": {
+      "schema": { "$ref": "#/entities/StudentDailyTracker" },
+      "description": "Stores daily 4-point classroom checklist updates synced live to guardians."
+    },
+    "/schools/{schoolId}/dailyDiaries/{diaryId}": {
+      "schema": { "$ref": "#/entities/DailyClassDiary" },
+      "description": "Stores chronological daily class diary entries per class and section."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

@@ -57,6 +57,7 @@ import {
   MarkEntrySubmissionStatus,
   DailyClassDiarySubjectEntry,
   DailyClassDiaryEntry,
+  HonorCrestNoticePayload,
 } from '../types';
 import {
   DEFAULT_DEVELOPMENT_SCALES,
@@ -172,6 +173,8 @@ import {
   deleteDailyDiaryFromFirestore,
   subscribeCloudDailyDiaries,
   pullLatestCloudDailyDiaries,
+  upsertPublicHonorCrestNoticeInFirestore,
+  fetchPublicHonorCrestNoticeFromFirestore,
 } from '../services/firestoreSyncService';
 import { parseJsonApiResponse } from '../utils/apiResponse';
 import {
@@ -1003,6 +1006,9 @@ interface SchoolContextType {
     enabled: boolean;
     allowedExamIds: string[];
   }) => Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }>;
+  publishHonorCrestNotice: (
+    notice: HonorCrestNoticePayload | null
+  ) => Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }>;
   pullLatestCloudDailyDiaries: (user: User | null, classId?: string) => Promise<void>;
   pullLatestCloudStudentDailyTrackers: (user: User | null) => Promise<void>;
   finalMeritSlips: Record<string, StudentFinalMeritSlip>;
@@ -5128,6 +5134,88 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [applySchoolInfoPatchFromServer]
   );
 
+  const publishHonorCrestNotice = useCallback(
+    async (
+      notice: HonorCrestNoticePayload | null
+    ): Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }> => {
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+      const payloadNotice: HonorCrestNoticePayload | null = notice
+        ? {
+            ...notice,
+            isPublished: Boolean(notice.isPublished),
+            publishedAt: nowIso,
+            publishedBy: notice.publishedBy || actorName,
+          }
+        : null;
+
+      const res = await safeFetchJson('/api/notice-board/honor-crest', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify({
+          honorCrestNotice: payloadNotice,
+        }),
+      });
+
+      if (res.reachable && !res.ok && !res.staticHostNoBackend) {
+        return {
+          ok: false,
+          message:
+            res.data?.message ||
+            'শুধুমাত্র অফিসিয়াল অ্যাডমিন বা প্রিন্সিপাল নোটিশ বোর্ডে তালিকা প্রকাশ করতে পারবেন।',
+        };
+      }
+
+      const resolvedNotice: HonorCrestNoticePayload | null =
+        res.reachable && res.ok && res.data && 'honorCrestNotice' in res.data
+          ? res.data.honorCrestNotice
+          : payloadNotice;
+
+      const patch: Partial<SchoolInfo> = { honorCrestNotice: resolvedNotice };
+      applySchoolInfoPatchFromServer(patch);
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'school_info:updated',
+            schoolInfoPatch: patch,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore
+      }
+
+      const nextSchoolInfo: SchoolInfo = {
+        ...latestStateRef.current.schoolInfo,
+        ...patch,
+      };
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await Promise.all([
+          upsertSchoolConfigInFirestore(
+            latestStateRef.current.classes,
+            latestExamMetaRef.current.examTerms,
+            nextSchoolInfo,
+            activeCloudUser,
+            actorName
+          ).catch(() => false),
+          upsertPublicHonorCrestNoticeInFirestore(resolvedNotice, activeCloudUser).catch(() => false),
+        ]);
+      }
+
+      return {
+        ok: true,
+        schoolInfo: nextSchoolInfo,
+        message: resolvedNotice?.isPublished
+          ? `সম্মাননা ক্রেস্ট তালিকা (${resolvedNotice.totalRecipients} জন) কমন ড্যাশবোর্ডের নোটিশ বোর্ডে প্রকাশিত হয়েছে!`
+          : 'সম্মাননা ক্রেস্ট নোটিশ বোর্ড থেকে সরানো হয়েছে।',
+      };
+    },
+    [applySchoolInfoPatchFromServer]
+  );
+
   const toggleGlobalDeviceLock = useCallback(async (alwaysLocked: boolean): Promise<boolean> => {
     const nowIso = new Date().toISOString();
     const currentLocked = latestStateRef.current.schoolInfo.alwaysLockDevices !== false;
@@ -7063,7 +7151,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 (curInfo.guardianRoadmapResultsUpdatedAt || '') !==
                   (db.schoolInfo.guardianRoadmapResultsUpdatedAt || '') ||
                 (curInfo.guardianRoadmapResultsUpdatedBy || '') !==
-                  (db.schoolInfo.guardianRoadmapResultsUpdatedBy || '')
+                  (db.schoolInfo.guardianRoadmapResultsUpdatedBy || '') ||
+                JSON.stringify(curInfo.honorCrestNotice || null) !==
+                  JSON.stringify(db.schoolInfo.honorCrestNotice || null)
               ) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
@@ -7079,6 +7169,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   guardianRoadmapAllowedExamIds: Array.isArray(db.schoolInfo.guardianRoadmapAllowedExamIds)
                     ? db.schoolInfo.guardianRoadmapAllowedExamIds
                     : [],
+                  honorCrestNotice: db.schoolInfo.honorCrestNotice || null,
                 });
               }
             }
@@ -7644,6 +7735,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // Immediately sync with central server once on mount
     fetchFromServer({ force: true });
+    // Also fetch published public honor crest notice from Firestore so unauthenticated Common Dashboard visitors see updates
+    fetchPublicHonorCrestNoticeFromFirestore()
+      .then((cloudNotice) => {
+        if (!isMounted || !cloudNotice) return;
+        const cur = latestStateRef.current.schoolInfo?.honorCrestNotice;
+        const curMs = cur?.publishedAt ? Date.parse(cur.publishedAt) || 0 : 0;
+        const cloudMs = cloudNotice.publishedAt ? Date.parse(cloudNotice.publishedAt) || 0 : 0;
+        if (!cur || cloudMs > curMs) {
+          applySchoolInfoPatchFromServer({ honorCrestNotice: cloudNotice });
+        }
+      })
+      .catch(() => {});
 
     // Auto-poll server every 15s for staff (or 120s for guardian devices, which get instant gatepass logs via WS/SSE/latest-logs)
     const isGuardianSession = () => {
@@ -12049,6 +12152,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         applySchoolInfoPatchFromServer,
         toggleDeveloperDataConfirmLock,
         updateGuardianRoadmapResultPermission,
+        publishHonorCrestNotice,
         pullLatestCloudDailyDiaries: async (user: User | null, classId?: string) => {
           if (!user) return;
           const items = await pullLatestCloudDailyDiaries(user, classId).catch(() => []);

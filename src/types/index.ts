@@ -35,6 +35,7 @@ export interface SchoolInfo {
   gateScannerDelegationUpdatedAt?: string;
   gateScannerDelegationUpdatedBy?: string;
   gateScannerDelegationNote?: string;
+  honorCrestNotice?: HonorCrestNoticePayload | null;
 }
 
 export interface Student {
@@ -1282,4 +1283,53 @@ export interface DailyClassDiaryEntry {
   createdAt: string;
   updatedAt: string;
 }
+
+// ==================== HONOR CREST AWARD NOTICE BOARD ====================
+
+export type HonorCrestTierKey = 'play_to_5' | 'six_to_eight';
+
+export type HonorCrestBasisMode = 'combined_3_terms' | 'term_annual' | 'term_2' | 'term_1';
+
+export interface HonorCrestRecipientEntry {
+  awardRank: number;
+  awardRankBn: string;
+  studentId: string;
+  portalUserId?: string;
+  nameBn: string;
+  roll: number;
+  section?: string;
+  obtainedTotal: number;
+  fullMarks: number;
+  percentage: number;
+  gpa: number;
+  overallGrade: string;
+  meritPositionDisplay: string;
+}
+
+export interface HonorCrestClassGroup {
+  classId: string;
+  classNameBn: string;
+  numericOrder: number;
+  tier: HonorCrestTierKey;
+  maxSlots: number;
+  evaluatedCount: number;
+  passedCount: number;
+  winners: HonorCrestRecipientEntry[];
+}
+
+export interface HonorCrestNoticePayload {
+  id: string;
+  isPublished: boolean;
+  academicYear: string;
+  basisMode: HonorCrestBasisMode;
+  basisLabelBn: string;
+  noticeTitleBn: string;
+  ceremonyDateNoteBn?: string;
+  noticeBodyBn: string;
+  totalRecipients: number;
+  groups: HonorCrestClassGroup[];
+  publishedAt: string;
+  publishedBy: string;
+}
+
 

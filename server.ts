@@ -6971,6 +6971,66 @@ async function startServer() {
     }
   });
 
+  // GET & POST Honor Crest Award Notice Board for Common Dashboard (accessible to Officials even during Read-Only Lock)
+  app.get('/api/notice-board/honor-crest', (_req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const info = memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {};
+      return res.json({
+        success: true,
+        honorCrestNotice: info.honorCrestNotice || null,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Notice fetch error' });
+    }
+  });
+
+  app.post('/api/notice-board/honor-crest', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, message: authCheck.message });
+      }
+      const caller = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      const nowIso = new Date().toISOString();
+      const byName = String(caller?.nameBn || 'প্রশাসন').trim();
+      const rawNotice = req.body?.honorCrestNotice || null;
+
+      let cleanNotice: any = null;
+      if (rawNotice && typeof rawNotice === 'object') {
+        cleanNotice = {
+          ...rawNotice,
+          isPublished: Boolean(rawNotice.isPublished),
+          publishedAt: rawNotice.publishedAt || nowIso,
+          publishedBy: rawNotice.publishedBy || byName,
+        };
+      }
+
+      const nextSchoolInfo = {
+        ...(memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {}),
+        honorCrestNotice: cleanNotice,
+      };
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        _lastUpdated: nowIso,
+      });
+      const patch = { honorCrestNotice: cleanNotice };
+      broadcastSchoolInfoUpdatedEvent(patch);
+      return res.json({
+        success: true,
+        schoolInfo: nextSchoolInfo,
+        honorCrestNotice: cleanNotice,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Notice publish error' });
+    }
+  });
+
   // POST Persist Final Merit & Promotion Slips immediately & broadcast live across Teacher / Official / Guardian portals
   app.post('/api/final-merit-slips/save', (req, res) => {
     try {

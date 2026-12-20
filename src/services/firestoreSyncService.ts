@@ -50,6 +50,7 @@ import {
   StudentExamRecord,
   StudentFinalMeritSlip,
   StudentSubjectMark,
+  HonorCrestNoticePayload,
 } from '../types';
 import { normalizeBengaliDigits } from '../utils/bengali';
 import { normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
@@ -5013,4 +5014,61 @@ export async function pullLatestCloudDailyDiaries(
     return [];
   }
 }
+
+export async function upsertPublicHonorCrestNoticeInFirestore(
+  notice: HonorCrestNoticePayload | null,
+  user: User
+): Promise<boolean> {
+  if (!user?.emailVerified || isFirestoreWriteQuotaExhausted()) return false;
+  const noticeRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'publicNotices', 'honor_crest');
+  const schoolOwnerUid = safeId(user.uid);
+  const nowIso = new Date().toISOString();
+  try {
+    const existingSnap = await getDoc(noticeRef).catch(() => null);
+    const existingData = existingSnap?.exists() ? existingSnap.data() : undefined;
+    const payloadJson = JSON.stringify(notice || null).slice(0, 118000);
+    const payload: Record<string, any> = {
+      id: 'honor_crest',
+      payloadJson,
+      publishedBy: clampStr(notice?.publishedBy || user.email || 'Admin', 160),
+      updatedAtIso: nowIso,
+      ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : schoolOwnerUid,
+      updatedAt: serverTimestamp(),
+      ...(existingData?.createdAt ? { createdAt: existingData.createdAt } : { createdAt: serverTimestamp() }),
+    };
+    if (existingSnap?.exists()) {
+      await updateDoc(noticeRef, payload);
+    } else {
+      await setDoc(noticeRef, payload);
+    }
+    return true;
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+    return false;
+  }
+}
+
+export async function fetchPublicHonorCrestNoticeFromFirestore(): Promise<HonorCrestNoticePayload | null> {
+  try {
+    const noticeRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'publicNotices', 'honor_crest');
+    let snap;
+    try {
+      snap = await getDocFromServer(noticeRef);
+    } catch {
+      snap = await getDoc(noticeRef);
+    }
+    if (!snap?.exists()) return null;
+    const data = snap.data() as Record<string, any>;
+    if (typeof data?.payloadJson === 'string' && data.payloadJson.trim()) {
+      const parsed = JSON.parse(data.payloadJson);
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.groups)) {
+        return parsed as HonorCrestNoticePayload;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 

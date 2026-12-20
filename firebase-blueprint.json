@@ -1648,6 +1648,44 @@
       },
       "required": ["id", "diaryKey", "date", "academicYear", "classId", "subjectsJson", "teacherNameBn", "teacherUid", "ownerUid", "createdAt", "updatedAt"]
     },
+    "PublicNotice": {
+      "title": "PublicNotice",
+      "description": "Published school notice board document (such as the annual Honor Crest awardee list) readable on the common portal dashboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payloadJson": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "publishedBy": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "payloadJson", "ownerUid", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -1748,6 +1786,10 @@
     "/schools/{schoolId}/dailyDiaries/{diaryId}": {
       "schema": { "$ref": "#/entities/DailyClassDiary" },
       "description": "Stores chronological daily class diary entries per class and section."
+    },
+    "/schools/{schoolId}/publicNotices/{noticeId}": {
+      "schema": { "$ref": "#/entities/PublicNotice" },
+      "description": "Stores published school notice board documents readable by all portal visitors."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionCheck" },

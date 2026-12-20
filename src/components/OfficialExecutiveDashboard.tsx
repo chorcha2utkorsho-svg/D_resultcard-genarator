@@ -68,6 +68,8 @@ import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
+import { HonorCrestNoticeBoardCard } from './HonorCrestNoticeBoardCard';
+import { HonorCrestNoticeGenerator } from './HonorCrestNoticeGenerator';
 import {
   MARK_SUBMISSION_STATUS_META,
   buildMarkSubmissionId,
@@ -257,6 +259,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     ok: boolean;
     message: string;
   } | null>(null);
+  const [showCrestGenerator, setShowCrestGenerator] = useState(false);
 
   // Handwriting evaluation modal state
   const [isHwModalOpen, setIsHwModalOpen] = useState(false);
@@ -1178,6 +1181,16 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         voiceAutoplayBlocked={staffVoiceAutoplayBlocked}
         onClearBlocked={onClearStaffVoiceBlocked}
       />
+
+      {/* 1A-2. Common Dashboard Honor Crest Notice Board (swap with generator for Principal/Official) */}
+      {showCrestGenerator ? (
+        <HonorCrestNoticeGenerator onBack={() => setShowCrestGenerator(false)} />
+      ) : (
+        <HonorCrestNoticeBoardCard
+          variant="dashboard"
+          onOpenGenerator={() => setShowCrestGenerator(true)}
+        />
+      )}
 
       {/* 1B. PRINCIPAL EXCLUSIVE APPROVAL CENTER (Visible & Actionable ONLY for Principal) */}
       {isPrincipal && showSection('approvals') && (

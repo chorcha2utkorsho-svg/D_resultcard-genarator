@@ -15,11 +15,13 @@ import {
   Eye,
   EyeOff,
   Building2,
+  Award,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession, PortalRole, Student } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { PWAInstallButton } from './PWAInstallButton';
+import { HonorCrestNoticeBoardCard } from './HonorCrestNoticeBoardCard';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { INITIAL_STUDENTS } from '../data/defaultData';
 import {
@@ -409,36 +411,39 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
     <div className="min-h-screen bg-[#F7F6F2] text-stone-900 flex flex-col">
       {/* Clean 3-Zone Editorial Top Bar (No exposed internal buttons) */}
       <header className="sticky top-0 z-30 bg-[#F7F6F2]/95 backdrop-blur-md border-b border-stone-200/90">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3 lg:gap-5">
           {/* Zone 1: Academy Wordmark */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
             <div className="bg-white p-1 rounded-full border border-stone-200 shadow-xs shrink-0">
-              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={40} />
+              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={36} />
             </div>
-            <span className="font-serif font-bold text-lg sm:text-xl text-[#0F1E3D] tracking-tight truncate">
+            <span className="font-serif font-bold text-sm sm:text-base lg:text-lg text-[#0F1E3D] tracking-tight whitespace-nowrap">
               {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
             </span>
           </div>
 
           {/* Zone 2: Clean Single-Line Nav Links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-stone-600">
+          <nav className="hidden lg:flex items-center gap-5 text-[13px] font-medium text-stone-600 shrink-0">
+            <a href="#common-notice-board" className="text-amber-800 hover:text-[#0F1E3D] font-semibold transition-colors whitespace-nowrap shrink-0">
+              নোটিশ বোর্ড
+            </a>
             <a href="#campus-overview" className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0">
-              প্রতিষ্ঠান পরিচিতি
+              পরিচিতি
             </a>
             <a href="#portal-roles" className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0">
-              পোর্টাল সুবিধাসমূহ
+              পোর্টাল সুবিধা
             </a>
             <a href="#academy-security" className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0">
-              নিরাপত্তা ব্যবস্থা
+              নিরাপত্তা
             </a>
           </nav>
 
           {/* Zone 3: Single Clean Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="badge" />
             <a
               href="#portal-auth-box"
-              className="px-4 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs sm:text-sm font-semibold transition whitespace-nowrap shrink-0 shadow-xs"
+              className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs sm:text-[13px] font-semibold transition whitespace-nowrap shrink-0 shadow-xs"
             >
               পোর্টাল প্রবেশ
             </a>
@@ -473,6 +478,16 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                 <p className="text-sm sm:text-[15px] text-stone-600 leading-relaxed max-w-2xl">
                   অফিস প্রশাসন, শিক্ষক-কর্মচারী এবং শিক্ষার্থী-অভিভাবকদের জন্য সম্পূর্ণ আলাদা ও সুরক্ষিত তিনটি ডিজিটাল পোর্টাল। প্রবাসী ও স্থানীয় অভিভাবকগণ কেবল নিজ সন্তানের একান্ত ড্যাশবোর্ডে প্রবেশ করে পড়াশোনার অগ্রগতি এবং গেটপাস ভয়েস নোটিফিকেশন পাবেন।
                 </p>
+                <div className="pt-1">
+                  <a
+                    href="#common-notice-board"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold transition whitespace-nowrap"
+                  >
+                    <Award className="w-4 h-4 text-amber-800 shrink-0" />
+                    <span>সম্মাননা ক্রেস্ট নোটিশ বোর্ড দেখুন ও প্রিন্ট করুন</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                </div>
               </div>
 
               {/* Clean Hairline Separated Public Info Strip */}
@@ -900,6 +915,9 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
             </div>
           </div>
         </section>
+
+        {/* Common Dashboard Public Notice Board: Honor Crest Recipients (1-Click Single-Page A4 Print) */}
+        <HonorCrestNoticeBoardCard variant="portal" />
 
         {/* Three Dedicated Portal Architecture Overview (Clean Editorial Comparison) */}
         <section id="portal-roles" className="space-y-5">

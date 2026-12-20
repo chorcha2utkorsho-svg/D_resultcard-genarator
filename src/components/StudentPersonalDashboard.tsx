@@ -88,6 +88,7 @@ import { ExamCountdownWidget } from './ExamCountdownWidget';
 import { StudentBadgesPanel } from './StudentBadgesPanel';
 import { AcademicMilestoneRoadmap } from './AcademicMilestoneRoadmap';
 import { DigitalLibraryView } from './DigitalLibraryView';
+import { HonorCrestNoticeBoardCard } from './HonorCrestNoticeBoardCard';
 import { getDhakaTodayIso } from '../utils/staffDesignations';
 import {
   SCALE_AXIS_META,
@@ -1749,6 +1750,9 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
             syllabusCount={classSyllabi.length}
             onOpenTimeManagement={() => setDashboardSection('time_management')}
           />
+
+          {/* Common Dashboard Honor Crest Notice Board */}
+          <HonorCrestNoticeBoardCard variant="dashboard" />
 
           {/* Live Gatepass Audio Notification Card */}
           <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 p-5 sm:p-6 space-y-4">

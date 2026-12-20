@@ -67,6 +67,36 @@
     background: #ffffff !important;
   }
 
+  /* When printing Honor Crest 1-page A4 notice, hide #root and isolate the A4 portal */
+  body.printing-honor-crest #root {
+    display: none !important;
+  }
+
+  body.printing-honor-crest .honor-crest-print-portal {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-honor-crest .honor-crest-a4-page {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    max-height: 278mm !important;
+    margin: 0 auto !important;
+    padding: 4mm 5mm !important;
+    box-shadow: none !important;
+    border: 1.5px solid #0f172a !important;
+    overflow: hidden !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    box-sizing: border-box !important;
+  }
+
   /* Universal print suppression for file upload inputs and buttons */
   input[type="file"],
   input[type="file"]::file-selector-button {

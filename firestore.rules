@@ -747,6 +747,21 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPublicNotice(data) {
+      return data.keys().hasAll(['id', 'payloadJson', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'payloadJson', 'publishedBy', 'updatedAtIso',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 120000 &&
+        (!('publishedBy' in data) || (data.publishedBy is string && data.publishedBy.size() <= 160)) &&
+        (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isBootstrappedAdmin();
@@ -1516,6 +1531,29 @@ service cloud.firestore {
           ));
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(diaryId) &&
           (isAdmin() || isAuthorizedStaff() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /publicNotices/{noticeId} {
+        allow get: if isValidId(schoolId) && isValidId(noticeId);
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff();
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(noticeId) &&
+          isValidPublicNotice(incoming()) &&
+          incoming().id == noticeId &&
+          isPrincipalOrOfficialStaff() &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(noticeId) &&
+          isValidPublicNotice(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isPrincipalOrOfficialStaff() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'payloadJson', 'publishedBy', 'updatedAtIso', 'updatedAt'
+          ]);
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(noticeId);
       }
     }
   }

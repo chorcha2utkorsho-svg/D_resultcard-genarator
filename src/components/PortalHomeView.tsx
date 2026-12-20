@@ -161,8 +161,26 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         return;
       }
 
-      // Only fall back to local verification on pure static hosts with no Node backend
-      if (!serverRes.staticHostNoBackend) {
+      const isKnownStaticHost =
+        typeof window !== 'undefined' &&
+        /\.(vercel\.app|netlify\.app|github\.io|pages\.dev|web\.app|firebaseapp\.com)$/i.test(
+          window.location.hostname || ''
+        );
+
+      const canFallbackLocally =
+        serverRes.staticHostNoBackend ||
+        isKnownStaticHost ||
+        (!serverRes.reachable &&
+          (serverRes.status === 0 ||
+            serverRes.status === 404 ||
+            serverRes.status === 405 ||
+            serverRes.status === 501 ||
+            serverRes.status === 502 ||
+            serverRes.status === 503 ||
+            serverRes.status === 504));
+
+      // Keep hard error only for unexpected unreachable server responses
+      if (!canFallbackLocally) {
         setFeedback({
           type: 'error',
           text: 'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। ইন্টারনেট যাচাই করে কয়েক সেকেন্ড পর আবার চেষ্টা করুন।',
@@ -170,7 +188,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         return;
       }
 
-      // Automatic local/PWA/offline verification fallback ONLY on pure static hosts without Node backend
+      // Automatic local/static-host/offline verification fallback (Express JSON auth remains authoritative when reachable)
       const localResult = authenticateLocally({
         role: selectedPortal,
         identifier,

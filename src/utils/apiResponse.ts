@@ -80,7 +80,12 @@ export async function parseJsonApiResponse<T = any>(res: Response): Promise<Pars
       };
     }
 
-    if (looksLikeSpaShell) {
+    const isStaticMissingRoute =
+      res.status === 405 ||
+      res.status === 501 ||
+      res.status === 404;
+
+    if (looksLikeSpaShell || isStaticMissingRoute) {
       return {
         ok: false,
         status: res.status || 404,
@@ -88,7 +93,7 @@ export async function parseJsonApiResponse<T = any>(res: Response): Promise<Pars
         staticHostNoBackend: true,
         responseKind: 'static_host_html',
         data: null,
-        error: 'এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার (server.ts) চালু নেই — কেবল স্ট্যাটিক HTML পাওয়া গেছে',
+        error: 'এই হোস্টিংয়ে ব্যাকএন্ড সার্ভার (server.ts) চালু নেই — কেবল স্ট্যাটিক HTML বা 404/405 পাওয়া গেছে',
       };
     }
 

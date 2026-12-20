@@ -1968,7 +1968,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const syncAllPhotosToCloudWithUser = useCallback(
     async (
-      targetUser: User | null
+      targetUser: User | null,
+      preloadedCloudStudents?: Partial<Student>[]
     ): Promise<{ ok: boolean; pushedCount: number; pulledCount: number; message: string }> => {
       if (!targetUser || !targetUser.emailVerified) {
         return {
@@ -1993,11 +1994,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           await ensureSchoolDocument(targetUser, latestStateRef.current.schoolInfo);
         }
 
-        // Step 1: Pull any records & photos already saved in Firestore so we don't lose other devices' updates
+        // Step 1: Reuse preloaded cloud students when available to avoid double full-collection reads
         let pulledCount = 0;
         let workingStudents = latestStateRef.current.students;
+        let existingCloudRecords: Partial<Student>[] | undefined =
+          preloadedCloudStudents && preloadedCloudStudents.length > 0
+            ? preloadedCloudStudents
+            : undefined;
         try {
-          const cloudRecords = await pullStudentsFromFirestore(targetUser);
+          const cloudRecords = existingCloudRecords || (await pullStudentsFromFirestore(targetUser));
+          existingCloudRecords = cloudRecords;
           const mergedRes = mergeCloudStudentPhotos(cloudRecords);
           pulledCount = mergedRes.pulledCount;
           workingStudents = mergedRes.mergedList;
@@ -2022,7 +2028,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           console.warn('Firestore pull warning (proceeding with push):', pullErr);
         }
 
-        // Step 2: Push ONLY changed student records + photos to Firestore if user has write authority
+        // Step 2: Push ONLY changed student records + photos to Firestore (reusing existing snapshot map)
         let pushedCount = 0;
         let failedCount = 0;
         if (staffAccess.canApproveOrWrite && !isActiveSessionTeacherReadOnly()) {
@@ -2030,7 +2036,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             workingStudents,
             targetUser,
             latestStateRef.current.schoolInfo,
-            (done, total) => setCloudPhotoSyncProgress({ done, total })
+            (done, total) => setCloudPhotoSyncProgress({ done, total }),
+            existingCloudRecords
           );
           pushedCount = pushRes.pushedCount;
           failedCount = pushRes.failedCount;
@@ -5671,13 +5678,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ).catch(() => {});
             }
 
-            pullStudentsFromFirestore(cloudUser)
+            const cloudStudentsPromise = pullStudentsFromFirestore(cloudUser)
               .then((cloudStudents) => {
                 if (!cancelled && cloudStudents.length > 0) {
                   mergeCloudStudentPhotos(cloudStudents);
                 }
+                return cloudStudents;
               })
-              .catch(() => {});
+              .catch(() => [] as Partial<Student>[]);
 
             pullStaffAccountsFromFirestore(cloudUser)
               .then((cloudStaff) => {
@@ -5782,22 +5790,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   !isActiveSessionTeacherReadOnly() &&
                   !isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo);
               if (canWriteCloud) {
-                const sessionSyncKey = `dlikon_auto_photo_sync_v1:${cloudUser.uid}`;
-                let alreadySyncedInBrowserSession = false;
+                const COOLDOWN_24H_MS = 24 * 60 * 60 * 1000;
+                const photoSyncKey = `dlikon_auto_photo_sync_v2:${cloudUser.uid}`;
+                let photoSyncRecent = false;
                 if (typeof window !== 'undefined') {
                   try {
-                    alreadySyncedInBrowserSession =
-                      window.sessionStorage.getItem(sessionSyncKey) === 'done';
+                    const lastMs = Number(window.localStorage.getItem(photoSyncKey) || '0');
+                    photoSyncRecent = Number.isFinite(lastMs) && Date.now() - lastMs < COOLDOWN_24H_MS;
                   } catch {
-                    alreadySyncedInBrowserSession = false;
+                    photoSyncRecent = false;
                   }
                 }
-                if (!alreadySyncedInBrowserSession && !isFirestoreWriteQuotaExhausted()) {
-                  syncAllPhotosToCloudWithUser(cloudUser)
+                if (!photoSyncRecent && !isFirestoreWriteQuotaExhausted()) {
+                  cloudStudentsPromise
+                    .then((preloaded) =>
+                      syncAllPhotosToCloudWithUser(cloudUser, preloaded.length > 0 ? preloaded : undefined)
+                    )
                     .then((res) => {
                       if (res.ok && typeof window !== 'undefined') {
                         try {
-                          window.sessionStorage.setItem(sessionSyncKey, 'done');
+                          window.localStorage.setItem(photoSyncKey, String(Date.now()));
                         } catch {
                           // Ignore storage error
                         }
@@ -5806,17 +5818,40 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     .catch(() => {});
                 }
 
-                const academicSyncSessionKey = `dlikon_auto_academic_cloud_sync_v2:${cloudUser.uid}`;
-                let alreadyAcademicSynced = false;
+                const academicSyncKey = `dlikon_auto_academic_cloud_sync_v3:${cloudUser.uid}`;
+                const buildAcademicDigest = () => {
+                  const s = latestStateRef.current;
+                  const recList = Object.values(s.examRecords || {});
+                  const subList = Object.values(s.markEntrySubmissions || {});
+                  const slipList = Object.values(s.finalMeritSlips || {});
+                  const maxRec = recList.reduce((m, r) => (r?.updatedAt && r.updatedAt > m ? r.updatedAt : m), '');
+                  const maxSub = subList.reduce((m, r) => {
+                    const t = r?.updatedAt || r?.submittedAt || '';
+                    return t > m ? t : m;
+                  }, '');
+                  const maxSlip = slipList.reduce((m, r) => (r?.updatedAt && r.updatedAt > m ? r.updatedAt : m), '');
+                  return `${recList.length}:${maxRec}|${subList.length}:${maxSub}|${slipList.length}:${maxSlip}`;
+                };
+                const currentDigest = buildAcademicDigest();
+                let academicAlreadySynced = false;
                 if (typeof window !== 'undefined') {
                   try {
-                    alreadyAcademicSynced =
-                      window.sessionStorage.getItem(academicSyncSessionKey) === 'done';
+                    const raw = window.localStorage.getItem(academicSyncKey);
+                    if (raw) {
+                      const parsed = JSON.parse(raw) as { ts?: number; digest?: string };
+                      if (
+                        parsed?.digest === currentDigest &&
+                        typeof parsed.ts === 'number' &&
+                        Date.now() - parsed.ts < COOLDOWN_24H_MS
+                      ) {
+                        academicAlreadySynced = true;
+                      }
+                    }
                   } catch {
-                    alreadyAcademicSynced = false;
+                    academicAlreadySynced = false;
                   }
                 }
-                if (!alreadyAcademicSynced && !isFirestoreWriteQuotaExhausted()) {
+                if (!academicAlreadySynced && !isFirestoreWriteQuotaExhausted()) {
                   academicBackfillTimer = setTimeout(async () => {
                     academicBackfillTimer = null;
                     if (
@@ -5892,15 +5927,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                       const allOk = results.every((r) => Boolean(r?.ok)) && !isFirestoreWriteQuotaExhausted();
                       if (allOk && typeof window !== 'undefined') {
                         try {
-                          window.sessionStorage.setItem(academicSyncSessionKey, 'done');
+                          window.localStorage.setItem(
+                            academicSyncKey,
+                            JSON.stringify({ ts: Date.now(), digest: buildAcademicDigest() })
+                          );
                         } catch {
                           // Ignore storage error
                         }
                       }
                     } catch {
-                      // Leave session key unset so retry runs on next wake/refresh
+                      // Leave unset so next wake/refresh retries cleanly
                     }
-                  }, 2500);
+                  }, 10000);
                 }
               }
             }

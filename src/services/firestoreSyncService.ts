@@ -178,7 +178,46 @@ export async function checkCloudStaffAccess(
   };
 }
 
-const syncedStaffEmailRoleCache = new Map<string, string>();
+function fastQuotaHash(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${input.length}:${(h >>> 0).toString(36)}`;
+}
+
+function readLocalJsonMap(key: string): Map<string, string> {
+  const map = new Map<string, string>();
+  if (typeof window === 'undefined') return map;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return map;
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    if (obj && typeof obj === 'object') {
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === 'string') map.set(k, v);
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return map;
+}
+
+function writeLocalJsonMap(key: string, map: Map<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const obj: Record<string, string> = {};
+    for (const [k, v] of map.entries()) obj[k] = v;
+    window.localStorage.setItem(key, JSON.stringify(obj));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+const STAFF_EMAIL_CACHE_KEY = 'dlikon_fs_synced_staff_emails_v1';
+const syncedStaffEmailRoleCache = readLocalJsonMap(STAFF_EMAIL_CACHE_KEY);
 
 export async function authorizeSingleStaffEmailInFirestore(
   email: string,
@@ -223,6 +262,7 @@ export async function authorizeSingleStaffEmailInFirestore(
       await setDoc(ref, payload);
     }
     syncedStaffEmailRoleCache.set(emailLower, `${role}|${nameBn || ''}|${staffCode || ''}`);
+    writeLocalJsonMap(STAFF_EMAIL_CACHE_KEY, syncedStaffEmailRoleCache);
     return { ok: true };
   } catch (err: any) {
     if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
@@ -295,6 +335,7 @@ export async function syncAuthorizedStaffEmailsToFirestore(
         String(existingData.staffCode || '') === String(item.staffCode || '')
       ) {
         syncedStaffEmailRoleCache.set(item.email, cacheSig);
+        writeLocalJsonMap(STAFF_EMAIL_CACHE_KEY, syncedStaffEmailRoleCache);
         continue;
       }
       await authorizeSingleStaffEmailInFirestore(
@@ -770,13 +811,19 @@ async function getCachedSchoolOwnerUid(fallbackUid: string): Promise<string> {
   return fallbackUid;
 }
 
+const ENSURED_SCHOOL_UIDS_KEY = 'dlikon_fs_ensured_school_uids_v1';
+const ensuredSchoolUidMap = readLocalJsonMap(ENSURED_SCHOOL_UIDS_KEY);
+
 export async function ensureSchoolDocument(
   user: User,
   schoolInfo: SchoolInfo
 ): Promise<void> {
   if (!user.emailVerified || isFirestoreWriteQuotaExhausted()) return;
   const cleanUid = safeId(user.uid);
-  if (ensuredSchoolUids.has(cleanUid)) return;
+  if (ensuredSchoolUids.has(cleanUid) || ensuredSchoolUidMap.has(cleanUid)) {
+    ensuredSchoolUids.add(cleanUid);
+    return;
+  }
   const path = `schools/${DEFAULT_SCHOOL_ID}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID);
   try {
@@ -799,6 +846,8 @@ export async function ensureSchoolDocument(
       cachedSchoolOwnerUid = safeId(snap.data()!.ownerUid);
     }
     ensuredSchoolUids.add(cleanUid);
+    ensuredSchoolUidMap.set(cleanUid, cachedSchoolOwnerUid || cleanUid);
+    writeLocalJsonMap(ENSURED_SCHOOL_UIDS_KEY, ensuredSchoolUidMap);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -1200,7 +1249,8 @@ export async function batchPushStudentsToFirestore(
   students: Student[],
   user: User,
   schoolInfo: SchoolInfo,
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  preloadedExistingStudents?: Partial<Student>[]
 ): Promise<{ pushedCount: number; failedCount: number }> {
   if (!user.emailVerified || students.length === 0 || isFirestoreWriteQuotaExhausted()) {
     return { pushedCount: 0, failedCount: 0 };
@@ -1213,13 +1263,19 @@ export async function batchPushStudentsToFirestore(
 
   const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students');
   const existingMap = new Map<string, Record<string, any>>();
-  try {
-    const snap = await getDocs(colRef);
-    snap.docs.forEach((d) => {
-      existingMap.set(d.id, d.data());
-    });
-  } catch {
-    // Non-fatal: continue with direct set/update fallback
+  if (preloadedExistingStudents && preloadedExistingStudents.length > 0) {
+    for (const s of preloadedExistingStudents) {
+      if (s?.id) existingMap.set(safeId(s.id), s as Record<string, any>);
+    }
+  } else {
+    try {
+      const snap = await getDocs(colRef);
+      snap.docs.forEach((d) => {
+        existingMap.set(d.id, d.data());
+      });
+    } catch {
+      // Non-fatal: continue with direct set/update fallback
+    }
   }
 
   const pendingWrites: {
@@ -4156,8 +4212,10 @@ export function subscribeCloudMarkEntrySubmissions(
 // SCHOOL CORE CONFIG SYNC (CLASSES / SUBJECTS / EXAM TERMS / SCHOOL PROFILE)
 // ============================================================================
 
-let lastSyncedCoreConfigSignature = '';
-let lastSyncedSchoolInfoSignature = '';
+const CONFIG_HASH_CACHE_KEY = 'dlikon_fs_cfg_hash_v1';
+const configHashCache = readLocalJsonMap(CONFIG_HASH_CACHE_KEY);
+let lastSyncedCoreConfigSignature = configHashCache.get('core') || '';
+let lastSyncedSchoolInfoSignature = configHashCache.get('info') || '';
 
 function sanitizeSchoolInfoForSyncMeta(info: SchoolInfo): SchoolInfo {
   const safeLogo = typeof info.logoUrl === 'string' && info.logoUrl.length <= 200000 ? info.logoUrl : undefined;
@@ -4193,7 +4251,7 @@ export async function upsertSchoolConfigInFirestore(
 
   const classesJson = clampStr(JSON.stringify(classes || []), 450000);
   const examTermsJson = clampStr(JSON.stringify(examTerms || []), 30000);
-  const coreSig = `${classesJson.length}:${classesJson}|${examTermsJson}`;
+  const coreSig = fastQuotaHash(`${classesJson}|${examTermsJson}`);
 
   if (coreSig !== lastSyncedCoreConfigSignature) {
     const coreRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig');
@@ -4222,6 +4280,8 @@ export async function upsertSchoolConfigInFirestore(
         }
       }
       lastSyncedCoreConfigSignature = coreSig;
+      configHashCache.set('core', coreSig);
+      writeLocalJsonMap(CONFIG_HASH_CACHE_KEY, configHashCache);
     } catch (err) {
       if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
     }
@@ -4237,8 +4297,9 @@ export async function upsertSchoolConfigInFirestore(
     };
     safeInfoJson = clampStr(JSON.stringify(compactInfo), 600000);
   }
+  const infoSig = fastQuotaHash(safeInfoJson);
 
-  if (safeInfoJson !== lastSyncedSchoolInfoSignature) {
+  if (infoSig !== lastSyncedSchoolInfoSignature) {
     const infoRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'schoolInfo');
     try {
       const existingSnap = await getDoc(infoRef).catch(() => null);
@@ -4259,7 +4320,9 @@ export async function upsertSchoolConfigInFirestore(
           await setDoc(infoRef, payload);
         }
       }
-      lastSyncedSchoolInfoSignature = safeInfoJson;
+      lastSyncedSchoolInfoSignature = infoSig;
+      configHashCache.set('info', infoSig);
+      writeLocalJsonMap(CONFIG_HASH_CACHE_KEY, configHashCache);
     } catch (err) {
       if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
     }
@@ -4277,20 +4340,20 @@ export async function pullSchoolConfigFromFirestore(user: User): Promise<PulledS
   const access = await checkCloudStaffAccess(user);
 
   const result: PulledSchoolConfig = {};
-  const readDocServerFirst = async (ref: ReturnType<typeof doc>) => {
+  const readDocCacheFirst = async (ref: ReturnType<typeof doc>) => {
     try {
-      return await getDocFromServer(ref);
-    } catch {
       return await getDoc(ref);
+    } catch {
+      return null;
     }
   };
 
   try {
     const [coreSnap, infoSnap] = await Promise.all([
       access.isSchoolWideReader
-        ? readDocServerFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig')).catch(() => null)
+        ? readDocCacheFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'coreConfig')).catch(() => null)
         : Promise.resolve(null),
-      readDocServerFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'schoolInfo')).catch(() => null),
+      readDocCacheFirst(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'syncMeta', 'schoolInfo')).catch(() => null),
     ]);
 
     if (coreSnap?.exists()) {
@@ -5051,12 +5114,7 @@ export async function upsertPublicHonorCrestNoticeInFirestore(
 export async function fetchPublicHonorCrestNoticeFromFirestore(): Promise<HonorCrestNoticePayload | null> {
   try {
     const noticeRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'publicNotices', 'honor_crest');
-    let snap;
-    try {
-      snap = await getDocFromServer(noticeRef);
-    } catch {
-      snap = await getDoc(noticeRef);
-    }
+    const snap = await getDoc(noticeRef);
     if (!snap?.exists()) return null;
     const data = snap.data() as Record<string, any>;
     if (typeof data?.payloadJson === 'string' && data.payloadJson.trim()) {

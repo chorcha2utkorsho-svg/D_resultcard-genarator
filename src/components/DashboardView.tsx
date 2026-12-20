@@ -44,11 +44,19 @@ import {
   Lock,
   Unlock,
   Link2,
+  TrendingUp,
+  Settings,
+  Megaphone,
+  Layers,
+  Globe,
+  User,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
 import { DashboardWidget } from './DashboardWidget';
 import { InviteLinkManager } from './InviteLinkManager';
+import { CentralControlPanel } from './CentralControlPanel';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
@@ -200,6 +208,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [adminSection, setAdminSection] = useState<
+    'overview' | 'central_control' | 'operations' | 'academics' | 'security'
+  >('overview');
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<
+    'all' | 'reports' | 'management' | 'academic' | 'profile'
+  >('all');
 
   const mountedAtRef = useRef<number>(Date.now());
   const spokenEventIdRef = useRef<string | null>(null);
@@ -709,570 +723,951 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalSyllabi = syllabi.length;
   const totalQuestionPapers = questionPapers.length;
 
-  const quickActions = [
+  const openSecurityInviteSection = () => {
+    setAdminSection('security');
+    setTimeout(() => {
+      document.getElementById('invite-link-generator')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
+  const openLeaveApprovalsSection = () => {
+    setAdminSection('operations');
+    setTimeout(() => {
+      document.getElementById('principal-leave-approvals')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
+  const actionCategories: Array<{
+    id: 'reports' | 'management' | 'academic' | 'profile';
+    title: string;
+    subtitle: string;
+    icon: React.ElementType;
+    accentBg: string;
+    accentText: string;
+    items: Array<{
+      id: string;
+      title: string;
+      desc: string;
+      meta: string;
+      icon: React.ElementType;
+      onClick: () => void;
+    }>;
+  }> = [
     {
-      id: 'invite_links',
-      title: 'ব্যক্তিগত রেফারেল / সাইন-আপ লিংক জেনারেটর',
-      desc: 'ভূমিকা (রোল), বিদ্যালয়ে রেজিস্টর্ডকৃত নাম ও ইনডেক্স নম্বর দিয়ে নিরাপদ ব্যক্তিগত সাইন-আপ লিংক তৈরি ও WhatsApp/মেইল/Messenger-এ পাঠান',
-      icon: Link2,
-      color: 'bg-indigo-700 text-white',
-      badge: 'ইনভাইট সিস্টেম',
+      id: 'reports',
+      title: 'রিপোর্ট ও অর্থ',
+      subtitle: 'আর্থিক আদায়, খেলাপি তালিকা, মেধাক্রম ও উপস্থিতি প্রতিবেদন',
+      icon: TrendingUp,
+      accentBg: 'bg-teal-50',
+      accentText: 'text-teal-700',
+      items: [
+        {
+          id: 'executive_overview',
+          title: 'নির্বাহী বিশ্লেষণ',
+          desc: 'প্রতিষ্ঠানের সামগ্রিক অগ্রগতি, আয়-ব্যয় ও মূল সূচকের সারসংক্ষেপ',
+          meta: 'রিপোর্ট · ড্যাশবোর্ড',
+          icon: Activity,
+          onClick: () => onNavigate('executive_overview'),
+        },
+        {
+          id: 'daily_report',
+          title: 'দৈনিক ফি আদায় ও খতিয়ান',
+          desc: 'আজকের মোট আদায়, নগদ ও অনলাইন হিসাব, খাতভিত্তিক আয় ও A4 সমাপনী প্রিন্ট',
+          meta: 'ক্যাশ রিপোর্ট · প্রিন্ট',
+          icon: Receipt,
+          onClick: () => onNavigate('daily_report'),
+        },
+        {
+          id: 'fees',
+          title: 'বকেয়া ও ফি আদায়',
+          desc: 'শিক্ষার্থীর বকেয়া যাচাই, পেমেন্ট গ্রহণ, মানি রিসিট ও ডিউ স্লিপ প্রিন্ট',
+          meta: 'মানি রিসিট · ডিউ স্লিপ',
+          icon: CreditCard,
+          onClick: () => onNavigate('fees'),
+        },
+        {
+          id: 'defaulters',
+          title: 'ফি খেলাপি তালিকা',
+          desc: 'দীর্ঘমেয়াদী (৩০+ দিন) বকেয়া পর্যবেক্ষণ, নোটিশ এসএমএস ও রিকভারি খতিয়ান',
+          meta: 'বকেয়া তদারকি · SMS',
+          icon: ShieldAlert,
+          onClick: () => onNavigate('defaulters'),
+        },
+        {
+          id: 'tabulation',
+          title: 'ট্যাবুল্যাশন শিট',
+          desc: 'সকল শিক্ষার্থীর বিষয়ভিত্তিক নম্বর ও মেধাক্রম মাস্টার শিট',
+          meta: 'Excel · প্রিন্ট',
+          icon: TableProperties,
+          onClick: () => onNavigate('tabulation'),
+        },
+        {
+          id: 'attendance',
+          title: 'শিক্ষার্থী হাজিরা ও উপস্থিতি',
+          desc: 'দৈনিক ডিজিটাল হাজিরা এন্ট্রি, মাসিক শিট ও প্রোগ্রেস কার্ড সমন্বয়',
+          meta: 'দৈনিক · মাসিক রিপোর্ট',
+          icon: CalendarCheck,
+          onClick: () => onNavigate('attendance'),
+        },
+      ],
     },
     {
-      id: 'party_badge',
-      title: 'ক্লাস পার্টি ব্যাজ জেনারেটর (১২টি/A4 PDF)',
-      desc: 'মাঝে শিক্ষার্থীর ছবি ও পাশে QR কোড বসিয়ে প্রতি A4 পাতায় ৩×৪ = ১২টি প্রিন্টযোগ্য ব্যাজ পিডিএফ ডাউনলোড ও ফ্রেম পরিবর্তন',
-      icon: Award,
-      color: 'bg-amber-600 text-white',
-      badge: 'ক্লাস পার্টি ১২টি/A4',
-    },
-    {
-      id: 'staff_management',
-      title: 'অফিসিয়াল, এমপ্লয়ী ও সাইন-আপ অনুমোদন',
-      desc: 'শিক্ষক ও স্টাফ অ্যাকাউন্ট তৈরি, স্টাফ হাজিরা এবং নতুন শিক্ষার্থীর সাইন-আপ আবেদন অনুমোদন',
+      id: 'management',
+      title: 'ম্যানেজমেন্ট ও নিরাপত্তা',
+      subtitle: 'স্টাফ, শিক্ষার্থী, রেফারেল লিংক, সময়সূচি ও প্রবেশাধিকার নিয়ন্ত্রণ',
       icon: Briefcase,
-      color: 'bg-[#0F1E3D] text-white',
-      badge: 'স্টাফ ও অনুমোদন',
+      accentBg: 'bg-indigo-50',
+      accentText: 'text-indigo-700',
+      items: [
+        {
+          id: 'central_control',
+          title: 'সেন্ট্রাল কন্ট্রোল প্যানেল',
+          desc: 'প্রিন্সিপাল, পার্টনার, প্রবাসী, শিক্ষক, কর্মচারী ও অভিভাবকদের অবস্থা দেখা ও দূর থেকে সহায়তা',
+          meta: 'লাইভ · রিমোট কন্ট্রোল',
+          icon: SlidersHorizontal,
+          onClick: () => {
+            setAdminSection('central_control');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+        },
+        {
+          id: 'invite_links',
+          title: 'রেফারেল ও সাইন-আপ লিংক',
+          desc: 'নাম, রোল ও ইনডেক্স নম্বর দিয়ে নিরাপদ ব্যক্তিগত সাইন-আপ লিংক তৈরি ও শেয়ার করুন',
+          meta: 'ইনভাইট · WhatsApp',
+          icon: Link2,
+          onClick: () => onNavigate('invite_links'),
+        },
+        {
+          id: 'staff_management',
+          title: 'স্টাফ ও সাইন-আপ অনুমোদন',
+          desc: 'শিক্ষক ও স্টাফ অ্যাকাউন্ট তৈরি, হাজিরা তদারকি ও নতুন আবেদন অনুমোদন',
+          meta: `অনুমোদন · ${toBengaliNumber(pendingLeaveRequests.length)}টি ছুটি`,
+          icon: Briefcase,
+          onClick: () => onNavigate('staff_management'),
+        },
+        {
+          id: 'students',
+          title: 'শিক্ষার্থী তথ্য ব্যবস্থাপনা',
+          desc: 'সকল শ্রেণির শিক্ষার্থী তালিকা, ছবি ও তথ্য সম্পাদনা এবং এক্সেল আপলোড',
+          meta: `${toBengaliNumber(totalStudents)} জন শিক্ষার্থী`,
+          icon: Users,
+          onClick: () => onNavigate('students'),
+        },
+        {
+          id: 'bulk_upload',
+          title: 'বাল্ক শিক্ষার্থী আপলোড',
+          desc: 'Excel/CSV ফাইল থেকে এক ক্লিকে একাধিক শ্রেণির শিক্ষার্থী তথ্য যোগ করুন',
+          meta: 'Excel · CSV',
+          icon: FileSpreadsheet,
+          onClick: () => onNavigate('bulk_upload'),
+        },
+        {
+          id: 'subjects',
+          title: 'বিষয় ব্যবস্থাপনা',
+          desc: 'শ্রেণিভিত্তিক বিষয় যোগ, সম্পাদনা, পূর্ণমান ও মাসিক পরীক্ষার মান নির্ধারণ',
+          meta: `${toBengaliNumber(totalClasses)}টি শ্রেণি`,
+          icon: BookMarked,
+          onClick: () => onNavigate('subjects'),
+        },
+        {
+          id: 'digital_security',
+          title: 'ডিজিটাল সিকিউরিটি গেটপাস',
+          desc: 'QR গেটপাস স্ক্যান, প্রবেশ-প্রস্থান লগ ও ক্যাম্পাস নিরাপত্তা মনিটরিং',
+          meta: 'লাইভ স্ক্যান · নিরাপত্তা',
+          icon: ShieldCheck,
+          onClick: () => onNavigate('digital_security'),
+        },
+      ],
     },
     {
-      id: 'staff_profiles',
-      title: 'প্রোফাইল, আইডি কার্ড ও প্রত্যয়ন কেন্দ্র',
-      desc: 'শিক্ষক, প্রিন্সিপাল, আয়া, কর্মচারী ও উদ্যোক্তাদের ছবিসহ সম্পূর্ণ প্রোফাইল, আইডি কার্ড ও অভিজ্ঞতা সনদ',
-      icon: UserCheck,
-      color: 'bg-indigo-700 text-white',
-      badge: 'একক প্রোফাইল সিস্টেম',
-    },
-    {
-      id: 'defaulters',
-      title: 'ফি খেলাপি তালিকা (৩০+ দিন বকেয়া)',
-      desc: 'দীর্ঘমেয়াদী বকেয়া ঋণ পর্যবেক্ষণ, খেলাপি নোটিশ এসএমএস ও ঋণ রিকভারি খতিয়ান',
-      icon: ShieldAlert,
-      color: 'bg-rose-700 text-white',
-      badge: '৩০+ দিন খেলাপি',
-    },
-    {
-      id: 'daily_report',
-      title: 'দৈনিক ফি আদায় ও বকেয়া খতিয়ান',
-      desc: 'আজকের মোট ফি আদায়, নগদ ও অনলাইন জমার হিসাব, খাতভিত্তিক আয় ও এ৪ সমাপনী প্রিন্ট',
-      icon: Receipt,
-      color: 'bg-teal-700 text-white',
-      badge: 'দৈনিক রিপোর্ট ও ক্যাশ',
-    },
-    {
-      id: 'fees',
-      title: 'বকেয়া ও ফি আদায় (মানি রিসিট ও ডিউ স্লিপ)',
-      desc: 'শিক্ষার্থীদের বকেয়া তথ্য, তাৎক্ষণিক পেমেন্ট কর্তন, অফিশিয়াল মানি রিসিট ও ডিউ স্লিপ প্রিন্ট',
-      icon: CreditCard,
-      color: 'bg-emerald-600 text-white',
-      badge: 'বকেয়া ও মানি রিসিট',
-    },
-    {
-      id: 'subjects',
-      title: 'বিষয় ব্যবস্থাপনা',
-      desc: 'শ্রেণি অনুযায়ী বিষয় যোগ, সম্পাদনা, পূর্ণমান ও ২০% মাসিক পরীক্ষা নির্ধারণ',
-      icon: BookMarked,
-      color: 'bg-blue-600 text-white',
-      badge: 'ডায়নামিক সিঙ্ক',
-    },
-    {
-      id: 'marks_entry',
-      title: 'মার্ক এন্ট্রি ফরম',
-      desc: 'পরীক্ষার খাতা দেখার পর বিষয়ভিত্তিক নম্বর এন্ট্রি করুন',
-      icon: FileCheck2,
-      color: 'bg-indigo-600 text-white',
-      badge: '৮০% ও ২০% হিসাব',
-    },
-    {
-      id: 'results',
-      title: 'রেজাল্ট কার্ড ও পারফরম্যান্স চার্ট',
-      desc: 'একক বা সকল কার্ড প্রিন্ট এবং ড্যাশবোর্ড চার্টে বিষয়ভিত্তিক পারফরম্যান্স বিশ্লেষণ',
-      icon: Printer,
-      color: 'bg-emerald-600 text-white',
-      badge: 'কার্ড ও ডেটা ভিজ্যুয়ালাইজেশন',
-    },
-    {
-      id: 'admit_card',
-      title: 'এপিঠ-ওপিঠ এডমিট কার্ড জেনারেটর',
-      desc: '১টি A4 পাতায় ৪টি করে প্রবেশপত্র ও অপর পৃষ্ঠায় পরীক্ষার সাধারণ নিয়মাবলী প্রিন্ট',
-      icon: FileBadge,
-      color: 'bg-amber-600 text-white',
-      badge: 'এপিঠ-ওপিঠ ৪টি/A4',
-    },
-    {
-      id: 'seat_plan',
-      title: 'পরীক্ষার আসন বিন্যাস স্লিপ (ছবি সহ)',
-      desc: '১টি A4 পাতায় ৮টি করে ছবি ও রোল সহ আসন বিন্যাস স্লিপ প্রস্তুত ও এক ক্লিকে প্রিন্ট',
-      icon: LayoutGrid,
-      color: 'bg-indigo-700 text-white',
-      badge: 'ছবি সহ ৮টি/A4',
-    },
-    {
-      id: 'sms',
-      title: 'এসএমএস নোটিফিকেশন',
-      desc: 'অভিভাবকদের কাছে পরীক্ষার ফলাফল সামারি ও নোটিশ সরাসরি পাঠান',
-      icon: MessageSquare,
-      color: 'bg-teal-600 text-white',
-      badge: 'স্বয়ংক্রিয় ফলাফল এসএমএস',
-    },
-    {
-      id: 'tabulation',
-      title: 'ট্যাবুল্যাশন শিট',
-      desc: 'সকল শিক্ষার্থীর বিষয়ভিত্তিক নম্বর ও মেধাক্রম মাস্টার শিট',
-      icon: TableProperties,
-      color: 'bg-purple-600 text-white',
-      badge: 'Excel (.xlsx) ও প্রিন্ট',
-    },
-    {
-      id: 'attendance',
-      title: 'শিক্ষার্থী হাজিরা ও পারফরম্যান্স মেট্রিক্স',
-      desc: 'দৈনিক ডিজিটাল হাজিরা এন্ট্রি, মাসিক শিট এবং প্রোগ্রেস কার্ডে উপস্থিতির স্বয়ংক্রিয় মেট্রিক্স',
-      icon: CalendarCheck,
-      color: 'bg-teal-600 text-white',
-      badge: 'দৈনিক ও মাসিক রিপোর্ট',
-    },
-    {
-      id: 'calendar',
-      title: 'একাডেমিক ক্যালেন্ডার ও শিক্ষাপঞ্জি',
-      desc: 'পরীক্ষার সময়সূচি, সরকারি ও ধর্মীয় ছুটি, ফলাফল প্রকাশ এবং বার্ষিক অনুষ্ঠান ব্যবস্থাপনা',
-      icon: CalendarDays,
-      color: 'bg-indigo-700 text-white',
-      badge: 'গ্রিড ও সময়সূচি',
-    },
-    {
-      id: 'students',
-      title: 'শিক্ষার্থী তথ্য ও বাল্ক আপলোড',
-      desc: 'এক্সেল/সিএসভি থেকে সকল শ্রেণির তথ্য এক ক্লিকে আপলোড',
-      icon: Users,
-      color: 'bg-amber-600 text-white',
-      badge: 'এক্সেল সাপোর্ট',
-    },
-    {
-      id: 'question_papers',
-      title: 'প্রশ্নপত্র প্রস্তুতকারক',
-      desc: 'সৃজনশীল, বহুনির্বাচনী ও সংক্ষিপ্ত প্রশ্নপত্র জেনারেট করুন',
-      icon: HelpCircle,
-      color: 'bg-blue-600 text-white',
-      badge: 'স্কুল স্ট্যান্ডার্ড',
-    },
-    {
-      id: 'syllabus',
-      title: 'সিলেবাস ও মানবণ্টন',
-      desc: 'সাময়িক ও বার্ষিক পরীক্ষার বিষয়ভিত্তিক পাঠ্যক্রম ও মানবণ্টন',
+      id: 'academic',
+      title: 'একাডেমিক ও পরীক্ষা',
+      subtitle: 'নম্বর এন্ট্রি, রেজাল্ট কার্ড, প্রবেশপত্র, সিলেবাস ও ডিজিটাল লাইব্রেরি',
       icon: BookOpen,
-      color: 'bg-rose-600 text-white',
-      badge: 'প্রিন্ট উপযোগী',
+      accentBg: 'bg-sky-50',
+      accentText: 'text-sky-700',
+      items: [
+        {
+          id: 'marks_entry',
+          title: 'মার্ক এন্ট্রি ফরম',
+          desc: 'পরীক্ষার খাতা মূল্যায়নের পর বিষয়ভিত্তিক নম্বর এন্ট্রি ও স্বয়ংক্রিয় হিসাব',
+          meta: '৮০% · ২০% হিসাব',
+          icon: FileCheck2,
+          onClick: () => onNavigate('marks_entry'),
+        },
+        {
+          id: 'results',
+          title: 'রেজাল্ট কার্ড ও চার্ট',
+          desc: 'একক বা সকল শ্রেণির রেজাল্ট কার্ড প্রিন্ট এবং পারফরম্যান্স বিশ্লেষণ',
+          meta: 'PDF · প্রিন্ট',
+          icon: Printer,
+          onClick: () => onNavigate('results'),
+        },
+        {
+          id: 'final_merit_slip',
+          title: 'চূড়ান্ত মেধাক্রম পত্র',
+          desc: 'বার্ষিক/সাময়িক চূড়ান্ত মূল্যায়ন ও মেধাক্রম স্লিপ প্রস্তুত ও প্রিন্ট',
+          meta: 'মেধা তালিকা · প্রিন্ট',
+          icon: Award,
+          onClick: () => onNavigate('final_merit_slip'),
+        },
+        {
+          id: 'admit_card',
+          title: 'এডমিট কার্ড জেনারেটর',
+          desc: 'একটি A4 পাতায় ৪টি করে এপিঠ-ওপিঠ প্রবেশপত্র ও নিয়মাবলী প্রিন্ট',
+          meta: '৪টি/A4 · প্রিন্ট',
+          icon: FileBadge,
+          onClick: () => onNavigate('admit_card'),
+        },
+        {
+          id: 'seat_plan',
+          title: 'আসন বিন্যাস স্লিপ',
+          desc: 'ছবি ও রোলসহ একটি A4 পাতায় ৮টি করে পরীক্ষার আসন বিন্যাস স্লিপ',
+          meta: '৮টি/A4 · ছবিসহ',
+          icon: LayoutGrid,
+          onClick: () => onNavigate('seat_plan'),
+        },
+        {
+          id: 'party_badge',
+          title: 'ক্লাস পার্টি ব্যাজ',
+          desc: 'শিক্ষার্থীর ছবি ও QR কোডসহ প্রতি A4 পাতায় ১২টি প্রিন্টযোগ্য ব্যাজ',
+          meta: '১২টি/A4 · PDF',
+          icon: Award,
+          onClick: () => onNavigate('party_badge'),
+        },
+        {
+          id: 'syllabus',
+          title: 'সিলেবাস ও মানবণ্টন',
+          desc: 'সাময়িক ও বার্ষিক পরীক্ষার বিষয়ভিত্তিক পাঠ্যক্রম ও মানবণ্টন ব্যবস্থাপনা',
+          meta: `${toBengaliNumber(totalSyllabi)}টি সিলেবাস`,
+          icon: BookOpen,
+          onClick: () => onNavigate('syllabus'),
+        },
+        {
+          id: 'question_papers',
+          title: 'প্রশ্নপত্র প্রস্তুতকারক',
+          desc: 'সৃজনশীল, বহুনির্বাচনী ও সংক্ষিপ্ত প্রশ্নপত্র তৈরি ও প্রিন্ট',
+          meta: `${toBengaliNumber(totalQuestionPapers)}টি প্রশ্নপত্র`,
+          icon: HelpCircle,
+          onClick: () => onNavigate('question_papers'),
+        },
+        {
+          id: 'digital_library',
+          title: 'ডিজিটাল লাইব্রেরি',
+          desc: 'ই-বুক, PDF লেকচার শিট, নোট ও প্রশ্নব্যাংক আপলোড ও বিতরণ',
+          meta: `${toBengaliNumber(libraryMaterials.length)}টি রিসোর্স`,
+          icon: Library,
+          onClick: () => onNavigate('digital_library'),
+        },
+      ],
     },
     {
-      id: 'digital_library',
-      title: 'ডিজিটাল লাইব্রেরি (ই-বুক ও পিডিএফ)',
-      desc: 'ই-বুক, পিডিএফ লেকচার শিট, নোট ও প্রশ্নব্যাংক আপলোড করে শিক্ষার্থীদের জন্য ডাউনলোডযোগ্য করুন',
-      icon: Library,
-      color: 'bg-slate-900 text-amber-300',
-      badge: `${toBengaliNumber(libraryMaterials.length)}টি রিসোর্স`,
+      id: 'profile',
+      title: 'প্রোফাইল ও যোগাযোগ',
+      subtitle: 'ব্যক্তিগত হিসাব, আইডি কার্ড, নোটিশ বোর্ড, এসএমএস ও সেটিংস',
+      icon: User,
+      accentBg: 'bg-amber-50',
+      accentText: 'text-amber-700',
+      items: [
+        {
+          id: 'my_dashboard',
+          title: 'আমার ড্যাশবোর্ড ও বেতন',
+          desc: 'ব্যক্তিগত উপস্থিতি, কাজের সময়সূচি এবং মাসিক বেতন হিসাব',
+          meta: 'প্রোফাইল · বেতন',
+          icon: Timer,
+          onClick: () => onNavigate('my_dashboard'),
+        },
+        {
+          id: 'staff_profiles',
+          title: 'প্রোফাইল, আইডি ও প্রত্যয়ন',
+          desc: 'সকল শিক্ষক, প্রিন্সিপাল ও কর্মচারীর ছবিসহ প্রোফাইল, আইডি কার্ড ও সনদ',
+          meta: 'আইডি কার্ড · সনদ',
+          icon: UserCheck,
+          onClick: () => onNavigate('staff_profiles'),
+        },
+        {
+          id: 'notice_board',
+          title: 'নোটিশ বোর্ড ও সম্মাননা ক্রেস্ট',
+          desc: 'সম্মাননা ক্রেস্ট তালিকা (A4 প্রিন্ট) প্রকাশ ও কমন নোটিশ পরিচালনা',
+          meta: 'ক্রেস্ট · A4 প্রিন্ট',
+          icon: Megaphone,
+          onClick: () => onNavigate('notice_board'),
+        },
+        {
+          id: 'calendar',
+          title: 'একাডেমিক ক্যালেন্ডার',
+          desc: 'পরীক্ষার সময়সূচি, ছুটি, ফলাফল প্রকাশ ও বার্ষিক অনুষ্ঠানের তালিকা',
+          meta: 'সময়সূচি · ছুটি',
+          icon: CalendarDays,
+          onClick: () => onNavigate('calendar'),
+        },
+        {
+          id: 'sms',
+          title: 'এসএমএস নোটিফিকেশন',
+          desc: 'অভিভাবকদের কাছে ফলাফল সামারি ও জরুরি নোটিশ সরাসরি পাঠান',
+          meta: 'অভিভাবক যোগাযোগ',
+          icon: MessageSquare,
+          onClick: () => onNavigate('sms'),
+        },
+        {
+          id: 'settings',
+          title: 'সেটিংস ও স্বাক্ষর কনফিগার',
+          desc: 'প্রতিষ্ঠানের তথ্য, লোগো, প্রিন্সিপালের স্বাক্ষর ও ব্যাকআপ সেটিংস',
+          meta: 'সিস্টেম সেটিংস',
+          icon: Settings,
+          onClick: onOpenSettings,
+        },
+      ],
     },
   ];
 
+  const visibleActionCategories =
+    activeCategoryFilter === 'all'
+      ? actionCategories
+      : actionCategories.filter((c) => c.id === activeCategoryFilter);
+
+  const pendingRequisitionCount = staffRequisitions.filter((r) => r.status === 'pending').length;
+
   return (
     <div className="space-y-6">
-      {/* School Welcome Hero Card */}
-      <div className="bg-gradient-to-br from-indigo-900 via-indigo-800 to-blue-950 rounded-2xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-start gap-6">
-          <div className="bg-white p-2 rounded-full shadow-lg flex-shrink-0">
-            <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={100} />
-          </div>
-
-          <div className="text-center sm:text-left space-y-1.5 flex-1">
-            <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-400 text-slate-950 mb-1">
-              {schoolInfo.established || 'স্থাপিত:২০১৮'} • শিক্ষাবর্ষ {toBengaliNumber(selectedYear)} ইং
+      {/* Executive Admin Header */}
+      <div className="bg-gradient-to-br from-[#081326] via-[#0F244A] to-[#193870] rounded-2xl p-6 sm:p-8 text-white shadow-[0_12px_32px_-12px_rgba(15,30,61,0.45)] border border-sky-400/20 relative overflow-hidden">
+        <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-sky-400/10 blur-3xl pointer-events-none" />
+        <div className="absolute left-1/3 -bottom-24 w-64 h-64 rounded-full bg-indigo-400/10 blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 min-w-0">
+            <div className="w-[90px] h-[90px] shrink-0 flex items-center justify-center">
+              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={90} variant="dark-header" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-serif text-amber-300">
-              {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
-            </h1>
-            <p className="text-sm text-indigo-200">
-              {schoolInfo.address || 'দক্ষিণগাঁও, গণি মার্কেট, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
-            </p>
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-indigo-200 pt-1">
-              <span>মোবাইল: {toBengaliNumber(schoolInfo.phone)}</span>
-              <span>•</span>
-              <span>ই-মেইল: {schoolInfo.email}</span>
-            </div>
-
-            <div className="pt-4 flex flex-wrap gap-2.5 justify-center sm:justify-start">
-              <button
-                type="button"
-                onClick={() =>
-                  document.getElementById('invite-link-generator')?.scrollIntoView({ behavior: 'smooth' })
-                }
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md transition cursor-pointer"
-              >
-                <Link2 className="w-4 h-4 mr-1.5" />
-                রেফারেল / সাইন-আপ লিংক তৈরি
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('executive_overview')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-500 hover:bg-indigo-400 text-white shadow-md transition cursor-pointer"
-              >
-                <Activity className="w-4 h-4 mr-1.5 text-amber-300" />
-                অফিসিয়াল নির্বাহী বিশ্লেষণ
-              </button>
-              <button
-                onClick={() => onNavigate('my_dashboard')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-white text-[#0F1E3D] hover:bg-amber-100 shadow-md transition cursor-pointer"
-              >
-                <Timer className="w-4 h-4 mr-1.5 text-teal-700" />
-                আমার ড্যাশবোর্ড ও বেতন
-              </button>
-              <button
-                onClick={() => onNavigate('daily_report')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition"
-              >
-                <Receipt className="w-4 h-4 mr-1.5 text-amber-300" />
-                দৈনিক আদায় রিপোর্ট
-              </button>
-              <button
-                onClick={() => onNavigate('marks_entry')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md transition"
-              >
-                <FileCheck2 className="w-4 h-4 mr-1.5" />
-                মার্ক এন্ট্রি শুরু করুন
-              </button>
-              <button
-                onClick={() => onNavigate('results')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition backdrop-blur-sm"
-              >
-                <Printer className="w-4 h-4 mr-1.5 text-amber-400" />
-                রেজাল্ট কার্ড দেখুন
-              </button>
-              <button
-                onClick={() => onNavigate('digital_security')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4 mr-1.5 text-emerald-300" />
-                ডিজিটাল সিকিউরিটি গেটপাস
-              </button>
-              <button
-                onClick={() => onNavigate('bulk_upload')}
-                className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition backdrop-blur-sm cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 mr-1.5 text-amber-300" />
-                বাল্ক শিক্ষার্থী আপলোড
-              </button>
-              <button
-                onClick={exportDatabaseBackup}
-                className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-medium bg-emerald-700/80 hover:bg-emerald-600 text-white transition cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 mr-1" />
-                ডাটাবেস ব্যাকআপ
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Decorative backdrop shapes */}
-        <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute right-1/4 -top-12 w-48 h-48 bg-blue-500/20 rounded-full blur-2xl pointer-events-none"></div>
-      </div>
-
-      {/* Exclusive Developer Quick-Launch Role Preview Switcher */}
-      {onSelectPreview && (
-        <section
-          data-testid="developer-dashboard-preview-launcher"
-          className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3"
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#0F1E3D] font-serif flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>ডেভেলপার এক্সক্লুসিভ — সকল ড্যাশবোর্ড লাইভ টেস্ট ও প্রিভিউ</span>
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                লগ-আউট বা পাসওয়ার্ড ছাড়াই সরাসরি প্রিন্সিপাল, শিক্ষা উদ্যোক্তা, প্রবাসী, এমপ্লয়ী বা অভিভাবকের ড্যাশবোর্ডে প্রবেশ করে UI ও রিকুইজিশন-অনুমোদন টেস্ট করুন (অপেক্ষমান রিকুইজিশন: {toBengaliNumber(staffRequisitions.filter((r) => r.status === 'pending').length)}টি)।
+            <div className="text-center sm:text-left space-y-1.5 min-w-0">
+              <p className="text-xs font-medium text-amber-300/95 tabular-nums">
+                {schoolInfo.established || 'স্থাপিত: ২০১৮'} · শিক্ষাবর্ষ {toBengaliNumber(selectedYear)} ইং · এডমিন কন্ট্রোল সেন্টার
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-serif text-white">
+                {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
+              </h1>
+              <p className="text-xs sm:text-sm text-indigo-200/90 max-w-2xl">
+                {schoolInfo.address || 'দক্ষিণগাঁও, গণি মার্কেট, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
+              </p>
+              <p className="text-xs text-indigo-200/80 tabular-nums">
+                মোবাইল: {toBengaliNumber(schoolInfo.phone)} · ই-মেইল: {schoolInfo.email}
               </p>
             </div>
-            {staffRequisitions.filter((r) => r.status === 'pending').length > 0 && (
-              <button
-                type="button"
-                onClick={() => onSelectPreview('principal')}
-                className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                প্রিন্সিপাল প্রিভিউতে রিকুইজিশন টেস্ট করুন →
-              </button>
-            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* 4 Essential Primary Actions */}
+          <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => onSelectPreview('principal')}
-              className="px-3.5 py-2 rounded-xl bg-[#0F1E3D] hover:bg-[#172B54] text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+              onClick={() => onNavigate('marks_entry')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer whitespace-nowrap"
             >
-              প্রিন্সিপাল ড্যাশবোর্ড (অনুমোদন কেন্দ্র)
+              <FileCheck2 className="w-4 h-4 shrink-0" />
+              <span>মার্ক এন্ট্রি</span>
             </button>
             <button
               type="button"
-              onClick={() => onSelectPreview('entrepreneur')}
-              className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+              onClick={() => onNavigate('results')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition cursor-pointer whitespace-nowrap"
             >
-              শিক্ষা উদ্যোক্তা (উন্নয়ন পোর্টাল)
+              <Printer className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>রেজাল্ট কার্ড</span>
             </button>
             <button
               type="button"
-              onClick={() => onSelectPreview('expat_entrepreneur')}
-              className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-950 border border-sky-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+              onClick={() => onNavigate('daily_report')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition cursor-pointer whitespace-nowrap"
             >
-              প্রবাসী উদ্যোক্তা ভিউ
+              <Receipt className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span>দৈনিক আদায়</span>
             </button>
             <button
               type="button"
-              onClick={() => onSelectPreview('teacher')}
-              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+              onClick={exportDatabaseBackup}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer whitespace-nowrap"
             >
-              শিক্ষক ড্যাশবোর্ড (হাজিরা ও জাদুর কাগজ)
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectPreview('employee')}
-              className="px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-950 border border-teal-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
-            >
-              অন্যান্য এমপ্লয়ী (হিসাব/দপ্তরী)
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectPreview('student')}
-              className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
-            >
-              অভিভাবক / শিক্ষার্থী ড্যাশবোর্ড
+              <Download className="w-4 h-4 shrink-0" />
+              <span>ব্যাকআপ</span>
             </button>
           </div>
-        </section>
+        </div>
+      </div>
+
+      {/* Clean Workspace Section Switcher */}
+      <div
+        role="tablist"
+        aria-label="এডমিন ড্যাশবোর্ড বিভাগসমূহ"
+        className="flex items-center gap-1.5 p-1.5 bg-gradient-to-b from-white to-blue-50/70 border border-blue-200/80 shadow-[0_6px_22px_-10px_rgba(15,30,61,0.16)] rounded-2xl overflow-x-auto scrollbar-none"
+      >
+        {(
+          [
+            { id: 'overview', label: 'সারাংশ ও মূল মেনু', icon: Layers },
+            {
+              id: 'central_control',
+              label: 'সেন্ট্রাল কন্ট্রোল',
+              icon: SlidersHorizontal,
+              count: pendingLeaveRequests.length + pendingRequisitionCount,
+            },
+            {
+              id: 'operations',
+              label: 'লাইভ উপস্থিতি ও ছুটি',
+              icon: Activity,
+              count: pendingLeaveRequests.length,
+            },
+            { id: 'academics', label: 'মার্ক ও শ্রেণি তদারকি', icon: FileCheck2 },
+            { id: 'security', label: 'নিরাপত্তা ও রেফারেল', icon: ShieldCheck },
+          ] as const
+        ).map((tab) => {
+          const TabIcon = tab.icon;
+          const isActive = adminSection === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setAdminSection(tab.id)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                isActive
+                  ? 'bg-[#0F1E3D] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <TabIcon className={`w-4 h-4 shrink-0 ${isActive ? 'text-amber-300' : 'text-slate-500'}`} />
+              <span>{tab.label}</span>
+              {'count' in tab && (tab.count ?? 0) > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold leading-none tabular-nums ${
+                    isActive ? 'bg-amber-400 text-slate-950' : 'bg-rose-600 text-white'
+                  }`}
+                >
+                  {toBengaliNumber(tab.count || 0)}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ================= CENTRAL CONTROL PANEL TAB ================= */}
+      {adminSection === 'central_control' && (
+        <CentralControlPanel
+          onSelectPreview={onSelectPreview}
+          onNavigate={onNavigate}
+          reviewerNameBn={reviewerNameBn}
+        />
       )}
 
-      {/* Invite-Only Access Security Policy & Identity Attribution */}
-      <div
-        data-testid="developer-device-lock-panel"
-        className={`rounded-2xl border p-4 sm:p-5 transition ${
-          isGlobalLockOn
-            ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
-            : 'bg-sky-50/80 border-sky-200 text-slate-900'
-        }`}
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
-                isGlobalLockOn ? 'bg-emerald-700 text-white' : 'bg-[#0F1E3D] text-amber-300'
-              }`}
-            >
-              {isGlobalLockOn ? <Lock className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
-            </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold font-serif">
-                  {isGlobalLockOn
-                    ? 'কঠোর ডিভাইস লক চালু (সব ইউজার ডিভাইস লক্ড)'
-                    : 'ইনভাইট-ভিত্তিক নিরাপদ প্রবেশাধিকার (ডিভাইস লক ছাড়াই নিরাপদ)'}
-                </h2>
-                <span
-                  data-testid="developer-device-lock-status"
-                  className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
-                    isGlobalLockOn
-                      ? 'bg-emerald-700 text-white border-emerald-800'
-                      : 'bg-emerald-700 text-white border-emerald-800'
-                  }`}
-                >
-                  {isGlobalLockOn ? 'LOCKED' : 'INVITE SECURED'}
-                </span>
-                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-white border border-slate-200 text-slate-700">
-                  ডেভেলপার: প্রিন্স_আকাশমেলা
-                </span>
-              </div>
-              <p className="text-xs opacity-90 leading-relaxed max-w-3xl">
-                {isGlobalLockOn
-                  ? 'বর্তমানে শিক্ষার্থী ও এমপ্লয়ীরা সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে—তারা সাইন আউট বা কমন লগিন পেজে ফিরতে পারবে না। (ইনভাইট লিংক চালু থাকায় চাইলে লক খুলে রাখতে পারেন।)'
-                  : 'বর্তমানে জোরপূর্বক স্মার্টফোন লক বন্ধ রয়েছে। নিচের রেফারেল লিংক জেনারেটর থেকে প্রত্যেকের নাম, রোল ও ইনডেক্স নম্বর দিয়ে আলাদা লিংক পাঠান—তিনি শুধু নিজের পাসওয়ার্ড সেট করে নিজ ড্যাশবোর্ডে কাজ করতে পারবেন।'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('staff_management')}
-              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
-            >
-              <Briefcase className="w-3.5 h-3.5 text-indigo-700" />
-              <span>স্টাফ ও আইডি তালিকা</span>
-            </button>
-            <button
-              type="button"
-              data-testid="developer-device-lock-toggle"
-              disabled={isTogglingLock}
-              onClick={handleToggleGlobalLock}
-              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs transition ${
-                isGlobalLockOn
-                  ? 'bg-amber-700 hover:bg-amber-800 text-white'
-                  : 'bg-slate-700 hover:bg-slate-800 text-white'
-              }`}
-            >
-              {isGlobalLockOn ? (
-                <>
-                  <Unlock className="w-3.5 h-3.5" />
-                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'ডিভাইস লক বন্ধ করুন'}</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'প্রয়োজনে ডিভাইস লক চালু করুন'}</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-        {lockControlFeedback && (
-          <div className="mt-3 px-3.5 py-2 rounded-lg bg-white/90 border border-current/20 text-xs font-semibold">
-            {lockControlFeedback}
-          </div>
-        )}
-      </div>
-
-      {/* Developer Core Data Verify & Confirm Global Read-Only Lock */}
-      <section
-        data-testid="developer-confirm-readonly-lock-panel"
-        className={`rounded-2xl border p-4 sm:p-5 transition space-y-3 ${
-          isDeveloperDataConfirmedLocked
-            ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
-            : 'bg-amber-50/75 border-amber-300 text-slate-900'
-        }`}
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
-                isDeveloperDataConfirmedLocked
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-[#0F1E3D] text-amber-300'
-              }`}
-            >
-              {isDeveloperDataConfirmedLocked ? (
-                <Lock className="w-5 h-5" />
-              ) : (
-                <Unlock className="w-5 h-5" />
-              )}
-            </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold font-serif">
-                  {isDeveloperDataConfirmedLocked
-                    ? 'তথ্য যাচাই ও চূড়ান্ত নিশ্চিতকৃত — সবার জন্য Read-Only সুরক্ষা চালু'
-                    : 'মূল তথ্য যাচাই ও চূড়ান্ত লক (Read-Only সুরক্ষা)'}
-                </h2>
-                <span
-                  data-testid="developer-confirm-readonly-status"
-                  className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
-                    isDeveloperDataConfirmedLocked
-                      ? 'bg-emerald-700 text-white border-emerald-800'
-                      : 'bg-amber-600 text-white border-amber-700'
-                  }`}
-                >
-                  {isDeveloperDataConfirmedLocked ? 'LOCKED (READ-ONLY)' : 'EDITABLE'}
-                </span>
-              </div>
-              <p className="text-xs opacity-90 leading-relaxed max-w-3xl">
-                {isDeveloperDataConfirmedLocked
-                  ? 'আপনি সকল মূল তথ্য সঠিক বলে নিশ্চিত করেছেন। এখন প্রিন্সিপাল, শিক্ষক ও অন্যান্যরা সব মূল তথ্য (শিক্ষার্থী, নম্বর, ফি, হাজিরা) শুধু দেখতে ও প্রিন্ট/PDF ডাউনলোড করতে পারবেন—কেউ পরিবর্তন করতে পারবে না। তবে ক্লাস শিক্ষকদের দৈনিক ৪-দফা চেকলিস্ট ও প্রতিদিনের ডাইরী সচল রয়েছে।'
-                  : 'ডেভেলপার হিসেবে সব তথ্য রিভাইজ করে সঠিক পেলে “সকল তথ্য সঠিক — Read-Only লক চালু করুন” বাটনে চাপ দিন। এরপর থেকে অন্য সবার জন্য মূল তথ্য এডিট বন্ধ হয়ে যাবে, শুধু দৈনিক ৪-দফা ক্লাস চেকলিস্ট, প্রতিদিনের ডাইরী ও প্রিন্ট/PDF সচল থাকবে।'}
-              </p>
-              {schoolInfo.developerDataConfirmedAt && (
-                <p className="text-[11px] opacity-80">
-                  সর্বশেষ নিশ্চিতকরণ:{' '}
-                  <strong>{schoolInfo.developerDataConfirmedBy || 'ডেভেলপার'}</strong> ·{' '}
-                  {new Date(schoolInfo.developerDataConfirmedAt).toLocaleString('bn-BD')}
+      {/* ================= OVERVIEW: CLEAN KPIs + CATEGORIZED CARD MENU ================= */}
+      {adminSection === 'overview' && (
+        <div className="space-y-8">
+          {/* 4-Card Summary KPI Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+            <div className="bg-gradient-to-br from-white via-white to-emerald-50/70 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-semibold text-slate-500">আজ উপস্থিত শিক্ষার্থী</p>
+                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
+                  {toBengaliNumber(totalStudentsPresentToday)} / {toBengaliNumber(totalStudents)}
                 </p>
-              )}
+                <p className="text-xs text-emerald-700 font-semibold tabular-nums">
+                  হার {toBengaliNumber(overallStudentAttendancePct)}% · বাকি {toBengaliNumber(totalStudentsAbsentOrPendingToday)} জন
+                </p>
+              </div>
+              <div className="w-11 h-11 rounded-xl bg-emerald-600/10 ring-1 ring-emerald-500/20 text-emerald-700 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-5 h-5" />
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="bg-gradient-to-br from-white via-white to-indigo-50/80 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-semibold text-slate-500">আজ উপস্থিত স্টাফ</p>
+                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
+                  {toBengaliNumber(presentCount)} / {toBengaliNumber(totalStaffCount)}
+                </p>
+                <p className="text-xs text-indigo-700 font-semibold tabular-nums">
+                  কর্মরত {toBengaliNumber(onDutyCount)} · অপেক্ষমান {toBengaliNumber(pendingCount)} জন
+                </p>
+              </div>
+              <div className="w-11 h-11 rounded-xl bg-indigo-600/10 ring-1 ring-indigo-500/20 text-indigo-700 flex items-center justify-center shrink-0">
+                <UserCheck className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="bg-gradient-to-br from-white via-white to-sky-50/80 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-semibold text-slate-500">প্রতিষ্ঠানের তথ্যভাণ্ডার</p>
+                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
+                  {toBengaliNumber(totalClasses)}টি শ্রেণি
+                </p>
+                <p className="text-xs text-sky-700 font-semibold tabular-nums">
+                  সিলেবাস {toBengaliNumber(totalSyllabi)} · প্রশ্নপত্র {toBengaliNumber(totalQuestionPapers)}
+                </p>
+              </div>
+              <div className="w-11 h-11 rounded-xl bg-sky-600/10 ring-1 ring-sky-500/20 text-sky-700 flex items-center justify-center shrink-0">
+                <BookOpen className="w-5 h-5" />
+              </div>
+            </div>
+
             <button
               type="button"
-              data-testid="developer-confirm-readonly-toggle"
-              disabled={isTogglingConfirmLock}
-              onClick={handleToggleDeveloperDataConfirmLock}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs transition ${
-                isDeveloperDataConfirmedLocked
-                  ? 'bg-amber-700 hover:bg-amber-800 text-white'
-                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+              onClick={openLeaveApprovalsSection}
+              className={`text-left rounded-2xl p-5 flex items-start justify-between gap-4 transition cursor-pointer shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] border ${
+                pendingLeaveRequests.length > 0
+                  ? 'bg-gradient-to-br from-white via-white to-rose-50/80 border-rose-200/80 hover:border-rose-300'
+                  : 'bg-gradient-to-br from-white via-white to-amber-50/80 border-blue-100/90 hover:border-amber-300'
               }`}
             >
-              {isDeveloperDataConfirmedLocked ? (
-                <>
-                  <Unlock className="w-3.5 h-3.5" />
-                  <span>
-                    {isTogglingConfirmLock
-                      ? 'আপডেট হচ্ছে...'
-                      : 'তথ্য এডিট পুনরায় সচল করুন (Unlock)'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>
-                    {isTogglingConfirmLock
-                      ? 'নিশ্চিত করা হচ্ছে...'
-                      : 'সকল তথ্য সঠিক — Read-Only লক চালু করুন'}
-                  </span>
-                </>
-              )}
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-semibold text-slate-500">আজকের কর্মঘণ্টা ও ছুটি</p>
+                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
+                  {formatWorkedDurationBn(todayTotalWorkedMinutes)}
+                </p>
+                <p
+                  className={`text-xs font-semibold tabular-nums ${
+                    pendingLeaveRequests.length > 0 ? 'text-rose-700' : 'text-amber-700'
+                  }`}
+                >
+                  অপেক্ষমান ছুটি: {toBengaliNumber(pendingLeaveRequests.length)}টি →
+                </p>
+              </div>
+              <div
+                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ring-1 ${
+                  pendingLeaveRequests.length > 0
+                    ? 'bg-rose-600/10 ring-rose-500/20 text-rose-700'
+                    : 'bg-amber-500/10 ring-amber-500/20 text-amber-700'
+                }`}
+              >
+                <Timer className="w-5 h-5" />
+              </div>
             </button>
           </div>
-        </div>
 
-        {confirmLockFeedback && (
-          <div
-            className={`px-3.5 py-2 rounded-lg border text-xs font-semibold ${
-              confirmLockFeedback.ok
-                ? 'bg-white/95 border-emerald-300 text-emerald-900'
-                : 'bg-rose-50 border-rose-300 text-rose-900'
-            }`}
-          >
-            {confirmLockFeedback.message}
+          {/* Grouped Category Action Cards Hub */}
+          <section className="space-y-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 font-serif">
+                  কার্যক্রম ও বিভাগসমূহ
+                </h2>
+                <p className="text-sm text-slate-500 mt-1">
+                  দ্রুত কাজ করার জন্য মূল মেনু ও বাটনগুলোকে লজিক্যাল ক্যাটাগরিতে সাজানো হয়েছে
+                </p>
+              </div>
+
+              {/* Interactive Category Filter Segmented Control */}
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto scrollbar-none shrink-0">
+                {(
+                  [
+                    { id: 'all', label: 'সকল বিভাগ' },
+                    { id: 'reports', label: 'রিপোর্ট ও অর্থ' },
+                    { id: 'management', label: 'ম্যানেজমেন্ট' },
+                    { id: 'academic', label: 'একাডেমিক' },
+                    { id: 'profile', label: 'প্রোফাইল' },
+                  ] as const
+                ).map((filterItem) => (
+                  <button
+                    key={filterItem.id}
+                    type="button"
+                    onClick={() => setActiveCategoryFilter(filterItem.id)}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                      activeCategoryFilter === filterItem.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {filterItem.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-8">
+              {visibleActionCategories.map((category) => {
+                const CatIcon = category.icon;
+                return (
+                  <div
+                    key={category.id}
+                    className="rounded-2xl border border-blue-100/90 bg-gradient-to-b from-blue-50/40 via-white to-slate-50/70 shadow-[0_8px_28px_-12px_rgba(15,30,61,0.14)] overflow-hidden"
+                  >
+                    <div className="bg-gradient-to-r from-[#0F1E3D] via-[#152B56] to-[#1D3B72] text-white px-5 py-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white/10 ring-1 ring-sky-300/30 text-amber-300 flex items-center justify-center shrink-0">
+                          <CatIcon className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-base sm:text-lg font-bold text-white font-serif truncate">
+                            {category.title}
+                          </h3>
+                          <p className="text-xs text-blue-100/80 truncate">{category.subtitle}</p>
+                        </div>
+                      </div>
+                      <span className="hidden sm:inline-block text-xs font-semibold text-sky-200 tabular-nums shrink-0">
+                        {toBengaliNumber(category.items.length)}টি টুল
+                      </span>
+                    </div>
+
+                    <div className="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+                      {category.items.map((item) => {
+                        const ItemIcon = item.icon;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={item.onClick}
+                            className="text-left bg-gradient-to-br from-white via-white to-blue-50/55 rounded-2xl border border-blue-100/90 p-5 shadow-[0_4px_16px_-6px_rgba(15,30,61,0.08)] hover:border-blue-300 hover:shadow-[0_12px_26px_-8px_rgba(29,59,114,0.20)] hover:-translate-y-0.5 transition-all duration-150 flex flex-col justify-between gap-4 cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div
+                                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-black/5 ${category.accentBg} ${category.accentText}`}
+                                >
+                                  <ItemIcon className="w-5 h-5" />
+                                </div>
+                                <span className="text-[11px] font-medium text-slate-400 pt-1 tabular-nums whitespace-nowrap">
+                                  {item.meta}
+                                </span>
+                              </div>
+                              <div>
+                                <h4 className="text-base font-bold text-[#0F1E3D] group-hover:text-blue-700 transition font-serif">
+                                  {item.title}
+                                </h4>
+                                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                                  {item.desc}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center text-xs font-bold text-blue-700 group-hover:translate-x-1 transition-transform duration-150">
+                              <span>প্রবেশ করুন</span>
+                              <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Student Performance Analytics Chart */}
+          <DashboardWidget onNavigate={onNavigate} />
+
+          {/* Role Preview Card Grid (Developer Exclusive) */}
+          {onSelectPreview && (
+            <section
+              data-testid="developer-dashboard-preview-launcher"
+              className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5"
+            >
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 font-serif flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-indigo-700 shrink-0" />
+                    <span>সকল ড্যাশবোর্ড লাইভ প্রিভিউ</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    লগ-আউট ছাড়াই প্রিন্সিপাল, উদ্যোক্তা, শিক্ষক, স্টাফ বা অভিভাবকের ভিউ পরীক্ষা করুন · অপেক্ষমান রিকুইজিশন: {toBengaliNumber(pendingRequisitionCount)}টি
+                  </p>
+                </div>
+                {pendingRequisitionCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectPreview('principal')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+                  >
+                    <span>রিকুইজিশন পরীক্ষা করুন</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {[
+                  { mode: 'principal' as const, label: 'প্রিন্সিপাল ড্যাশবোর্ড', sub: 'অনুমোদন ও তদারকি কেন্দ্র', icon: ShieldCheck },
+                  { mode: 'entrepreneur' as const, label: 'শিক্ষা উদ্যোক্তা', sub: 'উন্নয়ন ও বিনিয়োগ পোর্টাল', icon: TrendingUp },
+                  { mode: 'expat_entrepreneur' as const, label: 'প্রবাসী উদ্যোক্তা', sub: 'দূরবর্তী অগ্রগতি ভিউ', icon: Globe },
+                  { mode: 'teacher' as const, label: 'শিক্ষক ড্যাশবোর্ড', sub: 'হাজিরা, মার্ক ও জাদুর কাগজ', icon: BookOpen },
+                  { mode: 'employee' as const, label: 'অন্যান্য এমপ্লয়ী', sub: 'হিসাব ও দপ্তরী প্যানেল', icon: Briefcase },
+                  { mode: 'student' as const, label: 'অভিভাবক / শিক্ষার্থী', sub: 'ফলাফল ও গেটপাস ভিউ', icon: Users },
+                ].map((roleCard) => {
+                  const RoleIcon = roleCard.icon;
+                  return (
+                    <button
+                      key={roleCard.mode}
+                      type="button"
+                      onClick={() => onSelectPreview(roleCard.mode)}
+                      className="flex items-center gap-3.5 p-4 rounded-xl bg-slate-50/70 hover:bg-indigo-50/60 border border-slate-200 hover:border-indigo-200 text-left transition cursor-pointer group"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-700 group-hover:text-indigo-700 flex items-center justify-center shrink-0">
+                        <RoleIcon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate">{roleCard.label}</p>
+                        <p className="text-xs text-slate-500 truncate">{roleCard.sub}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Quick Security & Backup Footer Card */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <Database className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="font-bold text-slate-900 text-sm sm:text-base font-serif">
+                  ডাটাবেস নিরাপত্তা ও ব্যাকআপ
+                </h4>
+                <p className="text-xs text-slate-500 leading-relaxed max-w-2xl">
+                  প্রতি সপ্তাহ বা পরীক্ষার পর ব্যাকআপ ফাইল ডাউনলোড করে সংরক্ষণ করুন এবং প্রতিষ্ঠানের লোগো ও স্বাক্ষর আপডেট রাখতে সেটিংস ব্যবহার করুন।
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={openSecurityInviteSection}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+              >
+                <Link2 className="w-4 h-4 text-indigo-700" />
+                <span>রেফারেল ও লক সেটিংস</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer whitespace-nowrap"
+              >
+                <Settings className="w-4 h-4 text-amber-300" />
+                <span>সেটিংস ও স্বাক্ষর</span>
+              </button>
+            </div>
           </div>
-        )}
-      </section>
+        </div>
+      )}
 
-      {/* Admin/Developer Permission Control for Guardian Roadmap Exam Results */}
-      <GuardianRoadmapResultPermissionCard />
+      {/* ================= SECURITY & REFERRAL LINKS TAB ================= */}
+      {adminSection === 'security' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
 
-      {/* Directly Accessible Referral / Personal Invite Signup Link Generator on Signed-In Official Dashboard */}
-      <InviteLinkManager staffAccountsOverride={staffAccounts} />
+            {/* Card 1: Device Lock Policy */}
+            <div
+              data-testid="developer-device-lock-panel"
+              className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between gap-5"
+            >
+              <div className="flex items-start gap-4">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    isGlobalLockOn
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-sky-50 text-sky-700'
+                  }`}
+                >
+                  {isGlobalLockOn ? <Lock className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      data-testid="developer-device-lock-status"
+                      className={`font-bold ${
+                        isGlobalLockOn ? 'text-emerald-700' : 'text-sky-700'
+                      }`}
+                    >
+                      {isGlobalLockOn ? 'LOCKED' : 'INVITE SECURED'}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="text-slate-500">ডেভেলপার: প্রিন্স_আকাশমেলা</span>
+                  </div>
+                  <h2 className="text-base font-bold font-serif text-slate-900">
+                    {isGlobalLockOn
+                      ? 'কঠোর ডিভাইস লক চালু'
+                      : 'ইনভাইট-ভিত্তিক নিরাপদ প্রবেশাধিকার'}
+                  </h2>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {isGlobalLockOn
+                      ? 'শিক্ষার্থী ও এমপ্লয়ীরা সাইন ইন করলেই ড্যাশবোর্ড লক থাকবে—তারা সাইন আউট বা কমন লগিন পেজে ফিরতে পারবে না।'
+                      : 'জোরপূর্বক স্মার্টফোন লক বন্ধ রয়েছে। নিচের রেফারেল লিংক থেকে প্রত্যেকের নাম, রোল ও ইনডেক্স দিয়ে আলাদা লিংক পাঠিয়ে নিরাপদে ব্যবহার করা যাবে।'}
+                  </p>
+                </div>
+              </div>
 
-      {/* Live Real-Time Operations Dashboard: Student Attendance by Class + 9-Designation Staff Tracking */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('staff_management')}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Briefcase className="w-3.5 h-3.5 text-indigo-700" />
+                  <span>স্টাফ ও আইডি তালিকা</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="developer-device-lock-toggle"
+                  disabled={isTogglingLock}
+                  onClick={handleToggleGlobalLock}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
+                    isGlobalLockOn
+                      ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      : 'bg-[#0F1E3D] hover:bg-slate-800 text-white'
+                  }`}
+                >
+                  {isGlobalLockOn ? (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'ডিভাইস লক বন্ধ করুন'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>{isTogglingLock ? 'আপডেট হচ্ছে...' : 'ডিভাইস লক চালু করুন'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              {lockControlFeedback && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800">
+                  {lockControlFeedback}
+                </div>
+              )}
+            </div>
+
+            {/* Card 2: Read-Only Confirm Lock */}
+            <section
+              data-testid="developer-confirm-readonly-lock-panel"
+              className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between gap-5"
+            >
+              <div className="flex items-start gap-4">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    isDeveloperDataConfirmedLocked
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {isDeveloperDataConfirmedLocked ? (
+                    <Lock className="w-5 h-5" />
+                  ) : (
+                    <Unlock className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      data-testid="developer-confirm-readonly-status"
+                      className={`font-bold ${
+                        isDeveloperDataConfirmedLocked ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {isDeveloperDataConfirmedLocked ? 'LOCKED (READ-ONLY)' : 'EDITABLE'}
+                    </span>
+                    {schoolInfo.developerDataConfirmedAt && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="text-slate-500">
+                          {schoolInfo.developerDataConfirmedBy || 'ডেভেলপার'} ·{' '}
+                          {new Date(schoolInfo.developerDataConfirmedAt).toLocaleString('bn-BD')}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <h2 className="text-base font-bold font-serif text-slate-900">
+                    {isDeveloperDataConfirmedLocked
+                      ? 'সবার জন্য Read-Only সুরক্ষা চালু'
+                      : 'মূল তথ্য যাচাই ও Read-Only লক'}
+                  </h2>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {isDeveloperDataConfirmedLocked
+                      ? 'প্রিন্সিপাল, শিক্ষক ও অন্যান্যরা মূল তথ্য শুধু দেখতে ও প্রিন্ট করতে পারবেন—দৈনিক ৪-দফা চেকলিস্ট ও ডাইরী সচল রয়েছে।'
+                      : 'সব মূল তথ্য যাচাই করে সঠিক পেলে Read-Only লক চালু করুন; এতে অন্য সবার এডিট বন্ধ থাকবে, শুধু দৈনিক চেকলিস্ট ও প্রিন্ট সচল থাকবে।'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  data-testid="developer-confirm-readonly-toggle"
+                  disabled={isTogglingConfirmLock}
+                  onClick={handleToggleDeveloperDataConfirmLock}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
+                    isDeveloperDataConfirmedLocked
+                      ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                      : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  }`}
+                >
+                  {isDeveloperDataConfirmedLocked ? (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>{isTogglingConfirmLock ? 'আপডেট হচ্ছে...' : 'এডিট পুনরায় সচল করুন'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>
+                        {isTogglingConfirmLock
+                          ? 'নিশ্চিত করা হচ্ছে...'
+                          : 'Read-Only লক চালু করুন'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+              {confirmLockFeedback && (
+                <div
+                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
+                    confirmLockFeedback.ok
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  {confirmLockFeedback.message}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Admin/Developer Permission Control for Guardian Roadmap Exam Results */}
+          <GuardianRoadmapResultPermissionCard />
+
+          {/* Directly Accessible Referral / Personal Invite Signup Link Generator */}
+          <InviteLinkManager staffAccountsOverride={staffAccounts} />
+        </div>
+      )}
+
+      {/* ================= LIVE OPERATIONS: ATTENDANCE & LEAVES TAB ================= */}
+      {adminSection === 'operations' && (
       <section
         aria-label="লাইভ রিয়েলটাইম উপস্থিতি ও কর্মঘণ্টা ড্যাশবোর্ড"
-        className="space-y-5"
+        className="space-y-6"
       >
         {/* Top Real-Time Control Header & Live Clock */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="p-2.5 bg-[#0F1E3D] text-amber-300 rounded-lg shrink-0">
+        <div className="bg-gradient-to-br from-[#081326] via-[#0F244A] to-[#1A3973] text-white rounded-2xl border border-sky-400/20 shadow-[0_10px_28px_-10px_rgba(15,30,61,0.40)] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="p-2.5 bg-white/10 ring-1 ring-sky-300/30 text-amber-300 rounded-xl shrink-0">
               <Activity className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 font-serif">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-base sm:text-lg font-bold text-white font-serif">
                   লাইভ রিয়েল-টাইম উপস্থিতি ও স্টাফ কর্মঘণ্টা ড্যাশবোর্ড
                 </h2>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 text-emerald-300 text-[11px] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   লাইভ সিঙ্ক
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-1 tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="text-xs text-blue-100/85 mt-1 tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>তারিখ: {toBengaliNumber(todayIso)}</span>
                 <span>·</span>
-                <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
-                  <Database className="w-3.5 h-3.5 text-teal-700" />
+                <span className="inline-flex items-center gap-1 text-white/95 font-medium">
+                  <Database className="w-3.5 h-3.5 text-sky-300" />
                   স্থায়ী ডাটাবেজ:{' '}
                   {cloudUser?.emailVerified && cloudConnectionStatus === 'connected'
                     ? 'সার্ভার + ক্লাউড সংরক্ষিত'
@@ -1286,7 +1681,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="px-3 py-1.5 rounded-lg bg-slate-900 text-amber-300 text-xs font-bold tabular-nums flex items-center gap-1.5 whitespace-nowrap">
+            <div className="px-3 py-1.5 rounded-lg bg-white/10 ring-1 ring-sky-300/25 text-amber-300 text-xs font-bold tabular-nums flex items-center gap-1.5 whitespace-nowrap backdrop-blur-xs">
               <Clock className="w-3.5 h-3.5" />
               <span>{liveClockBn}</span>
             </div>
@@ -1296,14 +1691,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={handleToggleStaffVoice}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 ${
                 staffVoiceEnabled
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-emerald-500/20 text-emerald-100 border-emerald-400/40 hover:bg-emerald-500/30'
+                  : 'bg-white/10 text-blue-100 border-white/20 hover:bg-white/20'
               }`}
             >
               {staffVoiceEnabled ? (
-                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+                <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+                <VolumeX className="w-3.5 h-3.5 text-blue-200" />
               )}
               {staffVoiceEnabled ? 'ভয়েস ঘোষণা চালু' : 'ভয়েস মিউট'}
             </button>
@@ -1317,13 +1712,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               aria-label={`ছুটির অনুমোদন (${toBengaliNumber(pendingLeaveRequests.length)}টি অপেক্ষমান)`}
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                 pendingLeaveRequests.length > 0
-                  ? 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100 shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300 shadow-xs'
+                  : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
               }`}
             >
               <CalendarCheck
                 className={`w-3.5 h-3.5 ${
-                  pendingLeaveRequests.length > 0 ? 'text-amber-700' : 'text-teal-700'
+                  pendingLeaveRequests.length > 0 ? 'text-slate-900' : 'text-sky-300'
                 }`}
               />
               <span>ছুটির অনুমোদন</span>
@@ -1333,7 +1728,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>{toBengaliNumber(pendingLeaveRequests.length)} নতুন</span>
                 </span>
               ) : (
-                <span className="text-[11px] text-slate-500">(০)</span>
+                <span className="text-[11px] text-blue-200">(০)</span>
               )}
             </button>
 
@@ -1341,9 +1736,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={isVoicePlaying ? () => stopBengaliSpeech() : handlePlayStaffMessageNow}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0F1E3D] hover:bg-slate-800 text-white transition cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                <BellRing className="w-3.5 h-3.5 text-amber-300" />
+                <BellRing className="w-3.5 h-3.5 text-slate-900" />
                 {isVoicePlaying ? 'শোনা বন্ধ করুন' : 'ঘোষণা শুনুন'}
               </button>
             )}
@@ -1351,56 +1746,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Live 4-KPI Summary Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-gradient-to-br from-white via-white to-emerald-50/70 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-500">আজ উপস্থিত শিক্ষার্থী</div>
-              <div className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+              <div className="text-xs font-semibold text-slate-500">আজ উপস্থিত শিক্ষার্থী</div>
+              <div className="text-xl font-bold text-[#0F1E3D] tabular-nums mt-0.5 font-serif">
                 {toBengaliNumber(totalStudentsPresentToday)} / {toBengaliNumber(totalStudents)} জন
               </div>
               <div className="text-[11px] text-emerald-700 font-semibold tabular-nums mt-0.5">
-                হার: {toBengaliNumber(overallStudentAttendancePct)}% · অনুপস্থিত/বাকি {toBengaliNumber(totalStudentsAbsentOrPendingToday)} জন
+                হার: {toBengaliNumber(overallStudentAttendancePct)}% · বাকি {toBengaliNumber(totalStudentsAbsentOrPendingToday)} জন
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-700 shrink-0">
+            <div className="p-2.5 rounded-xl bg-emerald-600/10 ring-1 ring-emerald-500/20 text-emerald-700 shrink-0">
               <GraduationCap className="w-5 h-5" />
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="bg-gradient-to-br from-white via-white to-indigo-50/75 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-500">আজ উপস্থিত স্টাফ (১–৮ ক্যাটাগরি)</div>
-              <div className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+              <div className="text-xs font-semibold text-slate-500">আজ উপস্থিত স্টাফ (১–৮ ক্যাটাগরি)</div>
+              <div className="text-xl font-bold text-[#0F1E3D] tabular-nums mt-0.5 font-serif">
                 {toBengaliNumber(presentCount)} / {toBengaliNumber(totalStaffCount)} জন
               </div>
-              <div className="text-[11px] text-amber-800 font-semibold tabular-nums mt-0.5">
+              <div className="text-[11px] text-amber-700 font-semibold tabular-nums mt-0.5">
                 অপেক্ষমান: {toBengaliNumber(pendingCount)} জন
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-indigo-50 text-[#0F1E3D] shrink-0">
+            <div className="p-2.5 rounded-xl bg-indigo-600/10 ring-1 ring-indigo-500/20 text-indigo-700 shrink-0">
               <UserCheck className="w-5 h-5" />
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="bg-gradient-to-br from-white via-white to-sky-50/75 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-500">দায়িত্বে কর্মরত ও প্রস্থান</div>
-              <div className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">
+              <div className="text-xs font-semibold text-slate-500">দায়িত্বে কর্মরত ও প্রস্থান</div>
+              <div className="text-xl font-bold text-[#0F1E3D] tabular-nums mt-0.5 font-serif">
                 কর্মরত {toBengaliNumber(onDutyCount)} · প্রস্থান {toBengaliNumber(checkedOutCount)}
               </div>
-              <div className="text-[11px] text-slate-600 font-medium tabular-nums mt-0.5">
+              <div className="text-[11px] text-sky-700 font-semibold tabular-nums mt-0.5">
                 গেটপাস স্ক্যান আজ: {toBengaliNumber(todayStudentScanCount)} বার
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-teal-50 text-teal-800 shrink-0">
+            <div className="p-2.5 rounded-xl bg-sky-600/10 ring-1 ring-sky-500/20 text-sky-700 shrink-0">
               <Users className="w-5 h-5" />
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="bg-gradient-to-br from-white via-white to-amber-50/75 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-500">আজকের মোট স্টাফ কর্মঘণ্টা</div>
-              <div className="text-xl font-bold text-[#0F1E3D] tabular-nums mt-0.5">
+              <div className="text-xs font-semibold text-slate-500">আজকের মোট স্টাফ কর্মঘণ্টা</div>
+              <div className="text-xl font-bold text-[#0F1E3D] tabular-nums mt-0.5 font-serif">
                 {formatWorkedDurationBn(todayTotalWorkedMinutes)}
               </div>
               <div className="text-[11px] text-slate-600 font-medium tabular-nums mt-0.5">
@@ -1472,14 +1867,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
 
         {/* Section A: Class-by-Class Live Student Attendance */}
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="p-4 sm:px-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="bg-white rounded-2xl border border-blue-100/90 shadow-[0_8px_26px_-10px_rgba(15,30,61,0.14)] overflow-hidden">
+          <div className="p-4 sm:px-6 bg-gradient-to-r from-[#0F1E3D] via-[#152B56] to-[#1D3B72] text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-teal-700" />
+              <h3 className="text-sm sm:text-base font-bold text-white font-serif flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-amber-300" />
                 <span>ক্লাস অনুযায়ী লাইভ শিক্ষার্থী উপস্থিতি</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <p className="text-xs text-blue-100/80 mt-0.5 tabular-nums">
                 ডিজিটাল গেটপাস স্ক্যান ও শ্রেণিভিত্তিক দৈনিক হাজিরা স্বয়ংক্রিয়ভাবে সমন্বিত (মোট উপস্থিত {toBengaliNumber(totalStudentsPresentToday)} জন, বিলম্ব {toBengaliNumber(totalStudentsLateToday)} জন)
               </p>
             </div>
@@ -1487,7 +1882,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('attendance')}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap"
               >
                 শ্রেণি হাজিরা এন্ট্রি
               </button>
@@ -1637,25 +2032,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Section A1.5: Live Teacher Mark-Entry Progress & Principal Approval Lock */}
-        <MarkApprovalProgressSection
-          isPrincipal={false}
-          reviewerNameBn={reviewerNameBn}
-          onNavigate={onNavigate}
-        />
-
-        {/* Section A2: School-Wide Jadur Kagoj, Lesson Evaluation & Shared Targets */}
-        <PrincipalClassroomMonitorSection reviewerNameBn={reviewerNameBn || 'প্রিন্সিপাল / কর্তৃপক্ষ'} />
-
         {/* Section B: 9-Designation Teacher & Staff Real-Time Entry, Exit & Work Duration Board */}
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="p-4 sm:px-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="bg-white rounded-2xl border border-blue-100/90 shadow-[0_8px_26px_-10px_rgba(15,30,61,0.14)] overflow-hidden">
+          <div className="p-4 sm:px-6 bg-gradient-to-r from-[#0F1E3D] via-[#152B56] to-[#1D3B72] text-white flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif flex items-center gap-2">
-                <Briefcase className="w-4 h-4 text-[#0F1E3D]" />
+              <h3 className="text-sm sm:text-base font-bold text-white font-serif flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-amber-300" />
                 <span>ক্যাটাগরি অনুযায়ী শিক্ষক ও কর্মচারী উপস্থিতি (১–৮) — প্রবেশ, প্রস্থান ও মোট কর্মঘণ্টা</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <p className="text-xs text-blue-100/80 mt-0.5 tabular-nums">
                 প্রতিটি স্টাফের প্রবেশ ও প্রস্থানের সময় এবং চলমান/মোট কাজের সময় স্বয়ংক্রিয়ভাবে হিসাব হয়ে স্থায়ী ডাটাবেজে সংরক্ষিত থাকে
               </p>
             </div>
@@ -1942,15 +2327,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* Section C: Principal Leave Approval & Decision Queue */}
         <div
           id="principal-leave-approvals"
-          className={`bg-white rounded-xl border overflow-hidden scroll-mt-4 ${
-            pendingLeaveRequests.length > 0 ? 'border-amber-300 shadow-xs' : 'border-slate-200'
+          className={`bg-white rounded-2xl border overflow-hidden scroll-mt-4 shadow-[0_8px_26px_-10px_rgba(15,30,61,0.14)] ${
+            pendingLeaveRequests.length > 0 ? 'border-amber-300' : 'border-blue-100/90'
           }`}
         >
-          <div className="p-4 sm:px-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="p-4 sm:px-6 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-white border-b border-blue-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif flex items-center gap-2">
-                  <CalendarCheck className="w-4 h-4 text-teal-700 shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold text-[#0F1E3D] font-serif flex items-center gap-2">
+                  <CalendarCheck className="w-4 h-4 text-blue-700 shrink-0" />
                   <span>কর্মচারী ও শিক্ষকদের ছুটির আবেদন ও প্রিন্সিপাল অনুমোদন</span>
                 </h3>
                 {pendingLeaveRequests.length > 0 ? (
@@ -2212,127 +2597,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </section>
+      )}
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3.5">
-          <div className="p-3 bg-blue-50 text-blue-700 rounded-xl">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-medium">নিবন্ধিত শিক্ষার্থী</div>
-            <div className="text-2xl font-bold text-slate-900 font-serif">
-              {toBengaliNumber(totalStudents)} জন
-            </div>
-          </div>
+      {/* ================= ACADEMICS: MARKS & CLASSROOM MONITOR TAB ================= */}
+      {adminSection === 'academics' && (
+        <div className="space-y-6">
+          <MarkApprovalProgressSection
+            isPrincipal={false}
+            reviewerNameBn={reviewerNameBn}
+            onNavigate={onNavigate}
+          />
+          <PrincipalClassroomMonitorSection reviewerNameBn={reviewerNameBn || 'প্রিন্সিপাল / কর্তৃপক্ষ'} />
         </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3.5">
-          <div className="p-3 bg-indigo-50 text-indigo-700 rounded-xl">
-            <GraduationCap className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-medium">মোট শ্রেণি</div>
-            <div className="text-2xl font-bold text-slate-900 font-serif">
-              {toBengaliNumber(totalClasses)}টি
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3.5">
-          <div className="p-3 bg-purple-50 text-purple-700 rounded-xl">
-            <BookOpen className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-medium">নির্ধারিত সিলেবাস</div>
-            <div className="text-2xl font-bold text-slate-900 font-serif">
-              {toBengaliNumber(totalSyllabi)}টি
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center space-x-3.5">
-          <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl">
-            <HelpCircle className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-medium">তৈরিকৃত প্রশ্নপত্র</div>
-            <div className="text-2xl font-bold text-slate-900 font-serif">
-              {toBengaliNumber(totalQuestionPapers)}টি
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Student Performance Trends Widget (Recharts) */}
-      <DashboardWidget onNavigate={onNavigate} />
-
-      {/* Main Core Modules Grid */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-slate-900 font-serif flex items-center">
-            <Award className="w-5 h-5 mr-2 text-indigo-600" />
-            প্রধান কার্যাবলি ও ফিচারসমূহ
-          </h2>
-          <span className="text-xs text-slate-500">ডেস্কটপ ও মোবাইল উভয় প্লাটফর্মেই সমান উপযোগী</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {quickActions.map((action) => {
-            const Icon = action.icon;
-            return (
-              <div
-                key={action.id}
-                onClick={() => onNavigate(action.id)}
-                className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:shadow-md hover:border-indigo-300 transition cursor-pointer flex flex-col justify-between group"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div className={`p-2.5 rounded-xl ${action.color} shadow-sm`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {action.badge}
-                    </span>
-                  </div>
-                  <h3 className="font-bold text-base text-slate-900 group-hover:text-indigo-600 transition font-serif">
-                    {action.title}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{action.desc}</p>
-                </div>
-
-                <div className="pt-4 mt-2 flex items-center text-xs font-bold text-indigo-600 group-hover:translate-x-1 transition">
-                  প্রবেশ করুন <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Database Security & How-to Box */}
-      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl p-5 border border-emerald-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-start space-x-3.5">
-          <div className="p-2.5 bg-emerald-600 text-white rounded-xl flex-shrink-0">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <div>
-            <h4 className="font-bold text-emerald-950 text-sm">
-              ডাটাবেসের নিরাপত্তা ও স্বয়ংক্রিয় ব্যাকআপ ব্যবস্থা
-            </h4>
-            <p className="text-xs text-emerald-800 mt-0.5">
-              সকল ডাটা অফলাইনে সম্পূর্ণ নিরাপদে সংরক্ষিত থাকে। প্রতি সপ্তাহ বা পরীক্ষার পর &quot;ব্যাকআপ ডাউনলোড&quot; বাটনে ক্লিক করে ব্যাকআপ ফাইলটি সংরক্ষণ করে রাখুন।
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={onOpenSettings}
-          className="whitespace-nowrap px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition"
-        >
-          সেটিংস ও স্বাক্ষর কনফিগার করুন
-        </button>
-      </div>
+      )}
     </div>
   );
 };

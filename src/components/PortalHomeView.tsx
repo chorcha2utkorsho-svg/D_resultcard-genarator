@@ -434,8 +434,8 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3 lg:gap-5">
           {/* Zone 1: Academy Wordmark */}
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-            <div className="bg-white p-1 rounded-full border border-stone-200 shadow-xs shrink-0">
-              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={36} />
+            <div className="w-[44px] h-[44px] shrink-0 flex items-center justify-center">
+              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={44} />
             </div>
             <span className="font-serif font-bold text-sm sm:text-base lg:text-lg text-[#0F1E3D] tracking-tight whitespace-nowrap">
               {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}

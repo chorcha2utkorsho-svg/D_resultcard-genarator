@@ -286,35 +286,39 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({
   return (
     <div className="space-y-6">
       {/* Non-print control bar */}
-      <div className="no-print bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 mb-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 font-serif flex items-center">
-              <TableProperties className="w-5 h-5 mr-2 text-indigo-600" />
-              ট্যাবুল্যাশন শিট (Tabulation Sheet)
-            </h2>
-            <p className="text-xs text-slate-500">
-              সকল শিক্ষার্থীর বিষয়ভিত্তিক নম্বর, সর্বমোট নম্বর, জিপিএ ও মেধাক্রমের পূর্ণাঙ্গ মাস্টার শিট।
-            </p>
+      <div className="no-print bg-white rounded-2xl border border-blue-200/80 shadow-[0_10px_28px_-12px_rgba(15,30,61,0.2)] overflow-hidden">
+        <div className="bg-gradient-to-br from-[#081326] via-[#0F244A] to-[#193870] text-white px-5 py-4 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-white/10 ring-1 ring-sky-300/25 text-amber-300 shrink-0">
+              <TableProperties className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-white font-serif tracking-tight">
+                ট্যাবুল্যাশন শিট (Tabulation Sheet)
+              </h2>
+              <p className="text-xs text-blue-100/85 mt-0.5">
+                সকল শিক্ষার্থীর বিষয়ভিত্তিক নম্বর, সর্বমোট নম্বর, জিপিএ ও মেধাক্রমের পূর্ণাঙ্গ মাস্টার শিট।
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleExportPDF}
               disabled={isExportingPdf || classResults.length === 0}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border shadow-xs transition border-indigo-600 bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border shadow-xs transition border-sky-400/50 bg-sky-500/25 hover:bg-sky-500/40 text-white disabled:opacity-50 cursor-pointer backdrop-blur-xs"
               title="ট্যাবুল্যাশন শিট হাই-কোয়ালিটি PDF ফরম্যাটে ডাউনলোড করুন"
             >
               {isExportingPdf ? (
                 <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
               ) : (
-                <Download className="w-4 h-4 mr-1.5" />
+                <Download className="w-4 h-4 mr-1.5 text-sky-200" />
               )}
               PDF ডাউনলোড
             </button>
             <button
               onClick={handleExportExcel}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border shadow-xs transition border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold border shadow-xs transition border-emerald-400/60 bg-emerald-500/85 hover:bg-emerald-500 text-white cursor-pointer"
               title="মাইক্রোসফট এক্সেল (.xlsx) ফরম্যাটে ডাউনলোড করুন"
             >
               <FileSpreadsheet className="w-4 h-4 mr-1.5" />
@@ -322,31 +326,33 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({
             </button>
             <button
               onClick={handleExportCSV}
-              className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border shadow-xs transition border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+              className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border shadow-xs transition border-white/25 bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               title="সাধারণ CSV ফরম্যাটে ডাউনলোড করুন"
             >
-              <Download className="w-4 h-4 mr-1.5 text-slate-600" />
+              <Download className="w-4 h-4 mr-1.5 text-blue-200" />
               CSV ফাইল
             </button>
             {onNavigate && (
               <button
                 onClick={() => onNavigate('subjects')}
-                className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 shadow-xs transition cursor-pointer"
+                className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 shadow-xs transition cursor-pointer"
                 title="শ্রেণির বিষয়সমূহ পরিচালনা বা নতুন বিষয় যোগ করুন"
               >
-                <BookMarked className="w-4 h-4 mr-1.5 text-indigo-600" />
+                <BookMarked className="w-4 h-4 mr-1.5 text-amber-300" />
                 বিষয় ব্যবস্থাপনা
               </button>
             )}
             <button
               onClick={handlePrint}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition bg-slate-800 hover:bg-slate-900 text-white cursor-pointer"
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer"
             >
-              <Printer className="w-4 h-4 mr-1.5" />
+              <Printer className="w-4 h-4 mr-1.5 text-slate-900" />
               প্রিন্ট করুন
             </button>
           </div>
         </div>
+
+        <div className="bg-gradient-to-br from-slate-50/80 to-blue-50/60 p-4 sm:p-5">
 
         {/* Non-blocking Print & Verification Status Banner */}
         <div
@@ -440,7 +446,7 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({
             <select
               value={selectedSection}
               onChange={(e) => setSelectedSection(e.target.value)}
-              className="w-full text-sm font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none"
+              className="w-full text-sm font-medium border border-blue-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/40"
             >
               <option value="">সকল শাখা</option>
               <option value="ক">ক শাখা</option>
@@ -448,12 +454,13 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({
             </select>
           </div>
         </div>
+        </div>
       </div>
 
       {/* TABULATION SHEET PRINTABLE CANVAS */}
       <div
         id="tabulation-sheet-printable"
-        className="printable-area bg-white p-6 rounded-xl border border-slate-300 shadow-sm overflow-x-auto text-black"
+        className="printable-area bg-white p-6 rounded-2xl border border-blue-200/80 ring-1 ring-blue-100/80 shadow-[0_10px_32px_-10px_rgba(15,30,61,0.16)] print:shadow-none print:ring-0 print:rounded-none print:border-slate-300 overflow-x-auto text-black"
       >
         {/* School Header */}
         <div className="text-center pb-4 border-b-2 border-black mb-4 flex items-center justify-between">

@@ -37,6 +37,7 @@ import {
   Link2,
   Heart,
   TrendingUp,
+  ChevronDown,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
@@ -115,6 +116,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           : 0)
       : 0;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openNavGroup, setOpenNavGroup] = useState<string | null>(null);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [showOfficeUnlockModal, setShowOfficeUnlockModal] = useState(false);
   const [officeUnlockPin, setOfficeUnlockPin] = useState('');
@@ -124,6 +127,23 @@ export const Navbar: React.FC<NavbarProps> = ({
     count: 0,
     timer: null,
   });
+
+  React.useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (desktopNavRef.current && !desktopNavRef.current.contains(e.target as Node)) {
+        setOpenNavGroup(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenNavGroup(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
 
   const handleLockedIndicatorTap = () => {
     if (!onAdminUnlockDevice) return;
@@ -323,6 +343,58 @@ export const Navbar: React.FC<NavbarProps> = ({
       ? effectiveEmployeeNavItems
       : studentNavItems;
 
+  const isGroupedOfficialNav = session.role === 'official' && !isExpatInvestor;
+
+  const officialNavGroups = React.useMemo(() => {
+    const byId = new Map(effectiveOfficialNavItems.map((it) => [it.id, it]));
+    const pick = (ids: string[]) => ids.map((id) => byId.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+    return [
+      {
+        id: 'reports',
+        label: 'রিপোর্ট ও অর্থ',
+        icon: TrendingUp,
+        items: pick(['executive_overview', 'daily_report', 'fees', 'defaulters', 'tabulation', 'attendance']),
+      },
+      {
+        id: 'academic',
+        label: 'একাডেমিক ও পরীক্ষা',
+        icon: BookOpen,
+        items: pick([
+          'marks_entry',
+          'results',
+          'final_merit_slip',
+          'admit_card',
+          'seat_plan',
+          'party_badge',
+          'syllabus',
+          'question_papers',
+          'notes',
+          'digital_library',
+        ]),
+      },
+      {
+        id: 'management',
+        label: 'ম্যানেজমেন্ট',
+        icon: Briefcase,
+        items: pick([
+          'students',
+          'staff_management',
+          'invite_links',
+          'subjects',
+          'calendar',
+          'digital_security',
+          'bulk_upload',
+        ]),
+      },
+      {
+        id: 'profile',
+        label: 'প্রোফাইল ও যোগাযোগ',
+        icon: User,
+        items: pick(['my_dashboard', 'staff_profiles', 'my_children', 'notice_board', 'sms']),
+      },
+    ].filter((g) => g.items.length > 0);
+  }, [effectiveOfficialNavItems]);
+
   const headerThemeClass =
     session.role === 'official'
       ? 'bg-gradient-to-r from-[#0B1733] via-indigo-950 to-blue-950 border-indigo-700/50'
@@ -356,8 +428,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center justify-between h-16 sm:h-20 gap-3">
           {/* Logo & School Title */}
           <div className="flex items-center space-x-3 cursor-pointer min-w-0" onClick={() => setCurrentTab('dashboard')}>
-            <div className="bg-white p-1 rounded-full shadow-md shrink-0">
-              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={40} />
+            <div className="w-[48px] h-[48px] shrink-0 flex items-center justify-center">
+              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={48} variant="dark-header" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center space-x-2">
@@ -516,35 +588,178 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Desktop Navigation Links (Role-Scoped) */}
-        <nav className="hidden lg:flex space-x-1 pb-2 pt-1 border-t border-white/10 overflow-x-auto scrollbar-none">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentTab === item.id;
-            const showLeaveBadge =
-              pendingLeaveCount > 0 && (item.id === 'dashboard' || item.id === 'staff_management');
-            return (
+        <nav
+          ref={desktopNavRef}
+          className={`hidden lg:flex items-center gap-1.5 pb-2.5 pt-1.5 border-t border-white/10 ${
+            isGroupedOfficialNav ? 'flex-wrap' : 'overflow-x-auto scrollbar-none'
+          }`}
+        >
+          {isGroupedOfficialNav ? (
+            <>
+              {(() => {
+                const dashItem = effectiveOfficialNavItems.find((i) => i.id === 'dashboard');
+                if (!dashItem) return null;
+                const DashIcon = dashItem.icon;
+                const isDashActive = currentTab === 'dashboard';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentTab('dashboard');
+                      setOpenNavGroup(null);
+                    }}
+                    className={`inline-flex items-center px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      isDashActive
+                        ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
+                        : 'text-slate-100 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <DashIcon className={`w-4 h-4 mr-2 ${isDashActive ? 'text-slate-950' : 'text-amber-300'}`} />
+                    <span>{dashItem.label}</span>
+                    {pendingLeaveCount > 0 && (
+                      <span
+                        aria-label={`${toBengaliNumber(pendingLeaveCount)}টি অপেক্ষমান ছুটির আবেদন`}
+                        className="ml-2 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums"
+                      >
+                        {toBengaliNumber(pendingLeaveCount)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+
+              {officialNavGroups.map((group) => {
+                const GroupIcon = group.icon;
+                const isOpen = openNavGroup === group.id;
+                const hasActiveChild = group.items.some((i) => i.id === currentTab);
+                const groupHasLeaveBadge =
+                  pendingLeaveCount > 0 && group.items.some((i) => i.id === 'staff_management');
+
+                return (
+                  <div key={group.id} className="relative">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenNavGroup(isOpen ? null : group.id)}
+                      className={`inline-flex items-center px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        hasActiveChild
+                          ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
+                          : isOpen
+                          ? 'bg-white/15 text-white'
+                          : 'text-slate-100 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      <GroupIcon
+                        className={`w-4 h-4 mr-2 ${hasActiveChild ? 'text-slate-950' : 'text-amber-300/90'}`}
+                      />
+                      <span>{group.label}</span>
+                      {groupHasLeaveBadge && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                          {toBengaliNumber(pendingLeaveCount)}
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 ml-1.5 transition-transform duration-150 ${
+                          isOpen ? 'rotate-180' : ''
+                        } ${hasActiveChild ? 'text-slate-950' : 'text-slate-300'}`}
+                      />
+                    </button>
+
+                    {isOpen && (
+                      <div className="absolute left-0 top-full mt-2 w-64 rounded-xl bg-white text-slate-900 shadow-2xl border border-slate-200/90 p-2 z-50">
+                        <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100 mb-1">
+                          {group.label}
+                        </div>
+                        <div className="space-y-0.5 max-h-[65vh] overflow-y-auto">
+                          {group.items.map((item) => {
+                            const Icon = item.icon;
+                            const isActive = currentTab === item.id;
+                            const showLeaveBadge = pendingLeaveCount > 0 && item.id === 'staff_management';
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setCurrentTab(item.id);
+                                  setOpenNavGroup(null);
+                                }}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-left cursor-pointer ${
+                                  isActive
+                                    ? 'bg-indigo-50 text-indigo-950'
+                                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                      isActive ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    <Icon className="w-3.5 h-3.5" />
+                                  </span>
+                                  <span className="truncate">{item.label}</span>
+                                </span>
+                                {showLeaveBadge && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums shrink-0">
+                                    {toBengaliNumber(pendingLeaveCount)}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
               <button
-                key={item.id}
-                onClick={() => setCurrentTab(item.id)}
-                className={`inline-flex items-center px-3.5 py-1.5 rounded-md text-sm font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
-                  isActive
+                type="button"
+                onClick={() => {
+                  setCurrentTab('notice_board');
+                  setOpenNavGroup(null);
+                }}
+                className={`ml-auto inline-flex items-center px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
+                  currentTab === 'notice_board'
                     ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
-                    : 'text-slate-100 hover:bg-white/10 hover:text-white'
+                    : 'text-amber-200 hover:bg-white/10 hover:text-amber-100'
                 }`}
               >
-                <Icon className={`w-4 h-4 mr-1.5 ${isActive ? 'text-slate-950' : 'text-amber-300/90'}`} />
-                <span>{item.label}</span>
-                {showLeaveBadge && (
-                  <span
-                    aria-label={`${toBengaliNumber(pendingLeaveCount)}টি অপেক্ষমান ছুটির আবেদন`}
-                    className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums"
-                  >
-                    {toBengaliNumber(pendingLeaveCount)}
-                  </span>
-                )}
+                <Award className={`w-4 h-4 mr-1.5 ${currentTab === 'notice_board' ? 'text-slate-950' : 'text-amber-300'}`} />
+                <span>নোটিশ বোর্ড</span>
               </button>
-            );
-          })}
+            </>
+          ) : (
+            navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentTab === item.id;
+              const showLeaveBadge =
+                pendingLeaveCount > 0 && (item.id === 'dashboard' || item.id === 'staff_management');
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setCurrentTab(item.id)}
+                  className={`inline-flex items-center px-3.5 py-1.5 rounded-md text-sm font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
+                    isActive
+                      ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
+                      : 'text-slate-100 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 mr-1.5 ${isActive ? 'text-slate-950' : 'text-amber-300/90'}`} />
+                  <span>{item.label}</span>
+                  {showLeaveBadge && (
+                    <span
+                      aria-label={`${toBengaliNumber(pendingLeaveCount)}টি অপেক্ষমান ছুটির আবেদন`}
+                      className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums"
+                    >
+                      {toBengaliNumber(pendingLeaveCount)}
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
         </nav>
       </div>
 
@@ -571,38 +786,108 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="px-2 py-1 text-xs text-amber-200 font-semibold border-b border-white/10 pb-2">
             {roleBadgeLabel}: {session.displayName} ({session.subLabel})
           </div>
-          <div className="grid grid-cols-2 gap-1.5 pb-2">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = currentTab === item.id;
-              const showLeaveBadge =
-                pendingLeaveCount > 0 && (item.id === 'dashboard' || item.id === 'staff_management');
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCurrentTab(item.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition ${
-                    isActive
-                      ? 'bg-amber-400 text-slate-950 font-bold'
-                      : 'bg-white/10 text-slate-100 hover:bg-white/15'
-                  }`}
-                >
-                  <span className="flex items-center min-w-0">
-                    <Icon className={`w-4 h-4 mr-2 shrink-0 ${isActive ? 'text-slate-950' : 'text-amber-400'}`} />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {showLeaveBadge && (
-                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums shrink-0">
-                      {toBengaliNumber(pendingLeaveCount)}
+          {isGroupedOfficialNav ? (
+            <div className="space-y-3 pb-2 max-h-[60vh] overflow-y-auto">
+              {(() => {
+                const dashItem = effectiveOfficialNavItems.find((i) => i.id === 'dashboard');
+                if (!dashItem) return null;
+                const DashIcon = dashItem.icon;
+                const isDashActive = currentTab === 'dashboard';
+                return (
+                  <button
+                    onClick={() => {
+                      setCurrentTab('dashboard');
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition ${
+                      isDashActive ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white/10 text-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <DashIcon className={`w-4 h-4 ${isDashActive ? 'text-slate-950' : 'text-amber-400'}`} />
+                      <span>{dashItem.label}</span>
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    {pendingLeaveCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                        {toBengaliNumber(pendingLeaveCount)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+              {officialNavGroups.map((group) => (
+                <div key={group.id} className="space-y-1.5">
+                  <div className="px-1 text-[11px] font-semibold text-amber-300/90">
+                    {group.label}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = currentTab === item.id;
+                      const showLeaveBadge = pendingLeaveCount > 0 && item.id === 'staff_management';
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => {
+                            setCurrentTab(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition ${
+                            isActive
+                              ? 'bg-amber-400 text-slate-950 font-bold'
+                              : 'bg-white/10 text-slate-100 hover:bg-white/15'
+                          }`}
+                        >
+                          <span className="flex items-center min-w-0">
+                            <Icon className={`w-4 h-4 mr-2 shrink-0 ${isActive ? 'text-slate-950' : 'text-amber-400'}`} />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {showLeaveBadge && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums shrink-0">
+                              {toBengaliNumber(pendingLeaveCount)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5 pb-2">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = currentTab === item.id;
+                const showLeaveBadge =
+                  pendingLeaveCount > 0 && (item.id === 'dashboard' || item.id === 'staff_management');
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setCurrentTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition ${
+                      isActive
+                        ? 'bg-amber-400 text-slate-950 font-bold'
+                        : 'bg-white/10 text-slate-100 hover:bg-white/15'
+                    }`}
+                  >
+                    <span className="flex items-center min-w-0">
+                      <Icon className={`w-4 h-4 mr-2 shrink-0 ${isActive ? 'text-slate-950' : 'text-amber-400'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {showLeaveBadge && (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums shrink-0">
+                        {toBengaliNumber(pendingLeaveCount)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
             <button

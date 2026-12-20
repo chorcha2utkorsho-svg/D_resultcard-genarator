@@ -514,8 +514,8 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
       <div className="max-w-md w-full mx-auto my-auto space-y-5">
         {/* Institutional Header Card */}
         <div className="bg-[#0F1E3D] text-white rounded-2xl p-5 shadow-md border border-[#1a2f5c] flex items-center gap-4">
-          <div className="shrink-0 bg-white rounded-full p-1">
-            <SchoolLogo size={54} />
+          <div className="w-[62px] h-[62px] shrink-0 flex items-center justify-center">
+            <SchoolLogo size={62} variant="dark-header" />
           </div>
           <div className="min-w-0">
             <p className="text-[11px] font-semibold text-amber-300 tracking-wide">

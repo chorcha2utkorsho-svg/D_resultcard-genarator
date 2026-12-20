@@ -178,6 +178,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'tabulation', label: 'ট্যাবুল্যাশন শিট', icon: TableProperties },
     { id: 'attendance', label: 'উপস্থিতি ও হাজিরা', icon: CalendarCheck },
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+    { id: 'notice_board', label: 'নোটিশ বোর্ড', icon: Award },
     { id: 'sms', label: 'এসএমএস নোটিশ', icon: MessageSquare },
     {
       id: 'students',
@@ -216,6 +217,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: 'daily_report', label: 'দৈনিক আদায় রিপোর্ট', icon: Receipt },
           { id: 'defaulters', label: 'খেলাপি তালিকা', icon: ShieldAlert },
           { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+          { id: 'notice_board', label: 'নোটিশ বোর্ড', icon: Award },
         ]
       : employeeCategoryKey === 'office_assistant' ||
         employeeCategoryKey === 'ayah' ||
@@ -228,6 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             icon: QrCode,
           },
           { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+          { id: 'notice_board', label: 'নোটিশ বোর্ড', icon: Award },
         ]
       : [
           { id: 'dashboard', label: 'শিক্ষক ড্যাশবোর্ড ও বেতন', icon: Briefcase },
@@ -243,6 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
           { id: 'notes', label: 'ক্লাস নোট', icon: FileText },
           { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+          { id: 'notice_board', label: 'নোটিশ বোর্ড', icon: Award },
         ];
 
   const myChildrenTab =
@@ -276,6 +280,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       : []),
     ...myChildrenTab,
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+    { id: 'notice_board', label: 'নোটিশ বোর্ড', icon: Award },
   ];
 
   const effectiveEmployeeNavItems = (() => {
@@ -308,6 +313,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
+    { id: 'notice_board', label: 'নোটিশ বোর্ড', icon: Award },
   ];
 
   const navItems =

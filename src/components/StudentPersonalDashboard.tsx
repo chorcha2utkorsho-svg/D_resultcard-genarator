@@ -473,6 +473,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     | 'time_management'
     | 'future_plan'
     | 'achievements'
+    | 'notice_board'
     | 'id_and_contact'
   >('overview');
 
@@ -1278,6 +1279,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
               label: `ব্যাজ ও কৃতিত্ব (${toBengaliNumber(achievementsList.length)})`,
               icon: Trophy,
             },
+            { id: 'notice_board' as const, label: 'নোটিশ বোর্ড', icon: Award },
             { id: 'id_and_contact' as const, label: 'আইডি কার্ড ও পাসওয়ার্ড', icon: KeyRound },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1750,9 +1752,6 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
             syllabusCount={classSyllabi.length}
             onOpenTimeManagement={() => setDashboardSection('time_management')}
           />
-
-          {/* Common Dashboard Honor Crest Notice Board */}
-          <HonorCrestNoticeBoardCard variant="dashboard" />
 
           {/* Live Gatepass Audio Notification Card */}
           <div className="bg-slate-900 text-white rounded-2xl border border-slate-800 p-5 sm:p-6 space-y-4">
@@ -3842,6 +3841,15 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
           }
           onOpenTimeManagement={() => setDashboardSection('time_management')}
         />
+      )}
+
+      {/* =================================================================== */}
+      {/* DEDICATED NOTICE BOARD TAB (Honor Crest Recipients + 1-Page A4 Print)*/}
+      {/* =================================================================== */}
+      {dashboardSection === 'notice_board' && (
+        <div className="space-y-4">
+          <HonorCrestNoticeBoardCard variant="dashboard" />
+        </div>
       )}
 
       {/* =================================================================== */}

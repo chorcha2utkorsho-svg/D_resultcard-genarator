@@ -80,7 +80,6 @@ import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
 import { TeacherTermPrepAndAttendancePanel } from './TeacherTermPrepAndAttendancePanel';
 import { TeacherMeritCommentsControlCard } from './TeacherMeritCommentsControlCard';
-import { HonorCrestNoticeBoardCard } from './HonorCrestNoticeBoardCard';
 import {
   MARK_SUBMISSION_STATUS_META,
   buildMarkSubmissionId,
@@ -1254,9 +1253,6 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           </div>
         </div>
       </section>
-
-      {/* Common Dashboard Honor Crest Notice Board (Read-Only View + 1-Click A4 Print) */}
-      <HonorCrestNoticeBoardCard variant="dashboard" />
 
       {/* 1B. TEACHER CLASSROOM ATTENDANCE, JADUR KAGOJ, 4-POINT CHECKLIST & DAILY DIARY HUB */}
       {(categoryKey === 'teacher' || isDualTeacher) && (

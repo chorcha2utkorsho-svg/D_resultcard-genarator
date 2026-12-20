@@ -52,8 +52,6 @@ import { InviteLinkManager } from './InviteLinkManager';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
-import { HonorCrestNoticeBoardCard } from './HonorCrestNoticeBoardCard';
-import { HonorCrestNoticeGenerator } from './HonorCrestNoticeGenerator';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -202,7 +200,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
-  const [showCrestGenerator, setShowCrestGenerator] = useState(false);
 
   const mountedAtRef = useRef<number>(Date.now());
   const spokenEventIdRef = useRef<string | null>(null);
@@ -1246,16 +1243,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Admin/Developer Permission Control for Guardian Roadmap Exam Results */}
       <GuardianRoadmapResultPermissionCard />
-
-      {/* Common Dashboard Honor Crest Notice Board & Generator (swap to keep single print portal in DOM) */}
-      {showCrestGenerator ? (
-        <HonorCrestNoticeGenerator onBack={() => setShowCrestGenerator(false)} />
-      ) : (
-        <HonorCrestNoticeBoardCard
-          variant="dashboard"
-          onOpenGenerator={() => setShowCrestGenerator(true)}
-        />
-      )}
 
       {/* Directly Accessible Referral / Personal Invite Signup Link Generator on Signed-In Official Dashboard */}
       <InviteLinkManager staffAccountsOverride={staffAccounts} />

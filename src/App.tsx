@@ -20,6 +20,7 @@ import { NotesView } from './components/NotesView';
 import { SMSNotificationView } from './components/SMSNotificationView';
 import { AttendanceView } from './components/AttendanceView';
 import { AcademicCalendarView } from './components/AcademicCalendarView';
+import { HonorCrestNoticeTabView } from './components/HonorCrestNoticeTabView';
 import { StudentFeesView } from './components/StudentFeesView';
 import { DailyFeeReportView } from './components/DailyFeeReportView';
 import { DefaulterListView } from './components/DefaulterListView';
@@ -1655,6 +1656,8 @@ function MainContent() {
             )}
             {currentTab === 'calendar' ? (
               <AcademicCalendarView />
+            ) : currentTab === 'notice_board' ? (
+              <HonorCrestNoticeTabView canManage={false} />
             ) : currentTab === 'digital_library' ? (
               <DigitalLibraryView
                 mode="student"
@@ -1795,6 +1798,7 @@ function MainContent() {
               <ClassPartyBadgeView readOnly={isCoreEditReadOnly} />
             )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
+            {currentTab === 'notice_board' && <HonorCrestNoticeTabView canManage={false} />}
             {currentTab === 'my_children' && effectiveLinkedChildren.length > 0 && (
               <div className="space-y-4">
                 <div className="bg-white rounded-2xl border border-teal-200 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2019,6 +2023,11 @@ function MainContent() {
               />
             )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
+            {currentTab === 'notice_board' && (
+              <HonorCrestNoticeTabView
+                canManage={isDeveloperOfficial || isEffectivePrincipal}
+              />
+            )}
             {currentTab === 'sms' && <SMSNotificationView />}
             {currentTab === 'students' && (
               <StudentManagement canModifyStudents={isDeveloperOfficial} />

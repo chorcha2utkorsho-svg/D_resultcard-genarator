@@ -6,6 +6,7 @@ import {
   Lock,
   UserPlus,
   LogIn,
+  ArrowLeft,
   ArrowRight,
   Calendar,
   BookOpen,
@@ -45,6 +46,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
 }) => {
   const { schoolInfo, classes, students, staffAccounts, updateStudent } = useSchool();
 
+  const [activeHomeTab, setActiveHomeTab] = useState<'home' | 'notice_board'>('home');
   const [selectedPortal, setSelectedPortal] = useState<PortalRole>(initialPortal);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [showPassword, setShowPassword] = useState(false);
@@ -424,16 +426,39 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
 
           {/* Zone 2: Clean Single-Line Nav Links */}
           <nav className="hidden lg:flex items-center gap-5 text-[13px] font-medium text-stone-600 shrink-0">
-            <a href="#common-notice-board" className="text-amber-800 hover:text-[#0F1E3D] font-semibold transition-colors whitespace-nowrap shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveHomeTab('notice_board');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer pb-0.5 ${
+                activeHomeTab === 'notice_board'
+                  ? 'text-[#0F1E3D] font-bold border-b-2 border-amber-700'
+                  : 'text-amber-800 hover:text-[#0F1E3D] font-semibold'
+              }`}
+            >
               নোটিশ বোর্ড
-            </a>
-            <a href="#campus-overview" className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0">
+            </button>
+            <a
+              href="#campus-overview"
+              onClick={() => setActiveHomeTab('home')}
+              className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0"
+            >
               পরিচিতি
             </a>
-            <a href="#portal-roles" className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0">
+            <a
+              href="#portal-roles"
+              onClick={() => setActiveHomeTab('home')}
+              className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0"
+            >
               পোর্টাল সুবিধা
             </a>
-            <a href="#academy-security" className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0">
+            <a
+              href="#academy-security"
+              onClick={() => setActiveHomeTab('home')}
+              className="hover:text-[#0F1E3D] transition-colors whitespace-nowrap shrink-0"
+            >
               নিরাপত্তা
             </a>
           </nav>
@@ -443,6 +468,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
             <PWAInstallButton variant="badge" />
             <a
               href="#portal-auth-box"
+              onClick={() => setActiveHomeTab('home')}
               className="px-3.5 py-2 rounded-lg bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs sm:text-[13px] font-semibold transition whitespace-nowrap shrink-0 shadow-xs"
             >
               পোর্টাল প্রবেশ
@@ -451,8 +477,30 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
         </div>
       </header>
 
-      {/* Main Split Institutional Hero + 3-Portal Sign-In Gateway */}
+      {/* Main Split Institutional Hero + 3-Portal Sign-In Gateway OR Dedicated Notice Board Tab */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-12">
+        {activeHomeTab === 'notice_board' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveHomeTab('home');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-800 cursor-pointer transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>মূল পাতায় ফিরুন</span>
+              </button>
+              <span className="text-xs text-stone-500">
+                কমন নোটিশ বোর্ড · ক্লিক করে ১ পাতার A4 প্রিন্ট বা PDF ডাউনলোড
+              </span>
+            </div>
+            <HonorCrestNoticeBoardCard variant="portal" />
+          </div>
+        ) : (
+          <>
         <section id="campus-overview" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           {/* Left Column (7/12): Official School Cover Photo & Institutional Presentation */}
           <div className="lg:col-span-7 flex flex-col justify-between bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs">
@@ -479,14 +527,18 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                   অফিস প্রশাসন, শিক্ষক-কর্মচারী এবং শিক্ষার্থী-অভিভাবকদের জন্য সম্পূর্ণ আলাদা ও সুরক্ষিত তিনটি ডিজিটাল পোর্টাল। প্রবাসী ও স্থানীয় অভিভাবকগণ কেবল নিজ সন্তানের একান্ত ড্যাশবোর্ডে প্রবেশ করে পড়াশোনার অগ্রগতি এবং গেটপাস ভয়েস নোটিফিকেশন পাবেন।
                 </p>
                 <div className="pt-1">
-                  <a
-                    href="#common-notice-board"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold transition whitespace-nowrap"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveHomeTab('notice_board');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer"
                   >
                     <Award className="w-4 h-4 text-amber-800 shrink-0" />
-                    <span>সম্মাননা ক্রেস্ট নোটিশ বোর্ড দেখুন ও প্রিন্ট করুন</span>
+                    <span>সম্মাননা ক্রেস্ট নোটিশ বোর্ড দেখুন</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                  </a>
+                  </button>
                 </div>
               </div>
 
@@ -916,9 +968,6 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
           </div>
         </section>
 
-        {/* Common Dashboard Public Notice Board: Honor Crest Recipients (1-Click Single-Page A4 Print) */}
-        <HonorCrestNoticeBoardCard variant="portal" />
-
         {/* Three Dedicated Portal Architecture Overview (Clean Editorial Comparison) */}
         <section id="portal-roles" className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-stone-200">
@@ -1047,6 +1096,8 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
             </div>
           </div>
         </section>
+          </>
+        )}
       </main>
     </div>
   );

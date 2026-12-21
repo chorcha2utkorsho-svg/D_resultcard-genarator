@@ -1441,6 +1441,16 @@
           "type": "string",
           "maxLength": 600000
         },
+        "payloadJson": {
+          "type": "string",
+          "maxLength": 700000
+        },
+        "payloadPart": {
+          "type": "number"
+        },
+        "payloadTotal": {
+          "type": "number"
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 160

@@ -174,6 +174,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     lastSyncedTime,
     toggleGlobalDeviceLock,
     toggleDeveloperDataConfirmLock,
+    publishSchoolPcDataToCloudAndLock,
+    pullFullCloudDataNow,
   } = useSchool();
 
   const [staffVoiceEnabled, setStaffVoiceEnabled] = useState<boolean>(() => {
@@ -208,6 +210,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [isConfirmingCloudPush, setIsConfirmingCloudPush] = useState(false);
+  const [isPushingSchoolPcCloud, setIsPushingSchoolPcCloud] = useState(false);
+  const [isPullingCloudNow, setIsPullingCloudNow] = useState(false);
   const [adminSection, setAdminSection] = useState<
     'overview' | 'central_control' | 'operations' | 'academics' | 'security'
   >('overview');
@@ -715,6 +720,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setTimeout(() => setConfirmLockFeedback(null), 6500);
     } finally {
       setIsTogglingConfirmLock(false);
+    }
+  };
+
+  const handlePublishSchoolPcToCloudAndLock = async () => {
+    setIsPushingSchoolPcCloud(true);
+    setConfirmLockFeedback(null);
+    try {
+      const res = await publishSchoolPcDataToCloudAndLock();
+      setConfirmLockFeedback({ ok: res.ok, message: res.message });
+      setIsConfirmingCloudPush(false);
+    } finally {
+      setIsPushingSchoolPcCloud(false);
+    }
+  };
+
+  const handlePullFullCloudNow = async () => {
+    setIsPullingCloudNow(true);
+    setConfirmLockFeedback(null);
+    try {
+      const res = await pullFullCloudDataNow();
+      setConfirmLockFeedback({ ok: res.ok, message: res.message });
+    } finally {
+      setIsPullingCloudNow(false);
     }
   };
 
@@ -1594,7 +1622,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   data-testid="developer-confirm-readonly-toggle"
-                  disabled={isTogglingConfirmLock}
+                  disabled={isTogglingConfirmLock || isPushingSchoolPcCloud}
                   onClick={handleToggleDeveloperDataConfirmLock}
                   className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition ${
                     isDeveloperDataConfirmedLocked
@@ -1618,10 +1646,59 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </>
                   )}
                 </button>
+
+                {!isConfirmingCloudPush ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="school-pc-cloud-push-lock-trigger"
+                      disabled={isPushingSchoolPcCloud || isTogglingConfirmLock || isPullingCloudNow}
+                      onClick={() => setIsConfirmingCloudPush(true)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition bg-[#0F1E3D] hover:bg-[#193870] text-amber-300 border border-sky-400/30"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>স্কুল পিসির তথ্য ক্লাউডে পুশ ও লক</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPullingCloudNow || isPushingSchoolPcCloud}
+                      onClick={handlePullFullCloudNow}
+                      className="px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isPullingCloudNow ? 'animate-spin' : ''}`} />
+                      <span>{isPullingCloudNow ? 'ডেটা আনা হচ্ছে...' : 'ক্লাউড থেকে ডেটা আনুন'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950">
+                    <span className="leading-relaxed">
+                      <strong>সতর্কতা:</strong> এই পিসির সকল শিক্ষার্থী, নম্বর, সাবমিশন, মেরিট, হাজিরা, ফি ও রুটিন ক্লাউডে চূড়ান্ত হিসেবে আপলোড হবে এবং সব ধাপ সফল হলেই সবার জন্য <strong>Read-Only</strong> চালু হবে।
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isPushingSchoolPcCloud}
+                        onClick={handlePublishSchoolPcToCloudAndLock}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#193870] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isPushingSchoolPcCloud ? 'animate-spin' : ''}`} />
+                        <span>{isPushingSchoolPcCloud ? 'ক্লাউডে যাচ্ছে...' : 'হ্যাঁ, পুশ ও লক করুন'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPushingSchoolPcCloud}
+                        onClick={() => setIsConfirmingCloudPush(false)}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold cursor-pointer"
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
               {confirmLockFeedback && (
                 <div
-                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
+                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold whitespace-pre-line leading-relaxed ${
                     confirmLockFeedback.ok
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                       : 'bg-rose-50 border-rose-200 text-rose-900'

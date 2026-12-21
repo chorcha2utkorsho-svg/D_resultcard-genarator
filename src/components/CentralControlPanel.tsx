@@ -113,6 +113,8 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
     reviewStaffRequisition,
     toggleGlobalDeviceLock,
     toggleDeveloperDataConfirmLock,
+    publishSchoolPcDataToCloudAndLock,
+    pullFullCloudDataNow,
     updateGuardianRoadmapResultPermission,
     refreshStaffOverview,
   } = useSchool();
@@ -124,6 +126,7 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmSchoolPcSync, setConfirmSchoolPcSync] = useState(false);
 
   // Remote Support Modal state (Staff or Student/Guardian)
   const [editingStaff, setEditingStaff] = useState<StaffAccount | null>(null);
@@ -144,9 +147,11 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
 
   const todayIso = getDhakaTodayIso(new Date());
 
-  const showNotice = (ok: boolean, text: string) => {
+  const showNotice = (ok: boolean, text: string, persistent = false) => {
     setToast({ ok, text });
-    setTimeout(() => setToast(null), 5000);
+    if (!persistent) {
+      setTimeout(() => setToast(null), 5000);
+    }
   };
 
   const fetchLiveGuardianHealth = async () => {
@@ -388,6 +393,27 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
     try {
       const res = await toggleDeveloperDataConfirmLock(!isReadOnlyOn);
       showNotice(res.ok, res.message);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePublishSchoolPcDataAndLock = async () => {
+    setBusyKey('school_pc_push_lock');
+    try {
+      const res = await publishSchoolPcDataToCloudAndLock();
+      showNotice(res.ok, res.message, true);
+      setConfirmSchoolPcSync(false);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePullFullCloudNow = async () => {
+    setBusyKey('school_pc_pull_now');
+    try {
+      const res = await pullFullCloudDataNow();
+      showNotice(res.ok, res.message, true);
     } finally {
       setBusyKey(null);
     }
@@ -637,13 +663,13 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
               : 'bg-rose-50 border-rose-200 text-rose-900'
           }`}
         >
-          <span className="flex items-center gap-2">
+          <span className="flex items-start gap-2">
             {toast.ok ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
             )}
-            <span>{toast.text}</span>
+            <span className="whitespace-pre-line leading-relaxed">{toast.text}</span>
           </span>
           <button
             type="button"
@@ -655,6 +681,73 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
           </button>
         </div>
       )}
+
+      {/* Authoritative School PC → Cloud Publish & Read-Only Lock Card */}
+      <div className="rounded-2xl bg-gradient-to-br from-[#081326] via-[#0F244A] to-[#193870] text-white border border-sky-400/20 shadow-[0_10px_28px_-12px_rgba(15,30,61,0.4)] p-4 sm:p-5 flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-white/10 ring-1 ring-sky-300/25 text-amber-300 shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-bold font-serif text-white">
+                বিদ্যালয়ের পিসির সকল তথ্য ক্লাউডে চূড়ান্ত পুশ ও সবার জন্য Read-Only লক
+              </h3>
+              <p className="text-xs text-blue-100/85 mt-0.5 leading-relaxed">
+                বর্তমান পিসিতে থাকা শিক্ষার্থী, নম্বর এন্ট্রি, সাবমিশন, চূড়ান্ত মেরিট, হাজিরা, ফি, রুটিন, সিলেবাস ও স্টাফ তালিকা ক্লাউডে আপলোড হবে; সব মূল ধাপ সফল হলেই অন্য সব ডিভাইসে শুধু Read-Only দেখাবে।
+              </p>
+            </div>
+          </div>
+          {!confirmSchoolPcSync && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyKey === 'school_pc_push_lock' || busyKey === 'school_pc_pull_now'}
+                onClick={() => setConfirmSchoolPcSync(true)}
+                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>চূড়ান্ত পুশ ও Read-Only লক</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyKey === 'school_pc_pull_now' || busyKey === 'school_pc_push_lock'}
+                onClick={handlePullFullCloudNow}
+                className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-sky-300/30 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busyKey === 'school_pc_pull_now' ? 'animate-spin' : ''}`} />
+                <span>{busyKey === 'school_pc_pull_now' ? 'ডেটা আনা হচ্ছে...' : 'ক্লাউড থেকে ডেটা আনুন'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+        {confirmSchoolPcSync && (
+          <div className="rounded-xl bg-white/10 border border-amber-300/40 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <span className="text-amber-100">
+              নিশ্চিত করুন: ক্লাউডে থাকা শিক্ষকদের ভিন্ন বা বাড়তি এন্ট্রি বাদ দিয়ে এই পিসির তথ্যই চূড়ান্ত ও Read-Only হিসেবে সংরক্ষণ করতে চান?
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyKey === 'school_pc_push_lock'}
+                onClick={handlePublishSchoolPcDataAndLock}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busyKey === 'school_pc_push_lock' ? 'animate-spin' : ''}`} />
+                <span>{busyKey === 'school_pc_push_lock' ? 'ক্লাউডে সিঙ্ক হচ্ছে...' : 'হ্যাঁ, নিশ্চিত করুন'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyKey === 'school_pc_push_lock'}
+                onClick={() => setConfirmSchoolPcSync(false)}
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/20 font-semibold cursor-pointer"
+              >
+                বাতিল
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Global Remote Switches (3 Balanced Cards) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">

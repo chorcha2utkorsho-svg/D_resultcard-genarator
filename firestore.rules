@@ -629,12 +629,16 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'ownerUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'id', 'classesJson', 'examTermsJson', 'schoolInfoJson',
+          'payloadJson', 'payloadPart', 'payloadTotal',
           'updatedBy', 'updatedAtIso', 'ownerUid', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         (!('classesJson' in data) || (data.classesJson is string && data.classesJson.size() <= 450000)) &&
         (!('examTermsJson' in data) || (data.examTermsJson is string && data.examTermsJson.size() <= 30000)) &&
         (!('schoolInfoJson' in data) || (data.schoolInfoJson is string && data.schoolInfoJson.size() <= 600000)) &&
+        (!('payloadJson' in data) || (data.payloadJson is string && data.payloadJson.size() <= 700000)) &&
+        (!('payloadPart' in data) || (data.payloadPart is number && data.payloadPart >= 0 && data.payloadPart <= 50)) &&
+        (!('payloadTotal' in data) || (data.payloadTotal is number && data.payloadTotal >= 1 && data.payloadTotal <= 50)) &&
         (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
         (!('updatedAtIso' in data) || (data.updatedAtIso is string && data.updatedAtIso.size() <= 64)) &&
         isValidId(data.ownerUid) &&
@@ -1377,6 +1381,7 @@ service cloud.firestore {
                 existing().ownerUid == request.auth.uid &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'classesJson', 'examTermsJson', 'schoolInfoJson',
+                  'payloadJson', 'payloadPart', 'payloadTotal',
                   'updatedBy', 'updatedAtIso', 'updatedAt'
                 ])
               )

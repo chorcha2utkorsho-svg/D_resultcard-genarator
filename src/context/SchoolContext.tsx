@@ -106,6 +106,7 @@ import {
   isFirestoreWriteQuotaExhausted,
   isQuotaExhaustedError,
   markFirestoreWriteQuotaExhausted,
+  resetFirestoreWriteQuotaCooldown,
   onAuthStateChanged,
   resolvePendingGoogleRedirect,
   signInWithGoogleCloudSync,
@@ -175,6 +176,10 @@ import {
   pullLatestCloudDailyDiaries,
   upsertPublicHonorCrestNoticeInFirestore,
   fetchPublicHonorCrestNoticeFromFirestore,
+  pruneExtraAcademicDocsFromFirestore,
+  OperationalCloudSnapshot,
+  pushOperationalSnapshotToFirestore,
+  pullOperationalSnapshotFromFirestore,
 } from '../services/firestoreSyncService';
 import { parseJsonApiResponse } from '../utils/apiResponse';
 import {
@@ -1002,6 +1007,32 @@ interface SchoolContextType {
   toggleDeveloperDataConfirmLock: (
     locked: boolean
   ) => Promise<{ ok: boolean; locked: boolean; message: string }>;
+  publishSchoolPcDataToCloudAndLock: () => Promise<{
+    ok: boolean;
+    message: string;
+    stats?: {
+      studentsPushed: number;
+      studentsFailed: number;
+      examsWritten: number;
+      subsWritten: number;
+      slipsWritten: number;
+      staffPushed: number;
+      attendancePushed: number;
+      opsDocsWritten: number;
+      prunedCount: number;
+    };
+  }>;
+  pullFullCloudDataNow: () => Promise<{
+    ok: boolean;
+    message: string;
+    counts?: {
+      students: number;
+      examRecords: number;
+      submissions: number;
+      meritSlips: number;
+      staff: number;
+    };
+  }>;
   updateGuardianRoadmapResultPermission: (params: {
     enabled: boolean;
     allowedExamIds: string[];
@@ -2176,6 +2207,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   staffAccountsRef.current = staffAccounts;
   const staffAttendanceRef = useRef(staffAttendance);
   staffAttendanceRef.current = staffAttendance;
+  const staffLeavesRef = useRef(staffLeaves);
+  staffLeavesRef.current = staffLeaves;
+  const staffActivitiesRef = useRef(staffActivities);
+  staffActivitiesRef.current = staffActivities;
 
   const computeTodayStaffCounts = useCallback(
     (
@@ -5049,6 +5084,693 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [applySchoolInfoPatchFromServer]
   );
 
+  const applyPulledOperationalSnapshot = useCallback(
+    (ops?: Partial<OperationalCloudSnapshot> | null) => {
+      if (!ops || typeof ops !== 'object') return;
+      let touched = false;
+      if (Array.isArray(ops.feeHeads) && ops.feeHeads.length > 0) {
+        touched = true;
+        setFeeHeads(ops.feeHeads);
+      }
+      if (Array.isArray(ops.feeInvoices) && ops.feeInvoices.length > 0) {
+        touched = true;
+        setFeeInvoices(ops.feeInvoices);
+      }
+      if (Array.isArray(ops.feeReceipts) && ops.feeReceipts.length > 0) {
+        touched = true;
+        setFeeReceipts(ops.feeReceipts);
+      }
+      if (Array.isArray(ops.entrepreneurPayouts) && ops.entrepreneurPayouts.length > 0) {
+        touched = true;
+        setEntrepreneurPayouts(ops.entrepreneurPayouts);
+      }
+      if (Array.isArray(ops.staffRequisitions) && ops.staffRequisitions.length > 0) {
+        touched = true;
+        setStaffRequisitions(ops.staffRequisitions);
+      }
+      if (Array.isArray(ops.calendarEvents) && ops.calendarEvents.length > 0) {
+        touched = true;
+        setCalendarEvents(ops.calendarEvents);
+      }
+      if (Array.isArray(ops.examRoutines) && ops.examRoutines.length > 0) {
+        touched = true;
+        setExamRoutines(ops.examRoutines);
+      }
+      if (Array.isArray(ops.syllabi) && ops.syllabi.length > 0) {
+        touched = true;
+        setSyllabi(ops.syllabi);
+      }
+      if (Array.isArray(ops.notes) && ops.notes.length > 0) {
+        touched = true;
+        setNotes(ops.notes);
+      }
+      if (Array.isArray(ops.questionPapers) && ops.questionPapers.length > 0) {
+        touched = true;
+        setQuestionPapers(ops.questionPapers);
+      }
+      if (Array.isArray(ops.handwritingAssessments) && ops.handwritingAssessments.length > 0) {
+        const hwMap: Record<string, StudentHandwritingAssessment> = {};
+        for (const item of ops.handwritingAssessments) {
+          if (item && item.studentId) {
+            hwMap[item.studentId] = item;
+          }
+        }
+        if (Object.keys(hwMap).length > 0) {
+          touched = true;
+          setHandwritingAssessments((prev) => ({ ...prev, ...hwMap }));
+        }
+      }
+      if (touched) {
+        suppressNextAutoPushRef.current = true;
+      }
+    },
+    []
+  );
+
+  const publishSchoolPcDataToCloudAndLock = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+    stats?: {
+      studentsPushed: number;
+      studentsFailed: number;
+      examsWritten: number;
+      subsWritten: number;
+      slipsWritten: number;
+      staffPushed: number;
+      attendancePushed: number;
+      opsDocsWritten: number;
+      prunedCount: number;
+    };
+  }> => {
+    const activeUser = cloudUserRef.current;
+    if (!activeUser || !activeUser.emailVerified) {
+      return {
+        ok: false,
+        message:
+          'প্রথমে উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে মূল অ্যাডমিন Google অ্যাকাউন্ট (chorcho2utkosho@gmail.com) দিয়ে সাইন ইন করুন।',
+      };
+    }
+
+    // Clear stale local quota cooldown so the freshly reset daily Firestore quota can be used
+    resetFirestoreWriteQuotaCooldown();
+    setCloudSyncError(null);
+    setIsCloudPhotoSyncing(true);
+
+    const coreErrors: string[] = [];
+    const warnings: string[] = [];
+    let studentsPushed = 0;
+    let studentsFailed = 0;
+    let staffPushed = 0;
+    let staffFailed = 0;
+    let attendancePushed = 0;
+    let attendanceFailed = 0;
+    let opsDocsWritten = 0;
+    let prunedCount = 0;
+    let examsWritten = 0;
+    let subsWritten = 0;
+    let slipsWritten = 0;
+
+    try {
+      const access = await checkCloudStaffAccess(activeUser);
+      setCloudStaffAccess(access);
+      setCloudPushAuthorized(access.authorized);
+      if (!access.isAdmin) {
+        return {
+          ok: false,
+          message: `চূড়ান্ত পুশ ও Read-Only লক শুধুমাত্র মূল অ্যাডমিন অ্যাকাউন্ট (chorcho2utkosho@gmail.com) থেকে করা যাবে। বর্তমানে সাইন ইন করা আছে: ${activeUser.email || 'অজানা'}`,
+        };
+      }
+
+      const snap = latestStateRef.current;
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+      const nextSchoolInfo: SchoolInfo = {
+        ...snap.schoolInfo,
+        developerDataConfirmedLocked: true,
+        developerDataConfirmedAt: nowIso,
+        developerDataConfirmedBy: actorName,
+      };
+
+      // 1) Push to local school Express server if reachable so server JSON matches School PC
+      await pushToServer().catch(() => {});
+
+      // 2) Ensure school document & authorized staff email list (fail fast if school doc cannot be written)
+      try {
+        await ensureSchoolDocument(activeUser, nextSchoolInfo, { forceCheck: true });
+      } catch (err: any) {
+        if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+        const reason = err?.message || 'মূল স্কুল ডকুমেন্ট তৈরি/যাচাই করা যায়নি।';
+        setCloudSyncError(reason);
+        return {
+          ok: false,
+          message: `ক্লাউড সংযোগ ব্যর্থ হয়েছে: ${reason}`,
+        };
+      }
+
+      try {
+        await syncAuthorizedStaffEmailsToFirestore(
+          staffAccountsRef.current,
+          activeUser,
+          nextSchoolInfo
+        );
+      } catch (err: any) {
+        if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+        warnings.push(`অনুমোদিত ইমেইল তালিকা: ${err?.message || 'ব্যর্থ'}`);
+      }
+
+      // 3) Sync authoritative staff list (includes renamed মোঃ খোকন / DL-DIR-07)
+      const staffList = Array.isArray(staffAccountsRef.current) ? staffAccountsRef.current : [];
+      let firstStaffErr = '';
+      if (staffList.length > 0 && !isFirestoreWriteQuotaExhausted()) {
+        for (const st of staffList) {
+          if (isFirestoreWriteQuotaExhausted()) break;
+          try {
+            await syncStaffAccountToFirestore(st, activeUser, nextSchoolInfo);
+            staffPushed++;
+          } catch (err: any) {
+            staffFailed++;
+            if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
+            if (!firstStaffErr) firstStaffErr = err?.message || 'স্টাফ আপডেট ব্যর্থ';
+          }
+        }
+        if (staffFailed > 0) {
+          warnings.push(`স্টাফ তালিকা (${toBengaliNumber(staffFailed)}টি ব্যর্থ): ${firstStaffErr}`);
+        }
+      }
+
+      // 4) Push School PC students directly with fresh server read (avoids stale immutable createdAt errors)
+      if (snap.students.length > 0 && !isFirestoreWriteQuotaExhausted()) {
+        const stuRes = await batchPushStudentsToFirestore(
+          snap.students,
+          activeUser,
+          nextSchoolInfo,
+          (done, total) => setCloudPhotoSyncProgress({ done, total }),
+          undefined,
+          { forceServerRead: true }
+        );
+        studentsPushed = stuRes.pushedCount;
+        studentsFailed = stuRes.failedCount;
+        if (stuRes.failedCount > 0 || stuRes.error) {
+          coreErrors.push(
+            `শিক্ষার্থী (${toBengaliNumber(stuRes.failedCount)}টি ব্যর্থ): ${stuRes.error || 'আপডেট ত্রুটি'}`
+          );
+        }
+      }
+
+      // 5) Overwrite academic records, submissions, and merit slips from School PC snapshot
+      const allExamRecords = Object.values(snap.examRecords || {}).filter(
+        (r): r is StudentExamRecord => Boolean(r && r.id && r.studentId)
+      );
+      const allSubs = Object.values(snap.markEntrySubmissions || {}).filter(
+        (s): s is MarkEntrySubmission => Boolean(s && s.id && s.examId && s.classId && s.subjectId)
+      );
+      const allSlips = Object.values(snap.finalMeritSlips || {}).filter(
+        (sl): sl is StudentFinalMeritSlip => Boolean(sl && sl.id && sl.studentId)
+      );
+
+      const examRes =
+        allExamRecords.length > 0 && !isFirestoreWriteQuotaExhausted()
+          ? await upsertExamRecordsInFirestore(allExamRecords, activeUser, nextSchoolInfo, snap.students)
+          : { ok: true, writtenCount: 0, failedCount: 0 };
+      examsWritten = examRes.writtenCount;
+      if (!examRes.ok || (examRes.failedCount || 0) > 0) {
+        coreErrors.push(
+          `নম্বর শিট (${toBengaliNumber(examRes.failedCount || 0)}টি ব্যর্থ): ${examRes.error || 'আপলোড ব্যর্থ'}`
+        );
+      }
+
+      const subRes =
+        allSubs.length > 0 && !isFirestoreWriteQuotaExhausted()
+          ? await upsertMarkSubmissionsInFirestore(allSubs, activeUser, nextSchoolInfo)
+          : { ok: true, writtenCount: 0, failedCount: 0 };
+      subsWritten = subRes.writtenCount;
+      if (!subRes.ok || (subRes.failedCount || 0) > 0) {
+        coreErrors.push(
+          `নম্বর সাবমিশন (${toBengaliNumber(subRes.failedCount || 0)}টি ব্যর্থ): ${subRes.error || 'আপলোড ব্যর্থ'}`
+        );
+      }
+
+      const slipRes =
+        allSlips.length > 0 && !isFirestoreWriteQuotaExhausted()
+          ? await upsertFinalMeritSlipsBatchInFirestore(allSlips, snap.students, activeUser, nextSchoolInfo)
+          : { ok: true, writtenCount: 0, failedCount: 0 };
+      slipsWritten = slipRes.writtenCount;
+      if (!slipRes.ok || (slipRes.failedCount || 0) > 0) {
+        coreErrors.push(
+          `চূড়ান্ত মেরিট (${toBengaliNumber(slipRes.failedCount || 0)}টি ব্যর্থ): ${slipRes.error || 'আপলোড ব্যর্থ'}`
+        );
+      }
+
+      // 6) Push attendance, diaries, trackers, library, staff attendance/leaves/activities
+      const pushBatchItem = async (items: Array<() => Promise<void>>, label: string) => {
+        let localOk = 0;
+        let localFail = 0;
+        let firstErr = '';
+        for (let i = 0; i < items.length; i += 6) {
+          if (isFirestoreWriteQuotaExhausted()) {
+            warnings.push(`${label}: কোটা পূর্ণ`);
+            break;
+          }
+          const slice = items.slice(i, i + 6);
+          const settled = await Promise.allSettled(slice.map((fn) => fn()));
+          for (const r of settled) {
+            if (r.status === 'fulfilled') {
+              localOk++;
+            } else {
+              localFail++;
+              const e: any = r.reason;
+              if (isQuotaExhaustedError(e)) markFirestoreWriteQuotaExhausted(e);
+              if (!firstErr) firstErr = e?.message || 'লেখা যায়নি';
+            }
+          }
+        }
+        if (localFail > 0) {
+          warnings.push(`${label} (${toBengaliNumber(localFail)}টি ব্যর্থ): ${firstErr}`);
+        }
+        return { ok: localOk, fail: localFail };
+      };
+
+      const dailyAttList = Object.values(snap.attendanceRecords || {}).filter(
+        (r): r is DailyAttendanceRecord => Boolean(r && r.id && r.date)
+      );
+      const classCountMap = new Map<string, number>();
+      for (const st of snap.students) {
+        classCountMap.set(st.classId, (classCountMap.get(st.classId) || 0) + 1);
+      }
+      const dailyAttRes = await pushBatchItem(
+        dailyAttList.map(
+          (rec) => () =>
+            pushDailyAttendanceToFirestore(
+              rec,
+              classCountMap.get(rec.classId) || 0,
+              activeUser,
+              nextSchoolInfo
+            )
+        ),
+        'শিক্ষার্থী হাজিরা'
+      );
+      attendancePushed += dailyAttRes.ok;
+      attendanceFailed += dailyAttRes.fail;
+
+      const staffAttList = (Array.isArray(staffAttendanceRef.current) ? staffAttendanceRef.current : []).filter(
+        (r) => Boolean(r && r.id && r.staffId)
+      );
+      const staffAttRes = await pushBatchItem(
+        staffAttList.map((rec) => () => pushStaffAttendanceToFirestore(rec, activeUser, nextSchoolInfo)),
+        'স্টাফ হাজিরা'
+      );
+      attendancePushed += staffAttRes.ok;
+      attendanceFailed += staffAttRes.fail;
+
+      const leaveList = (Array.isArray(staffLeavesRef.current) ? staffLeavesRef.current : []).filter(
+        (l) => Boolean(l && l.id)
+      );
+      await pushBatchItem(
+        leaveList.map((lv) => () => pushStaffLeaveToFirestore(lv, activeUser, nextSchoolInfo)),
+        'ছুটির আবেদন'
+      );
+
+      const activityList = (Array.isArray(staffActivitiesRef.current) ? staffActivitiesRef.current : [])
+        .filter((a) => Boolean(a && a.id))
+        .slice(0, 120);
+      await pushBatchItem(
+        activityList.map((act) => () => pushStaffActivityToFirestore(act, activeUser, nextSchoolInfo)),
+        'কার্যক্রম লগ'
+      );
+
+      const trackerList = Object.values(snap.studentDailyTrackers || {}).filter(
+        (t): t is StudentDailyTrackingEntry => Boolean(t && t.key && t.studentId && t.date && t.classId)
+      );
+      const stuMap = new Map<string, Student>(snap.students.map((s) => [s.id, s]));
+      await pushBatchItem(
+        trackerList.map((tr) => async () => {
+          const r = await upsertStudentDailyTrackerToFirestore(
+            tr,
+            activeUser,
+            nextSchoolInfo,
+            stuMap.get(tr.studentId) || null
+          );
+          if (!r.ok) throw new Error(r.error || 'ট্র্যাকার সেভ ব্যর্থ');
+        }),
+        'দৈনিক ট্র্যাকার'
+      );
+
+      const diaryList = Object.values(snap.dailyDiaries || {}).filter(
+        (d): d is DailyClassDiaryEntry => Boolean(d && d.id && d.date && d.classId)
+      );
+      await pushBatchItem(
+        diaryList.map((dy) => async () => {
+          const r = await upsertDailyDiaryToFirestore(dy, activeUser, nextSchoolInfo);
+          if (!r.ok) throw new Error(r.error || 'ডাইরী সেভ ব্যর্থ');
+        }),
+        'শ্রেণি ডাইরী'
+      );
+
+      const libList = (Array.isArray(snap.libraryMaterials) ? snap.libraryMaterials : []).filter(
+        (m) => Boolean(m && m.id)
+      );
+      await pushBatchItem(
+        libList.map((mat) => () => syncLibraryMaterialToFirestore(mat, activeUser, nextSchoolInfo)),
+        'লাইব্রেরি'
+      );
+
+      // 7) Push operational snapshot (fees, receipts, payouts, requisitions, calendar, routines, syllabi, notes, question papers, handwriting)
+      if (!isFirestoreWriteQuotaExhausted()) {
+        const opsRes = await pushOperationalSnapshotToFirestore(
+          {
+            feeHeads: snap.feeHeads || [],
+            feeInvoices: snap.feeInvoices || [],
+            feeReceipts: snap.feeReceipts || [],
+            entrepreneurPayouts: snap.entrepreneurPayouts || [],
+            staffRequisitions: snap.staffRequisitions || [],
+            calendarEvents: snap.calendarEvents || [],
+            examRoutines: snap.examRoutines || [],
+            syllabi: snap.syllabi || [],
+            notes: snap.notes || [],
+            questionPapers: snap.questionPapers || [],
+            handwritingAssessments: Object.values(snap.handwritingAssessments || {}),
+          },
+          activeUser,
+          nextSchoolInfo,
+          actorName
+        );
+        opsDocsWritten = opsRes.writtenDocs;
+        if (!opsRes.ok) {
+          warnings.push(`অপারেশনাল ডেটা (ফি/রুটিন/সিলেবাস): ${opsRes.error || 'আপলোড ব্যর্থ'}`);
+        }
+      }
+
+      // 8) Prune extra/conflicting teacher entries ONLY if all core academic uploads succeeded
+      if (examRes.ok && subRes.ok && slipRes.ok && !isFirestoreWriteQuotaExhausted()) {
+        const pruneRes = await pruneExtraAcademicDocsFromFirestore({
+          keepExamRecordIds: allExamRecords.map((r) => r.id),
+          keepSubmissionIds: allSubs.map((s) => s.id),
+          keepMeritSlipIds: allSlips.map((sl) => sl.id),
+          user: activeUser,
+        });
+        if (pruneRes.ok) {
+          prunedCount =
+            pruneRes.deletedExamCount + pruneRes.deletedSubCount + pruneRes.deletedSlipCount;
+        } else if (pruneRes.error) {
+          warnings.push(`বাড়তি এন্ট্রি বাতিল: ${pruneRes.error}`);
+        }
+      }
+
+      // 9) Push authoritative config with force:true (surfaces real errors)
+      const cfgRes = await upsertSchoolConfigInFirestore(
+        snap.classes,
+        latestExamMetaRef.current.examTerms,
+        nextSchoolInfo,
+        activeUser,
+        actorName,
+        { force: true }
+      );
+      if (!cfgRes.ok) {
+        coreErrors.push(`কনফিগ ও কাঠামো: ${cfgRes.error || 'আপডেট ব্যর্থ'}`);
+      }
+
+      const stats = {
+        studentsPushed,
+        studentsFailed,
+        examsWritten,
+        subsWritten,
+        slipsWritten,
+        staffPushed,
+        attendancePushed,
+        opsDocsWritten,
+        prunedCount,
+      };
+
+      const countsLine =
+        `শিক্ষার্থী: ${toBengaliNumber(studentsPushed)} (মোট ${toBengaliNumber(snap.students.length)}), ` +
+        `নম্বর শিট: ${toBengaliNumber(examsWritten)}, ` +
+        `সাবমিশন: ${toBengaliNumber(subsWritten)}, ` +
+        `মেরিট: ${toBengaliNumber(slipsWritten)}, ` +
+        `স্টাফ: ${toBengaliNumber(staffPushed)}, ` +
+        `হাজিরা: ${toBengaliNumber(attendancePushed)}, ` +
+        `অপারেশনাল প্যাকেট: ${toBengaliNumber(opsDocsWritten)}` +
+        (prunedCount > 0 ? `, বাতিলকৃত বাড়তি: ${toBengaliNumber(prunedCount)}` : '');
+
+      if (isFirestoreWriteQuotaExhausted()) {
+        const quotaMsg =
+          `Firebase ক্লাউড রাইট কোটা সাময়িকভাবে পূর্ণ হয়েছে — Read-Only লক চালু করা হয়নি।\n` +
+          `যতটুকু গেছে: ${countsLine}`;
+        setCloudSyncError(quotaMsg);
+        return { ok: false, message: quotaMsg, stats };
+      }
+
+      // CRITICAL: Only lock Read-Only and report success when ALL core steps succeeded with zero failures
+      if (coreErrors.length > 0) {
+        const failMsg =
+          `⚠ চূড়ান্ত পুশ সম্পূর্ণ হয়নি — Read-Only লক চালু করা হয়নি।\n` +
+          `ব্যর্থ অংশ: ${coreErrors.join(' | ')}\n` +
+          `আপলোড হিসাব: ${countsLine}` +
+          (warnings.length > 0 ? `\nসতর্কতা: ${warnings.join(' | ')}` : '');
+        setCloudSyncError(failMsg);
+        return { ok: false, message: failMsg, stats };
+      }
+
+      await syncDeveloperConfirmLockToFirestore(true, activeUser, nextSchoolInfo);
+      await toggleDeveloperDataConfirmLock(true).catch(() => {});
+
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.removeItem(`dlikon_auto_academic_cloud_sync_v3:${activeUser.uid}`);
+        } catch {
+          // Ignore storage error
+        }
+      }
+
+      setLastSyncedTime(
+        new Date().toLocaleTimeString('bn-BD', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+
+      const summary =
+        `✓ বিদ্যালয়ের পিসির মূল তথ্য ক্লাউডে সফলভাবে প্রকাশিত হয়েছে এবং Read-Only লক চালু করা হয়েছে!\n` +
+        `আপলোড হিসাব: ${countsLine}` +
+        (warnings.length > 0 ? `\nআংশিক সতর্কতা: ${warnings.join(' | ')}` : '');
+
+      return { ok: true, message: summary, stats };
+    } catch (err: any) {
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreWriteQuotaExhausted(err);
+      }
+      const msg = isFirestoreWriteQuotaExhausted()
+        ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে — লোকাল সার্ভারে সকল তথ্য নিরাপদ আছে।'
+        : err?.message || 'ক্লাউডে চূড়ান্ত তথ্য প্রকাশ করতে সমস্যা হয়েছে।';
+      setCloudSyncError(msg);
+      return { ok: false, message: msg };
+    } finally {
+      setIsCloudPhotoSyncing(false);
+      setCloudPhotoSyncProgress(null);
+    }
+  }, [toggleDeveloperDataConfirmLock]);
+
+  const pullFullCloudDataNow = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+    counts?: {
+      students: number;
+      examRecords: number;
+      submissions: number;
+      meritSlips: number;
+      staff: number;
+    };
+  }> => {
+    const activeUser = cloudUserRef.current;
+    if (!activeUser || !activeUser.emailVerified) {
+      return {
+        ok: false,
+        message: 'ক্লাউড থেকে ডেটা আনতে প্রথমে উপরের বাটন থেকে অনুমোদিত Google অ্যাকাউন্টে সাইন ইন করুন।',
+      };
+    }
+
+    setCloudSyncError(null);
+    try {
+      const access = await checkCloudStaffAccess(activeUser);
+      setCloudStaffAccess(access);
+      setCloudPushAuthorized(access.authorized);
+      if (!access.authorized) {
+        const deniedMsg = `এই ইমেইল (${activeUser.email || 'অজানা'}) অনুমোদিত স্টাফ তালিকায় নেই, তাই ভেতরের ডেটা পড়া যায়নি। অনুমোদিত Gmail দিয়ে সাইন ইন করুন।`;
+        setCloudSyncError(deniedMsg);
+        return { ok: false, message: deniedMsg };
+      }
+
+      const pulled = await pullAllAcademicDataFromFirestore(activeUser);
+      if (!pulled.ok) {
+        const errMsg = pulled.error || 'ক্লাউড থেকে ডেটা আনা যায়নি।';
+        setCloudSyncError(errMsg);
+        return { ok: false, message: errMsg };
+      }
+
+      if (Array.isArray(pulled.config?.classes) && pulled.config.classes.length > 0) {
+        const normalizedClasses = normalizeSchoolClassesSubjects(pulled.config.classes);
+        skipNextCloudConfigPushRef.current = true;
+        suppressNextAutoPushRef.current = true;
+        setClasses(normalizedClasses);
+      }
+      if (Array.isArray(pulled.config?.examTerms) && pulled.config.examTerms.length > 0) {
+        skipNextCloudConfigPushRef.current = true;
+        setExamTerms(pulled.config.examTerms);
+      }
+      if (pulled.config?.schoolInfo && pulled.config.schoolInfo.name) {
+        skipNextCloudConfigPushRef.current = true;
+        suppressNextAutoPushRef.current = true;
+        setSchoolInfo((prev) => ({ ...prev, ...pulled.config.schoolInfo }));
+      }
+      if (pulled.students.length > 0) {
+        mergeCloudStudentPhotos(pulled.students);
+      }
+      if (pulled.staffAccounts.length > 0) {
+        const staffById = new Map<string, StaffAccount>(
+          staffAccountsRef.current.map((s) => [s.id, s])
+        );
+        for (const cs of pulled.staffAccounts) {
+          if (!cs?.id) continue;
+          const ex = staffById.get(cs.id);
+          staffById.set(cs.id, ex ? { ...ex, ...cs, password: ex.password } : cs);
+        }
+        const mergedStaff = mergeCanonicalStaffRoster(Array.from(staffById.values()));
+        saveLocalStaffAccounts(mergedStaff);
+        setStaffAccounts(mergedStaff);
+      }
+      if (Object.keys(pulled.examRecords).length > 0) {
+        for (const [id, rec] of Object.entries(pulled.examRecords)) {
+          if (id && rec) cloudKnownExamIdsRef.current.set(id, rec.updatedAt || '');
+        }
+        suppressNextAutoPushRef.current = true;
+        setExamRecords((prev) => mergeExamRecordsMaps(prev, pulled.examRecords));
+      }
+      if (Object.keys(pulled.markEntrySubmissions).length > 0) {
+        for (const [id, sub] of Object.entries(pulled.markEntrySubmissions)) {
+          if (id && sub) cloudKnownSubmissionIdsRef.current.set(id, sub.updatedAt || sub.submittedAt || '');
+        }
+        suppressNextAutoPushRef.current = true;
+        setMarkEntrySubmissions((prev) =>
+          mergeMarkEntrySubmissionsMap(prev, pulled.markEntrySubmissions)
+        );
+      }
+      if (pulled.finalMeritSlips.length > 0) {
+        const slipsMap: Record<string, StudentFinalMeritSlip> = {};
+        for (const slip of pulled.finalMeritSlips) {
+          if (slip?.id) {
+            slipsMap[slip.id] = slip;
+            cloudKnownSlipIdsRef.current.set(slip.id, slip.updatedAt || '');
+          }
+        }
+        suppressNextAutoPushRef.current = true;
+        setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, slipsMap));
+      }
+      if (pulled.operationalSnapshot) {
+        applyPulledOperationalSnapshot(pulled.operationalSnapshot);
+      }
+
+      // Also refresh live operational collections
+      const [dailyAtt, staffAtt, leaves, acts, trackers, diaries, libMats] = await Promise.all([
+        pullLatestCloudDailyAttendance(activeUser).catch(() => []),
+        pullLatestCloudStaffAttendance(activeUser).catch(() => []),
+        pullStaffLeavesFromFirestore(activeUser).catch(() => []),
+        pullStaffActivitiesFromFirestore(activeUser).catch(() => []),
+        pullLatestCloudStudentDailyTrackers(activeUser).catch(() => ({} as Record<string, StudentDailyTrackingEntry>)),
+        pullLatestCloudDailyDiaries(activeUser).catch(() => []),
+        pullLibraryMaterialsFromFirestore(activeUser).catch(() => []),
+      ]);
+
+      if (dailyAtt.length > 0) {
+        suppressNextAutoPushRef.current = true;
+        setAttendanceRecords((prev) => {
+          const next = { ...prev };
+          for (const rec of dailyAtt) {
+            if (!rec?.id || !rec?.records) continue;
+            next[rec.id] = next[rec.id]
+              ? { ...next[rec.id], ...rec, records: { ...(next[rec.id].records || {}), ...rec.records } }
+              : rec;
+          }
+          return next;
+        });
+      }
+      if (staffAtt.length > 0) {
+        mergeCloudStaffAttendanceIntoState(staffAtt);
+      }
+      if (leaves.length > 0) {
+        setStaffLeaves((prev) => {
+          const byId = new Map<string, StaffLeaveRequest>(prev.map((l) => [l.id, l]));
+          for (const cl of leaves) if (cl?.id) byId.set(cl.id, cl);
+          const merged = Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          saveLocalStaffLeaves(merged);
+          return merged;
+        });
+      }
+      if (acts.length > 0) {
+        setStaffActivities((prev) => {
+          const byId = new Map<string, StaffActivityLog>(prev.map((a) => [a.id, a]));
+          for (const ca of acts) if (ca?.id) byId.set(ca.id, ca);
+          const merged = Array.from(byId.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+          saveLocalStaffActivities(merged);
+          return merged;
+        });
+      }
+      if (trackers && Object.keys(trackers).length > 0) {
+        suppressNextAutoPushRef.current = true;
+        setStudentDailyTrackers((prev) => ({ ...prev, ...trackers }));
+      }
+      if (diaries.length > 0) {
+        suppressNextAutoPushRef.current = true;
+        setDailyDiaries((prev) => {
+          const next = { ...prev };
+          for (const d of diaries) {
+            if (d?.id && !deletedDailyDiaryIdsRef.current.has(d.id)) next[d.id] = d;
+          }
+          return next;
+        });
+      }
+      if (libMats.length > 0) {
+        setLibraryMaterials((prev) => {
+          const merged = new Map<string, LibraryMaterial>(prev.map((m) => [m.id, m]));
+          for (const cm of libMats) if (cm?.id) merged.set(cm.id, cm);
+          return Array.from(merged.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        });
+      }
+
+      setCloudConnectionStatus('connected');
+      setServerSyncStatus('synced');
+      setSyncErrorMessage(null);
+      setLastSyncedTime(
+        new Date().toLocaleTimeString('bn-BD', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+
+      const counts = {
+        students: pulled.students.length,
+        examRecords: Object.keys(pulled.examRecords).length,
+        submissions: Object.keys(pulled.markEntrySubmissions).length,
+        meritSlips: pulled.finalMeritSlips.length,
+        staff: pulled.staffAccounts.length,
+      };
+      return {
+        ok: true,
+        counts,
+        message:
+          `✓ ক্লাউড থেকে সর্বশেষ ডেটা আনা হয়েছে! ` +
+          `(শিক্ষার্থী: ${toBengaliNumber(counts.students)}, নম্বর শিট: ${toBengaliNumber(counts.examRecords)}, ` +
+          `সাবমিশন: ${toBengaliNumber(counts.submissions)}, মেরিট: ${toBengaliNumber(counts.meritSlips)}, স্টাফ: ${toBengaliNumber(counts.staff)})`,
+      };
+    } catch (err: any) {
+      const msg = err?.message || 'ক্লাউড থেকে ডেটা আনতে সমস্যা হয়েছে।';
+      setCloudSyncError(msg);
+      return { ok: false, message: msg };
+    }
+  }, [applyPulledOperationalSnapshot, mergeCloudStudentPhotos, mergeCloudStaffAttendanceIntoState]);
+
   const updateGuardianRoadmapResultPermission = useCallback(
     async (params: {
       enabled: boolean;
@@ -5641,6 +6363,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setCloudStaffAccess(staffAccess);
           setCloudPushAuthorized(staffAccess.authorized);
           if (!staffAccess.authorized) {
+            setCloudSyncError(
+              `এই Google অ্যাকাউন্ট (${cloudUser.email || 'অজানা'}) অনুমোদিত স্টাফ তালিকায় নেই — শুধু কাঠামো দেখা যাবে, ভেতরের ডেটা পড়তে অনুমোদিত Gmail দিয়ে সাইন ইন করুন।`
+            );
             pullSchoolConfigFromFirestore(cloudUser)
               .then((cfg) => applyPulledSchoolConfig(cfg))
               .catch(() => {});
@@ -5649,6 +6374,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setCloudConnectionStatus('connected');
             setServerSyncStatus('synced');
             setSyncErrorMessage(null);
+            setCloudSyncError(null);
 
             unsubLockPolicy();
             unsubLockPolicy = subscribeSchoolLockPolicy(cloudUser, (alwaysLocked) => {
@@ -5667,6 +6393,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             pullSchoolConfigFromFirestore(cloudUser)
               .then((cfg) => applyPulledSchoolConfig(cfg))
+              .catch(() => {});
+            pullOperationalSnapshotFromFirestore(cloudUser)
+              .then((opsRes) => {
+                if (!cancelled && opsRes.ok && opsRes.data) {
+                  applyPulledOperationalSnapshot(opsRes.data);
+                }
+              })
               .catch(() => {});
 
             if (staffAccess.isAdmin) {
@@ -5951,13 +6684,28 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     runAuthorizationAndSync();
 
+    const reportCloudReadError = (label: string, err: unknown) => {
+      if (cancelled) return;
+      if (isQuotaExhaustedError(err)) {
+        markFirestoreWriteQuotaExhausted(err);
+        setCloudSyncError('আজকের Firebase ক্লাউড কোটা পূর্ণ হয়েছে — লোকাল ডেটা সচল আছে।');
+        return;
+      }
+      const code = String((err as any)?.code || '').toLowerCase();
+      if (code.includes('permission-denied')) {
+        setCloudSyncError(
+          `ক্লাউড ডেটা পড়তে অনুমতি পাওয়া যায়নি (${label})। অনুমোদিত Google অ্যাকাউন্ট (${cloudUser.email || 'অজানা'}) দিয়ে সাইন ইন আছেন কি না যাচাই করুন।`
+        );
+      }
+    };
+
     unsubStudentsCloud = subscribeCloudStudents(
       cloudUser,
       (cloudStudents) => {
         if (cancelled || cloudStudents.length === 0) return;
         mergeCloudStudentPhotos(cloudStudents);
       },
-      () => {}
+      (err) => reportCloudReadError('শিক্ষার্থী', err)
     );
 
     unsubSchoolConfigCloud = subscribeCloudSchoolConfig(cloudUser, (cfg) => {
@@ -6158,7 +6906,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         suppressNextAutoPushRef.current = true;
         setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, incomingMap));
       },
-      () => {}
+      (err) => reportCloudReadError('মেরিট শিট', err)
     );
 
     const unsubExamRecords = subscribeCloudExamRecords(
@@ -6177,7 +6925,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
         });
       },
-      () => {}
+      (err) => reportCloudReadError('নম্বর শিট', err)
     );
 
     const unsubMarkSubmissions = subscribeCloudMarkEntrySubmissions(
@@ -6193,7 +6941,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         suppressNextAutoPushRef.current = true;
         setMarkEntrySubmissions((prev) => mergeMarkEntrySubmissionsMap(prev, subsMap));
       },
-      () => {}
+      (err) => reportCloudReadError('নম্বর সাবমিশন', err)
     );
 
     const mergeDailyTrackersIntoState = (incomingMap: Record<string, StudentDailyTrackingEntry>) => {
@@ -6250,14 +6998,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubDailyTrackers = subscribeCloudStudentDailyTrackers(
       cloudUser,
       (trackersMap) => mergeDailyTrackersIntoState(trackersMap),
-      () => {}
+      (err) => reportCloudReadError('দৈনিক ট্র্যাকার', err)
     );
 
     const unsubDailyDiaries = subscribeCloudDailyDiaries(
       cloudUser,
       { studentClassId: resolveActiveGuardianClassId() },
       (diariesList) => mergeDailyDiariesListIntoState(diariesList),
-      () => {}
+      (err) => reportCloudReadError('শ্রেণি ডাইরী', err)
     );
 
     // Immediate catch-up pull in case scans occurred while offline or waking from sleep
@@ -7527,7 +8275,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const activeCloudUser = cloudUserRef.current;
       if (activeCloudUser?.emailVerified) {
         const pulled = await pullAllAcademicDataFromFirestore(activeCloudUser);
-        if (!pulled.ok) return false;
+        if (!pulled.ok) {
+          if (pulled.accessDenied || pulled.error) {
+            setCloudSyncError(
+              pulled.error || 'এই Google অ্যাকাউন্টের ক্লাউড ডেটা পড়ার অনুমতি নেই।'
+            );
+          }
+          return false;
+        }
 
         if (Array.isArray(pulled.config?.classes) && pulled.config.classes.length > 0) {
           const normalizedClasses = normalizeSchoolClassesSubjects(pulled.config.classes);
@@ -7611,6 +8366,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             suppressNextAutoPushRef.current = true;
             setFinalMeritSlips((prev) => mergeFinalMeritSlipsMap(prev, slipsMap));
           }
+        }
+
+        if (pulled.operationalSnapshot) {
+          applyPulledOperationalSnapshot(pulled.operationalSnapshot);
         }
 
         setCloudConnectionStatus('connected');
@@ -12189,6 +12948,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         applyDailyDiaryEventFromServer,
         applySchoolInfoPatchFromServer,
         toggleDeveloperDataConfirmLock,
+        publishSchoolPcDataToCloudAndLock,
+        pullFullCloudDataNow,
         updateGuardianRoadmapResultPermission,
         publishHonorCrestNotice,
         pullLatestCloudDailyDiaries: async (user: User | null, classId?: string) => {

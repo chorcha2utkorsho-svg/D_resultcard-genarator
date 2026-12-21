@@ -416,6 +416,15 @@ const LEGACY_PARTNER_NAMES = new Set([
   'আলতাব',
 ]);
 
+const DUPLICATE_ALTAF_NAMES = new Set([
+  'আলতাফ হোসেন',
+  'আলতাফ প্রধান',
+  'আলতাফ',
+  'আলতাব হোসেন',
+  'আলতাব প্রধান',
+  'আলতাব',
+]);
+
 export function normalizePartnerDisplayName(
   accountId?: string | null,
   codeOrIndex?: string | null,
@@ -427,6 +436,9 @@ export function normalizePartnerDisplayName(
   const isRaihanAccount = cleanId === 'staff_ent_mosharraf' || cleanCode === 'DL-DIR-02';
   if (isRaihanAccount && (!cleanName || LEGACY_PARTNER_NAMES.has(cleanName))) {
     return 'মোঃ রায়হান';
+  }
+  if (cleanCode === 'DL-DIR-07' && DUPLICATE_ALTAF_NAMES.has(cleanName)) {
+    return 'মোঃ খোকন';
   }
   return cleanName;
 }
@@ -518,8 +530,21 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
         : extraPwd;
     usedPasswords.add(safeExtraPwd.toUpperCase());
 
+    const extraCodeUpper = String(extra.staffCode || '').trim().toUpperCase();
+    const extraCleanName = String(extra.nameBn || '').trim();
+    const isRenamedKhokon =
+      extraCodeUpper === 'DL-DIR-07' &&
+      (DUPLICATE_ALTAF_NAMES.has(extraCleanName) || extraCleanName === 'মোঃ খোকন');
+    const resolvedExtraName = isRenamedKhokon ? 'মোঃ খোকন' : extra.nameBn;
+
     merged.push({
       ...extra,
+      nameBn: resolvedExtraName,
+      ...(isRenamedKhokon
+        ? {
+            isExpatInvestor: true,
+          }
+        : {}),
       password: safeExtraPwd,
       unlockEpoch:
         typeof extra.unlockEpoch === 'number' && Number.isFinite(extra.unlockEpoch)

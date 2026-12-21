@@ -1349,7 +1349,7 @@ function MainContent() {
         {isTrueDeveloper && (
           <div
             data-testid="developer-preview-toolbar"
-            className={`no-print mb-4 rounded-xl border px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 ${
+            className={`no-print mb-4 rounded-xl border px-3.5 py-2.5 flex flex-col gap-2.5 ${
               isPreviewingRole
                 ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
                 : 'bg-white text-slate-800 border-slate-200'
@@ -1377,7 +1377,7 @@ function MainContent() {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   { id: 'developer', label: 'নিজস্ব ডেভেলপার' },

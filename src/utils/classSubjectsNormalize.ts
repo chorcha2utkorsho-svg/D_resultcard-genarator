@@ -4,7 +4,11 @@ import { SchoolClass } from '../types';
  * Normalizes known curriculum subject renames so existing localStorage / server DB
  * class configurations automatically stay synchronized with updated official subject titles:
  * - Play class (#4, sub_play_gk): "সাধারণ জ্ঞান ও মৌখিক" -> "আরবি"
+ * - Class 1 (sub_1_rel): "ধর্ম ও নৈতিক শিক্ষা" -> "আরবি" (fullMarks: 50)
+ * - Class 2 (sub_2_rel): "ধর্ম ও নৈতিক শিক্ষা" -> "আরবি" (fullMarks: 50)
  * - Class 2 (#5, sub_2_gk): "সাধারণ জ্ঞান ও অঙ্কন" -> "সাধারণ জ্ঞান"
+ * - Class 3: ensure "ইংরেজী দ্বিতীয় পত্র" (sub_3_en3, 50) and "সাধারণ জ্ঞান" (sub_3_gk, 50)
+ * - Class 6: ensure "বাংলা ২য় পত্র" (sub_6_bn2, 50), "ইংরেজী ২য় পত্র" (sub_6_en2, 50), and "কৃষি শিক্ষা" (sub_6_agri, 50)
  */
 export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): SchoolClass[] {
   if (!Array.isArray(classesList)) return [];
@@ -21,42 +25,212 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
     })
     .map((cls) => {
       if (!Array.isArray(cls.defaultSubjects)) return cls;
-    const isPlay = cls.id === 'class_play' || cls.numericOrder === 0;
-    const isClass2 = cls.id === 'class_2' || cls.numericOrder === 2;
-    if (!isPlay && !isClass2) return cls;
+      const isPlay = cls.id === 'class_play' || cls.numericOrder === 0;
+      const isClass1 = cls.id === 'class_1' || cls.numericOrder === 1;
+      const isClass2 = cls.id === 'class_2' || cls.numericOrder === 2;
+      const isClass3 = cls.id === 'class_3' || cls.numericOrder === 3;
+      const isClass6 = cls.id === 'class_6' || cls.numericOrder === 6;
+      if (!isPlay && !isClass1 && !isClass2 && !isClass3 && !isClass6) return cls;
 
-    let changed = false;
-    const nextSubjects = cls.defaultSubjects.map((sub, idx) => {
-      if (!sub) return sub;
-      const trimmedName = String(sub.nameBn || '').trim();
-      if (
-        isPlay &&
-        (sub.id === 'sub_play_gk' ||
-          (idx === 3 &&
-            (trimmedName === 'সাধারণ জ্ঞান ও মৌখিক' ||
-              trimmedName === 'সাধারন জ্ঞান ও মৌখিক' ||
-              trimmedName === 'সাধারন জ্ঞান ও মৌখিন')))
-      ) {
-        if (trimmedName !== 'আরবি') {
+      const isClass3En2Variant = (name: string) =>
+        name === 'ইংরেজি তৃতীয় পত্র' ||
+        name === 'ইংরেজি তৃতীয় পত্র' ||
+        name === 'ইংরেজী তৃতীয় পত্র' ||
+        name === 'ইংরেজী তৃতীয় পত্র' ||
+        name === 'ইংরেজি ৩য় পত্র' ||
+        name === 'ইংরেজি ৩য় পত্র' ||
+        name === 'ইংরেজী ৩য় পত্র' ||
+        name === 'ইংরেজী ৩য় পত্র' ||
+        name === 'ইংরেজি দ্বিতীয় পত্র' ||
+        name === 'ইংরেজি দ্বিতীয় পত্র' ||
+        name === 'ইংরেজী দ্বিতীয় পত্র' ||
+        name === 'ইংরেজী দ্বিতীয় পত্র' ||
+        name === 'ইংরেজি ২য় পত্র' ||
+        name === 'ইংরেজি ২য় পত্র' ||
+        name === 'ইংরেজী ২য় পত্র' ||
+        name === 'ইংরেজী ২য় পত্র';
+
+      let changed = false;
+      let nextSubjects = cls.defaultSubjects.map((sub, idx) => {
+        if (!sub) return sub;
+        const trimmedName = String(sub.nameBn || '').trim();
+        if (
+          isPlay &&
+          (sub.id === 'sub_play_gk' ||
+            (idx === 3 &&
+              (trimmedName === 'সাধারণ জ্ঞান ও মৌখিক' ||
+                trimmedName === 'সাধারন জ্ঞান ও মৌখিক' ||
+                trimmedName === 'সাধারন জ্ঞান ও মৌখিন')))
+        ) {
+          if (trimmedName !== 'আরবি') {
+            changed = true;
+            return { ...sub, nameBn: 'আরবি' };
+          }
+        }
+        if (
+          (isClass1 && (sub.id === 'sub_1_rel' || trimmedName === 'ধর্ম ও নৈতিক শিক্ষা')) ||
+          (isClass2 && (sub.id === 'sub_2_rel' || trimmedName === 'ধর্ম ও নৈতিক শিক্ষা'))
+        ) {
+          if (trimmedName !== 'আরবি' || sub.fullMarks !== 50) {
+            changed = true;
+            return { ...sub, nameBn: 'আরবি', fullMarks: 50 };
+          }
+        }
+        if (
+          isClass2 &&
+          (sub.id === 'sub_2_gk' ||
+            (idx === 4 &&
+              (trimmedName === 'সাধারণ জ্ঞান ও অঙ্কন' ||
+                trimmedName === 'সাধারন জ্ঞান ও অঙ্কন')))
+        ) {
+          if (trimmedName !== 'সাধারণ জ্ঞান') {
+            changed = true;
+            return { ...sub, nameBn: 'সাধারণ জ্ঞান' };
+          }
+        }
+        if (isClass3) {
+          const isEn2 = sub.id === 'sub_3_en3' || isClass3En2Variant(trimmedName);
+          if (isEn2 && (trimmedName !== 'ইংরেজী দ্বিতীয় পত্র' || sub.fullMarks !== 50)) {
+            changed = true;
+            return { ...sub, nameBn: 'ইংরেজী দ্বিতীয় পত্র', fullMarks: 50 };
+          }
+          const isGk = sub.id === 'sub_3_gk' || trimmedName === 'সাধারণ জ্ঞান';
+          if (isGk && sub.fullMarks !== 50) {
+            changed = true;
+            return { ...sub, nameBn: 'সাধারণ জ্ঞান', fullMarks: 50 };
+          }
+        }
+        return sub;
+      });
+
+      if (isClass3) {
+        const hasEn2 = nextSubjects.some((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return sub?.id === 'sub_3_en3' || isClass3En2Variant(t);
+        });
+        if (!hasEn2) {
           changed = true;
-          return { ...sub, nameBn: 'আরবি' };
+          const enIdx = nextSubjects.findIndex(
+            (sub) => sub?.id === 'sub_3_en' || String(sub?.nameBn || '').trim().startsWith('ইংরেজি')
+          );
+          const en2Subject = {
+            id: 'sub_3_en3',
+            nameBn: 'ইংরেজী দ্বিতীয় পত্র',
+            classId: cls.id || 'class_3',
+            fullMarks: 50,
+            hasMonthlyExam: true,
+          };
+          nextSubjects = [...nextSubjects];
+          if (enIdx >= 0) {
+            nextSubjects.splice(enIdx + 1, 0, en2Subject);
+          } else {
+            nextSubjects.push(en2Subject);
+          }
+        }
+
+        const hasGk = nextSubjects.some((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return sub?.id === 'sub_3_gk' || t === 'সাধারণ জ্ঞান';
+        });
+        if (!hasGk) {
+          changed = true;
+          nextSubjects = [
+            ...nextSubjects,
+            {
+              id: 'sub_3_gk',
+              nameBn: 'সাধারণ জ্ঞান',
+              classId: cls.id || 'class_3',
+              fullMarks: 50,
+              hasMonthlyExam: true,
+            },
+          ];
         }
       }
-      if (
-        isClass2 &&
-        (sub.id === 'sub_2_gk' ||
-          (idx === 4 &&
-            (trimmedName === 'সাধারণ জ্ঞান ও অঙ্কন' ||
-              trimmedName === 'সাধারন জ্ঞান ও অঙ্কন')))
-      ) {
-        if (trimmedName !== 'সাধারণ জ্ঞান') {
+
+      if (isClass6) {
+        const hasBn2 = nextSubjects.some((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return (
+            sub?.id === 'sub_6_bn2' ||
+            t === 'বাংলা ২য় পত্র' ||
+            t === 'বাংলা ২য় পত্র' ||
+            t === 'বাংলা দ্বিতীয় পত্র' ||
+            t === 'বাংলা দ্বিতীয় পত্র'
+          );
+        });
+        if (!hasBn2) {
           changed = true;
-          return { ...sub, nameBn: 'সাধারণ জ্ঞান' };
+          const bnIdx = nextSubjects.findIndex(
+            (sub) => sub?.id === 'sub_6_bn' || String(sub?.nameBn || '').trim() === 'বাংলা'
+          );
+          const bn2Sub = {
+            id: 'sub_6_bn2',
+            nameBn: 'বাংলা ২য় পত্র',
+            classId: cls.id || 'class_6',
+            fullMarks: 50,
+            hasMonthlyExam: true,
+          };
+          nextSubjects = [...nextSubjects];
+          if (bnIdx >= 0) {
+            nextSubjects.splice(bnIdx + 1, 0, bn2Sub);
+          } else {
+            nextSubjects.push(bn2Sub);
+          }
+        }
+
+        const hasEn2 = nextSubjects.some((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return (
+            sub?.id === 'sub_6_en2' ||
+            t === 'ইংরেজী ২য় পত্র' ||
+            t === 'ইংরেজী ২য় পত্র' ||
+            t === 'ইংরেজি ২য় পত্র' ||
+            t === 'ইংরেজি ২য় পত্র' ||
+            t === 'ইংরেজী দ্বিতীয় পত্র' ||
+            t === 'ইংরেজী দ্বিতীয় পত্র' ||
+            t === 'ইংরেজি দ্বিতীয় পত্র' ||
+            t === 'ইংরেজি দ্বিতীয় পত্র'
+          );
+        });
+        if (!hasEn2) {
+          changed = true;
+          const enIdx = nextSubjects.findIndex(
+            (sub) => sub?.id === 'sub_6_en' || String(sub?.nameBn || '').trim().startsWith('ইংরেজি')
+          );
+          const en2Sub = {
+            id: 'sub_6_en2',
+            nameBn: 'ইংরেজী ২য় পত্র',
+            classId: cls.id || 'class_6',
+            fullMarks: 50,
+            hasMonthlyExam: true,
+          };
+          nextSubjects = [...nextSubjects];
+          if (enIdx >= 0) {
+            nextSubjects.splice(enIdx + 1, 0, en2Sub);
+          } else {
+            nextSubjects.push(en2Sub);
+          }
+        }
+
+        const hasAgri = nextSubjects.some((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return sub?.id === 'sub_6_agri' || t === 'কৃষি শিক্ষা' || t === 'কৃষিশিক্ষা';
+        });
+        if (!hasAgri) {
+          changed = true;
+          nextSubjects = [
+            ...nextSubjects,
+            {
+              id: 'sub_6_agri',
+              nameBn: 'কৃষি শিক্ষা',
+              classId: cls.id || 'class_6',
+              fullMarks: 50,
+              hasMonthlyExam: true,
+            },
+          ];
         }
       }
-      return sub;
+
+      return changed ? { ...cls, defaultSubjects: nextSubjects } : cls;
     });
-
-    return changed ? { ...cls, defaultSubjects: nextSubjects } : cls;
-  });
 }

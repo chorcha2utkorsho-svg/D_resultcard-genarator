@@ -8,7 +8,9 @@ import { SchoolClass } from '../types';
  * - Class 2 (sub_2_rel): "ধর্ম ও নৈতিক শিক্ষা" -> "আরবি" (fullMarks: 50)
  * - Class 2 (#5, sub_2_gk): "সাধারণ জ্ঞান ও অঙ্কন" -> "সাধারণ জ্ঞান"
  * - Class 3: ensure "ইংরেজী দ্বিতীয় পত্র" (sub_3_en3, 50) and "সাধারণ জ্ঞান" (sub_3_gk, 50)
- * - Class 6: ensure "বাংলা ২য় পত্র" (sub_6_bn2, 50), "ইংরেজী ২য় পত্র" (sub_6_en2, 50), and "কৃষি শিক্ষা" (sub_6_agri, 50)
+ * - Class 6: ensure "বাংলা ২য় পত্র" (sub_6_bn2, 50), "ইংরেজী ২য় পত্র" (sub_6_en2, 50), and "কৃষি শিক্ষা" (sub_6_agri, 50);
+ *   rename sub_6_sci -> "বিজ্ঞান", sub_6_hist -> "বাংলাদেশ ও বিশ্ব পরিচয়", sub_6_rel -> "ইসলাম শিক্ষা",
+ *   sub_6_ict -> "তথ্য ও যোগাযোগ প্রযুক্তি"; remove sub_6_health ("স্বাস্থ্য সুরক্ষা")
  */
 export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): SchoolClass[] {
   if (!Array.isArray(classesList)) return [];
@@ -100,8 +102,49 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
             return { ...sub, nameBn: 'সাধারণ জ্ঞান', fullMarks: 50 };
           }
         }
+        if (isClass6) {
+          if (
+            (sub.id === 'sub_6_sci' || trimmedName === 'বিজ্ঞান অনুসন্ধান ও অনুশীলন') &&
+            trimmedName !== 'বিজ্ঞান'
+          ) {
+            changed = true;
+            return { ...sub, nameBn: 'বিজ্ঞান' };
+          }
+          if (
+            (sub.id === 'sub_6_hist' || trimmedName === 'ইতিহাস ও সামাজিক বিজ্ঞান') &&
+            trimmedName !== 'বাংলাদেশ ও বিশ্ব পরিচয়'
+          ) {
+            changed = true;
+            return { ...sub, nameBn: 'বাংলাদেশ ও বিশ্ব পরিচয়' };
+          }
+          if (
+            (sub.id === 'sub_6_rel' || trimmedName === 'ধর্ম ও নৈতিক শিক্ষা') &&
+            trimmedName !== 'ইসলাম শিক্ষা'
+          ) {
+            changed = true;
+            return { ...sub, nameBn: 'ইসলাম শিক্ষা' };
+          }
+          if (
+            (sub.id === 'sub_6_ict' || trimmedName === 'ডিজিটাল প্রযুক্তি') &&
+            trimmedName !== 'তথ্য ও যোগাযোগ প্রযুক্তি'
+          ) {
+            changed = true;
+            return { ...sub, nameBn: 'তথ্য ও যোগাযোগ প্রযুক্তি' };
+          }
+        }
         return sub;
       });
+
+      if (isClass6) {
+        const filteredLen = nextSubjects.length;
+        nextSubjects = nextSubjects.filter((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return sub?.id !== 'sub_6_health' && t !== 'স্বাস্থ্য সুরক্ষা';
+        });
+        if (nextSubjects.length !== filteredLen) {
+          changed = true;
+        }
+      }
 
       if (isClass3) {
         const hasEn2 = nextSubjects.some((sub) => {

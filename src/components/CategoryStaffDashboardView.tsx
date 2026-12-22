@@ -67,6 +67,7 @@ import {
 import { resolveLinkedChildrenForAccount } from '../utils/linkedChildren';
 import { Heart } from 'lucide-react';
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
+import { SchoolSocialLinks } from './SchoolSocialLinks';
 import {
   getStaffProfileCompleteness,
   isValidStaffImageRef,
@@ -1252,6 +1253,11 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
             )}
           </div>
         </div>
+
+        <SchoolSocialLinks
+          variant="dark"
+          className="mt-5 pt-4 border-t border-white/15"
+        />
       </section>
 
       {/* 1B. TEACHER CLASSROOM ATTENDANCE, JADUR KAGOJ, 4-POINT CHECKLIST & DAILY DIARY HUB */}

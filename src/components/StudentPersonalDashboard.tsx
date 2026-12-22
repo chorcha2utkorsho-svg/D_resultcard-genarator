@@ -60,6 +60,7 @@ import {
   Legend,
 } from 'recharts';
 import { useSchool } from '../context/SchoolContext';
+import { SchoolSocialLinks } from './SchoolSocialLinks';
 import {
   CalculatedStudentResult,
   ExamAttendanceScanDetails,
@@ -1259,6 +1260,12 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
             </div>
           </div>
         </div>
+
+        <SchoolSocialLinks
+          variant="dark"
+          compact
+          className="px-4 sm:px-7 py-2.5 bg-slate-900/60 border-t border-white/10"
+        />
 
         {/* Clean Segmented Sub-Navigation */}
         <div className="bg-slate-900/90 border-t border-slate-800 px-4 sm:px-7 py-2.5 flex items-center gap-2 overflow-x-auto">

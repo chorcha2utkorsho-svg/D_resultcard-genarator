@@ -35,6 +35,7 @@ import { StaffIDCardSlip } from './StaffIDCardSlip';
 import { StaffCertificateModal } from './StaffCertificateModal';
 import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { LiveStaffConfirmationBanner } from './LiveStaffConfirmationBanner';
+import { SchoolSocialLinks } from './SchoolSocialLinks';
 
 interface ExpatEntrepreneurViewProps {
   session: PortalAuthSession;
@@ -367,6 +368,11 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
             )}
           </div>
         </div>
+
+        <SchoolSocialLinks
+          variant="dark"
+          className="mt-5 pt-4 border-t border-white/15"
+        />
       </section>
 
       {/* Live Real-Time Teacher & Staff Attendance Notification */}

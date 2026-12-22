@@ -53,6 +53,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { SchoolSocialLinks } from './SchoolSocialLinks';
 import { SchoolLogo } from './SchoolLogo';
 import { DashboardWidget } from './DashboardWidget';
 import { InviteLinkManager } from './InviteLinkManager';
@@ -1120,6 +1121,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
         </div>
+        <SchoolSocialLinks
+          variant="dark"
+          className="relative z-10 mt-5 pt-4 border-t border-white/15"
+        />
       </div>
 
       {/* Clean Workspace Section Switcher */}

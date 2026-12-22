@@ -23,6 +23,7 @@ import { PortalAuthSession, PortalRole, Student } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { HonorCrestNoticeBoardCard } from './HonorCrestNoticeBoardCard';
+import { SchoolSocialLinks } from './SchoolSocialLinks';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { INITIAL_STUDENTS } from '../data/defaultData';
 import {
@@ -544,19 +545,22 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                 <p className="text-sm sm:text-[15px] text-stone-600 leading-relaxed max-w-2xl">
                   অফিস প্রশাসন, শিক্ষক-কর্মচারী এবং শিক্ষার্থী-অভিভাবকদের জন্য সম্পূর্ণ আলাদা ও সুরক্ষিত তিনটি ডিজিটাল পোর্টাল। প্রবাসী ও স্থানীয় অভিভাবকগণ কেবল নিজ সন্তানের একান্ত ড্যাশবোর্ডে প্রবেশ করে পড়াশোনার অগ্রগতি এবং গেটপাস ভয়েস নোটিফিকেশন পাবেন।
                 </p>
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveHomeTab('notice_board');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer"
-                  >
-                    <Award className="w-4 h-4 text-amber-800 shrink-0" />
-                    <span>সম্মাননা ক্রেস্ট নোটিশ বোর্ড দেখুন</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                  </button>
+                <div className="pt-1 flex flex-col gap-3">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveHomeTab('notice_board');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer"
+                    >
+                      <Award className="w-4 h-4 text-amber-800 shrink-0" />
+                      <span>সম্মাননা ক্রেস্ট নোটিশ বোর্ড দেখুন</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+                  </div>
+                  <SchoolSocialLinks variant="light" />
                 </div>
               </div>
 

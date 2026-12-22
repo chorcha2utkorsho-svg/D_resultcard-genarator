@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { LiveStaffConfirmationBanner } from './LiveStaffConfirmationBanner';
+import { SchoolSocialLinks } from './SchoolSocialLinks';
 import {
   HandwritingGradeStatus,
   PortalAuthSession,
@@ -1127,6 +1128,11 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             )}
           </div>
         </div>
+
+        <SchoolSocialLinks
+          variant="dark"
+          className="relative mt-4 pt-3.5 border-t border-white/15"
+        />
 
         {/* Role Data-Safety Notice + Section Switcher */}
         <div className="relative mt-4 pt-4 border-t border-white/15 flex flex-col md:flex-row md:items-center justify-between gap-3">

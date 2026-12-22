@@ -47,6 +47,7 @@ import {
   parseAttendanceCsvText,
   triggerCsvFileDownload,
 } from '../utils/attendanceCsvParser';
+import { deduplicateStudentsList } from '../utils/studentDedupe';
 
 interface MarkEntryViewProps {
   onNavigate?: (tab: string) => void;
@@ -101,10 +102,14 @@ export const MarkEntryView: React.FC<MarkEntryViewProps> = ({ onNavigate, readOn
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
   const fullMarks = activeSubject?.fullMarks || 100;
 
-  // Filter students for selected class and section
-  const filteredStudents = students
-    .filter((s) => s.classId === selectedClassId && (!selectedSection || s.section === selectedSection))
-    .sort((a, b) => a.roll - b.roll);
+  // Filter students for selected class and section (defensively deduplicated, preferring records with marks)
+  const filteredStudents = useMemo(() => {
+    const classStudents = students.filter(
+      (s) => s.classId === selectedClassId && (!selectedSection || s.section === selectedSection)
+    );
+    return deduplicateStudentsList(classStudents, { examRecords })
+      .deduped.sort((a, b) => a.roll - b.roll);
+  }, [students, selectedClassId, selectedSection, examRecords]);
 
   // Local state for fast input editing
   const [localMarks, setLocalMarks] = useState<

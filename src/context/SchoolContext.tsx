@@ -225,6 +225,11 @@ import {
   isWeakOrDefaultPin,
 } from '../utils/credentialGenerator';
 import {
+  buildStudentIdentityKey,
+  deduplicateStudentsList,
+  mergeStudentRecordsPreserveWinner,
+} from '../utils/studentDedupe';
+import {
   computeSubjectMarksSplit,
   mergeExamRecordsMaps,
   mergeStudentExamRecord,
@@ -1921,10 +1926,48 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return mergedStd;
     });
 
+    const localIdentityMap = new Map<string, number>();
+    for (let i = 0; i < mergedExisting.length; i++) {
+      const key = buildStudentIdentityKey(mergedExisting[i]);
+      if (key && !localIdentityMap.has(key)) {
+        localIdentityMap.set(key, i);
+      }
+    }
+
     const addedCloudStudents: Student[] = [];
+    const addedIdentityMap = new Map<string, number>();
     for (const cloudStd of cloudMap.values()) {
       if (!cloudStd.id || seenIds.has(cloudStd.id)) continue;
       if (!cloudStd.nameBn || !cloudStd.classId) continue;
+
+      const identityKey = buildStudentIdentityKey(cloudStd);
+      if (identityKey && localIdentityMap.has(identityKey)) {
+        const localIdx = localIdentityMap.get(identityKey)!;
+        const target = mergedExisting[localIdx];
+        const mergedTarget = mergeStudentRecordsPreserveWinner(target, cloudStd, {
+          preferLoserMeta: preferCloudMeta,
+        });
+        const mergedChanged =
+          (mergedTarget.avatarUrl || '') !== (target.avatarUrl || '') ||
+          (mergedTarget.fatherAvatarUrl || '') !== (target.fatherAvatarUrl || '') ||
+          (mergedTarget.motherAvatarUrl || '') !== (target.motherAvatarUrl || '') ||
+          (mergedTarget.parentsCoupleAvatarUrl || '') !== (target.parentsCoupleAvatarUrl || '') ||
+          (mergedTarget.fatherNameBn || '') !== (target.fatherNameBn || '') ||
+          (mergedTarget.motherNameBn || '') !== (target.motherNameBn || '') ||
+          (mergedTarget.presentAddress || '') !== (target.presentAddress || '') ||
+          (mergedTarget.guardianPhone || '') !== (target.guardianPhone || '') ||
+          (mergedTarget.guardianName || '') !== (target.guardianName || '') ||
+          (mergedTarget.guardianPin || '') !== (target.guardianPin || '') ||
+          (mergedTarget.portalUserId || '') !== (target.portalUserId || '') ||
+          Number(mergedTarget.unlockEpoch || 0) !== Number(target.unlockEpoch || 0);
+        if (mergedChanged) {
+          mergedExisting[localIdx] = mergedTarget;
+          pulledStudents.push(mergedTarget);
+          pulledCount++;
+        }
+        continue;
+      }
+
       const constructed: Student = {
         id: cloudStd.id,
         nameBn: cloudStd.nameBn,
@@ -1948,17 +1991,35 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : {}),
         ...(cloudStd.photoUpdatedAt ? { photoUpdatedAt: cloudStd.photoUpdatedAt } : {}),
       };
+
+      if (identityKey && addedIdentityMap.has(identityKey)) {
+        const addedIdx = addedIdentityMap.get(identityKey)!;
+        addedCloudStudents[addedIdx] = mergeStudentRecordsPreserveWinner(
+          addedCloudStudents[addedIdx],
+          constructed
+        );
+        continue;
+      }
+
+      if (identityKey) {
+        addedIdentityMap.set(identityKey, addedCloudStudents.length);
+      }
       addedCloudStudents.push(constructed);
       pulledStudents.push(constructed);
       pulledCount++;
     }
 
-    const mergedList =
-      pulledCount > 0
-        ? ensureUniqueStudentCredentials([...mergedExisting, ...addedCloudStudents])
-        : currentList;
+    const dedupeRes = deduplicateStudentsList([...mergedExisting, ...addedCloudStudents], {
+      examRecords: latestStateRef.current.examRecords,
+      finalMeritSlips: latestStateRef.current.finalMeritSlips,
+      attendanceRecords: latestStateRef.current.attendanceRecords,
+    });
+    const shouldUpdate = pulledCount > 0 || dedupeRes.removedIds.length > 0;
+    const mergedList = shouldUpdate
+      ? ensureUniqueStudentCredentials(dedupeRes.deduped)
+      : currentList;
 
-    if (pulledCount > 0) {
+    if (shouldUpdate) {
       suppressNextAutoPushRef.current = true;
       setStudents(mergedList);
       idbSet(`${STORAGE_KEY}_students`, mergedList);
@@ -5258,10 +5319,22 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 4) Push School PC students directly with fresh server read (avoids stale immutable createdAt errors)
-      if (snap.students.length > 0 && !isFirestoreWriteQuotaExhausted()) {
+      // 4) Deduplicate & push School PC students directly with fresh server read (avoids stale immutable createdAt errors)
+      const dedupePushRes = deduplicateStudentsList(snap.students, {
+        examRecords: snap.examRecords,
+        finalMeritSlips: snap.finalMeritSlips,
+        attendanceRecords: snap.attendanceRecords,
+      });
+      const canonicalStudents = dedupePushRes.deduped;
+      if (dedupePushRes.removedIds.length > 0) {
+        suppressNextAutoPushRef.current = true;
+        setStudents(canonicalStudents);
+        idbSet(`${STORAGE_KEY}_students`, canonicalStudents);
+      }
+
+      if (canonicalStudents.length > 0 && !isFirestoreWriteQuotaExhausted()) {
         const stuRes = await batchPushStudentsToFirestore(
-          snap.students,
+          canonicalStudents,
           activeUser,
           nextSchoolInfo,
           (done, total) => setCloudPhotoSyncProgress({ done, total }),
@@ -5274,6 +5347,35 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           coreErrors.push(
             `শিক্ষার্থী (${toBengaliNumber(stuRes.failedCount)}টি ব্যর্থ): ${stuRes.error || 'আপডেট ত্রুটি'}`
           );
+        }
+
+        // Remove duplicate cloud student docs that share identity with canonical students and carry no exam marks
+        if (stuRes.failedCount === 0 && !isFirestoreWriteQuotaExhausted()) {
+          try {
+            const canonicalIds = new Set(canonicalStudents.map((s) => s.id));
+            const canonicalIdentityKeys = new Set(
+              canonicalStudents.map((s) => buildStudentIdentityKey(s)).filter(Boolean)
+            );
+            const examReferencedIds = new Set(
+              Object.values(snap.examRecords || {})
+                .filter((r) => r && r.studentId)
+                .map((r) => r.studentId)
+            );
+            const cloudDocs = await pullStudentsFromFirestore(activeUser);
+            const duplicateCloudIds = cloudDocs
+              .filter((cs) => {
+                if (!cs?.id || canonicalIds.has(cs.id) || examReferencedIds.has(cs.id)) return false;
+                const key = buildStudentIdentityKey(cs);
+                return Boolean(key && canonicalIdentityKeys.has(key));
+              })
+              .map((cs) => cs.id as string);
+            if (duplicateCloudIds.length > 0) {
+              await deleteStudentsFromFirestore(duplicateCloudIds, activeUser);
+              prunedCount += duplicateCloudIds.length;
+            }
+          } catch {
+            // Non-fatal: client-side dedupe already prevents duplicate rows from showing
+          }
         }
       }
 
@@ -5469,7 +5571,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           user: activeUser,
         });
         if (pruneRes.ok) {
-          prunedCount =
+          prunedCount +=
             pruneRes.deletedExamCount + pruneRes.deletedSubCount + pruneRes.deletedSlipCount;
         } else if (pruneRes.error) {
           warnings.push(`বাড়তি এন্ট্রি বাতিল: ${pruneRes.error}`);
@@ -7843,7 +7945,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     }
                   }
 
-                  const normalizedMerged = ensureUniqueStudentCredentials(mergedStudents);
+                  const dedupedServerMerge = deduplicateStudentsList(mergedStudents, {
+                    examRecords: latestStateRef.current.examRecords,
+                    finalMeritSlips: latestStateRef.current.finalMeritSlips,
+                    attendanceRecords: latestStateRef.current.attendanceRecords,
+                  });
+                  const normalizedMerged = ensureUniqueStudentCredentials(dedupedServerMerge.deduped);
                   const isUnchanged =
                     prev.length === normalizedMerged.length &&
                     prev.every((p, idx) => {
@@ -8496,11 +8603,23 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               return curStd;
             });
 
+            const dedupedHydrated = deduplicateStudentsList(merged, {
+              examRecords: latestStateRef.current.examRecords,
+              finalMeritSlips: latestStateRef.current.finalMeritSlips,
+              attendanceRecords: latestStateRef.current.attendanceRecords,
+            });
+            if (dedupedHydrated.removedIds.length > 0) {
+              anyUpdated = true;
+            }
             if (!anyUpdated) return current;
+            const cleanedHydrated = ensureUniqueStudentCredentials(dedupedHydrated.deduped);
+            if (dedupedHydrated.removedIds.length > 0) {
+              idbSet(`${STORAGE_KEY}_students`, cleanedHydrated);
+            }
             if (isInitialServerLoadDone.current && restoredForServer.length > 0) {
               suppressNextAutoPushRef.current = true;
             }
-            return ensureUniqueStudentCredentials(merged);
+            return cleanedHydrated;
           });
 
           if (restoredForServer.length > 0) {

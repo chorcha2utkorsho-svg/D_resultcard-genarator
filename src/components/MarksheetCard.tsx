@@ -399,8 +399,52 @@ export const MarksheetCard: React.FC<MarksheetCardProps> = ({
         </div>
       </div>
 
+      {/* CENTERED SCHOOL CREST WATERMARK FILLING SPACE ABOVE SIGNATURES */}
+      {(() => {
+        const logoSrc =
+          (typeof schoolInfo.logoUrl === 'string' && schoolInfo.logoUrl.trim()) ||
+          '/assets/aistudio/sssqsqaq_9d0210ee.png';
+        const watermarkSize =
+          subjectRows.length <= 5
+            ? 230
+            : subjectRows.length <= 7
+            ? 195
+            : subjectRows.length <= 9
+            ? 160
+            : 128;
+        const minZoneHeight = isPrintMode ? watermarkSize + 12 : watermarkSize + 24;
+        return (
+          <div
+            aria-hidden="true"
+            className="w-full flex-1 flex items-center justify-center pointer-events-none select-none overflow-hidden py-2 print:py-1"
+            style={{
+              minHeight: `${minZoneHeight}px`,
+              breakInside: 'avoid',
+            }}
+          >
+            <img
+              src={logoSrc}
+              alt=""
+              referrerPolicy="no-referrer"
+              style={{
+                width: `${watermarkSize}px`,
+                height: `${watermarkSize}px`,
+                maxWidth: '58%',
+                maxHeight: '100%',
+                objectFit: 'contain',
+                display: 'block',
+                opacity: 0.14,
+                filter: 'grayscale(12%) contrast(1.02)',
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            />
+          </div>
+        );
+      })()}
+
       {/* BOTTOM SIGNATURES SECTION - COMPACT TO ALWAYS STAY ON PAGE 1 IN A4 PRINT */}
-      <div className="w-full pt-6 pb-1 mt-2 break-inside-avoid">
+      <div className="w-full pt-4 pb-1 mt-1 break-inside-avoid">
         <div className="flex justify-between items-end text-xs font-bold text-black text-center px-3">
           {/* Class Teacher Signature */}
           <div className="w-1/3 flex flex-col items-center">

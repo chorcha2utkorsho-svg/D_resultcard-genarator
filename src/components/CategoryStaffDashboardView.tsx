@@ -328,6 +328,27 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         iconClass: 'bg-indigo-800 text-amber-300',
       },
       {
+        id: 'notice_board_result',
+        title: 'নোটিশ বোর্ড রেজাল্ট (A4)',
+        desc: '১ম, ২য় ও বার্ষিক সম্মিলিত নম্বর, হাজিরা, উত্তীর্ণ শ্রেণি ও নতুন রোলসহ প্রিন্ট',
+        icon: Printer,
+        iconClass: 'bg-slate-900 text-amber-300',
+      },
+      {
+        id: 'book_distribution',
+        title: 'বই বিতরণী তথ্যছক ও প্রিন্ট',
+        desc: 'শ্রেণি, রোল, নাম অনুযায়ী পিতা-মাতা, মোবাইল, স্বাক্ষর ও ছাত্র/অভি টিকসহ A4 ছক',
+        icon: BookOpen,
+        iconClass: 'bg-emerald-700 text-white',
+      },
+      {
+        id: 'session_rollover',
+        title: 'নতুন শিক্ষাবর্ষ চালু (প্রমোশন)',
+        desc: 'চূড়ান্ত ফলাফল অনুযায়ী সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক নতুন রোলে উন্নীত করুন',
+        icon: GraduationCap,
+        iconClass: 'bg-amber-600 text-white',
+      },
+      {
         id: 'digital_library',
         title: 'ডিজিটাল লাইব্রেরি ও ই-বুক',
         desc: 'পিডিএফ, লেকচার শিট ও নোট আপলোড',

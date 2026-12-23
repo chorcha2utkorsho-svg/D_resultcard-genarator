@@ -1117,6 +1117,30 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
               <Eye className="w-4 h-4 text-sky-300" />
               <span>শিক্ষার্থী ডিরেক্টরি</span>
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('session_rollover')}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>নতুন শিক্ষাবর্ষ চালু (প্রমোশন)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('book_distribution')}
+              className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>বই বিতরণী তথ্যছক (A4)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('notice_board_result')}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition backdrop-blur-xs"
+            >
+              <Award className="w-4 h-4 text-amber-300" />
+              <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
+            </button>
             {linkedChildrenCount > 0 && (
               <button
                 type="button"

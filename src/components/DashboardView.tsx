@@ -1151,6 +1151,51 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         />
       </div>
 
+      {/* Prominent New Academic Year & Book Distribution Quick-Action Strip */}
+      <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50 border border-emerald-200 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2.5 rounded-xl bg-emerald-700 text-white shrink-0">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-slate-900">
+              {schoolInfo.activeAcademicYear === '২০২৭'
+                ? '২০২৭ শিক্ষাবর্ষ চালু রয়েছে · বই বিতরণ ও ফলাফল প্রস্তুত'
+                : 'চূড়ান্ত ফলাফল সম্পন্ন — নতুন শিক্ষাবর্ষ (২০২৭) ও বই বিতরণ'}
+            </div>
+            <p className="text-xs text-slate-600">
+              এক ক্লিকেই সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক রোলে উন্নীত করুন এবং শ্রেণিভিত্তিক বই বিতরণী তথ্যছক প্রিন্ট করুন।
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('session_rollover')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <GraduationCap className="w-4 h-4" />
+            <span>নতুন শিক্ষাবর্ষ চালু (প্রমোশন)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('book_distribution')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0F1E3D] hover:bg-slate-900 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <BookOpen className="w-4 h-4 text-amber-300" />
+            <span>বই বিতরণী তথ্যছক (A4)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('notice_board_result')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <Printer className="w-4 h-4" />
+            <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
+          </button>
+        </div>
+      </div>
+
       {/* Clean Workspace Section Switcher */}
       <div
         role="tablist"

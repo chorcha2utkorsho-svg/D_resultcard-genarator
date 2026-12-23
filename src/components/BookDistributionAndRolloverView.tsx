@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowRight,
   BookOpen,
@@ -356,45 +357,57 @@ export const BookDistributionAndRolloverView: React.FC<
   };
 
   const handlePrintScope = (scope: 'single' | 'all', overrideClassId?: string) => {
-    if (overrideClassId) setSelectedBookClassId(overrideClassId);
-    setPrintScope(scope);
+    flushSync(() => {
+      if (overrideClassId) setSelectedBookClassId(overrideClassId);
+      setPrintScope(scope);
+    });
     document.body.classList.add('printing-book-distribution');
-    setTimeout(() => {
+    const cleanup = () => {
+      document.body.classList.remove('printing-book-distribution');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    try {
       window.print();
-    }, 100);
+    } catch (err) {
+      console.error('Print dialog error:', err);
+      cleanup();
+      showNotice(false, 'এই ব্রাউজারে সরাসরি প্রিন্ট চালু হয়নি। অনুগ্রহ করে PDF বাটন থেকে ডাউনলোড করে প্রিন্ট করুন।');
+      return;
+    }
+    setTimeout(cleanup, 3000);
   };
 
   const handleDownloadPdf = async (scope: 'single' | 'all') => {
-    setPrintScope(scope);
-    // Give React one tick to mount all class pages if switching from single -> all
-    setTimeout(async () => {
-      const els = pageRefs.current.filter((el): el is HTMLDivElement => Boolean(el));
-      if (els.length === 0) return;
-      setIsExportingPdf(true);
-      try {
-        const clsName =
-          scope === 'all'
-            ? 'সকল_শ্রেণি'
-            : (bookData.classOrder.find((c) => c.id === selectedBookClassId)?.nameBn || 'শ্রেণি').replace(
-                /\s+/g,
-                '_'
-              );
-        const fileName = `বই_বিতরণী_তথ্যছক_${clsName}_${targetYear}.pdf`;
-        await exportMultipleElementsToPDF(els, {
-          fileName,
-          orientation,
-          format: 'a4',
-          margin: 5,
-          quality: 2.0,
-        });
-        showNotice(true, `PDF ডাউনলোড সম্পন্ন হয়েছে: ${fileName}`);
-      } catch (err) {
-        console.error('Book distribution PDF export error:', err);
-        showNotice(false, 'PDF তৈরিতে সমস্যা হয়েছে। অনুগ্রহ করে প্রিন্ট বাটন থেকে Save as PDF করুন।');
-      } finally {
-        setIsExportingPdf(false);
-      }
-    }, 120);
+    flushSync(() => {
+      setPrintScope(scope);
+    });
+    const els = pageRefs.current.filter((el): el is HTMLDivElement => Boolean(el));
+    if (els.length === 0) return;
+    setIsExportingPdf(true);
+    try {
+      const clsName =
+        scope === 'all'
+          ? 'সকল_শ্রেণি'
+          : (bookData.classOrder.find((c) => c.id === selectedBookClassId)?.nameBn || 'শ্রেণি').replace(
+              /\s+/g,
+              '_'
+            );
+      const fileName = `বই_বিতরণী_তথ্যছক_${clsName}_${targetYear}.pdf`;
+      await exportMultipleElementsToPDF(els, {
+        fileName,
+        orientation,
+        format: 'a4',
+        margin: 5,
+        quality: 2.0,
+      });
+      showNotice(true, `PDF ডাউনলোড সম্পন্ন হয়েছে: ${fileName}`);
+    } catch (err) {
+      console.error('Book distribution PDF export error:', err);
+      showNotice(false, 'PDF তৈরিতে সমস্যা হয়েছে। অনুগ্রহ করে প্রিন্ট বাটন থেকে Save as PDF করুন।');
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const handleExportExcel = () => {

@@ -98,11 +98,18 @@
   }
 
   /* When printing Notice Board multi-page A4 annual result sheet */
+  body.printing-notice-board-result #root > div > *:not(main) {
+    display: none !important;
+  }
+
+  body.printing-notice-board-result #root,
+  body.printing-notice-board-result #root > div,
   body.printing-notice-board-result main {
     padding: 0 !important;
     margin: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
+    overflow: visible !important;
   }
 
   body.printing-notice-board-result #notice-board-result-print-area {
@@ -110,6 +117,10 @@
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  body.printing-notice-board-result #notice-board-result-print-area > * + * {
+    margin-top: 0 !important;
   }
 
   body.printing-notice-board-result #notice-board-result-print-area > .notice-board-a4-page {
@@ -136,11 +147,18 @@
   }
 
   /* When printing Book Distribution Register (single or all classes A4) */
+  body.printing-book-distribution #root > div > *:not(main) {
+    display: none !important;
+  }
+
+  body.printing-book-distribution #root,
+  body.printing-book-distribution #root > div,
   body.printing-book-distribution main {
     padding: 0 !important;
     margin: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
+    overflow: visible !important;
   }
 
   body.printing-book-distribution #book-distribution-print-area {
@@ -148,6 +166,10 @@
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  body.printing-book-distribution #book-distribution-print-area > * + * {
+    margin-top: 0 !important;
   }
 
   body.printing-book-distribution #book-distribution-print-area > .book-distribution-a4-page {

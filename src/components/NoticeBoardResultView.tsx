@@ -303,10 +303,20 @@ export const NoticeBoardResultView: React.FC<NoticeBoardResultViewProps> = ({ on
   const handlePrint = () => {
     if (pages.length === 0) return;
     document.body.classList.add('printing-notice-board-result');
-    // Allow browser to apply dynamic @page size/orientation style before opening print dialog
-    setTimeout(() => {
+    const cleanup = () => {
+      document.body.classList.remove('printing-notice-board-result');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    try {
       window.print();
-    }, 60);
+    } catch (err) {
+      console.error('Notice board print error:', err);
+      cleanup();
+      setPdfStatus('সরাসরি প্রিন্ট চালু হয়নি। অনুগ্রহ করে PDF ডাউনলোড করে প্রিন্ট করুন।');
+      return;
+    }
+    setTimeout(cleanup, 3000);
   };
 
   const handleDownloadPdf = async () => {

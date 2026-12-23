@@ -441,16 +441,30 @@
       "defaultSubjects": [
         {
           "id": "sub_7_bn",
-          "nameBn": "বাংলা",
+          "nameBn": "বাংলা ১ম পত্র",
           "classId": "class_7",
           "fullMarks": 100,
           "hasMonthlyExam": true
         },
         {
+          "id": "sub_7_bn2",
+          "nameBn": "বাংলা ২য় পত্র",
+          "classId": "class_7",
+          "fullMarks": 50,
+          "hasMonthlyExam": true
+        },
+        {
           "id": "sub_7_en",
-          "nameBn": "ইংরেজি",
+          "nameBn": "ইংরেজী ১ম পত্র",
           "classId": "class_7",
           "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_7_en2",
+          "nameBn": "ইংরেজী ২য় পত্র",
+          "classId": "class_7",
+          "fullMarks": 50,
           "hasMonthlyExam": true
         },
         {
@@ -468,22 +482,29 @@
           "hasMonthlyExam": true
         },
         {
-          "id": "sub_7_hist",
-          "nameBn": "ইতিহাস ও সামাজিক বিজ্ঞান",
+          "id": "sub_7_bgs",
+          "nameBn": "বাংলাদেশ ও বিশ্ব পরিচয়",
           "classId": "class_7",
           "fullMarks": 100,
           "hasMonthlyExam": true
         },
         {
           "id": "sub_7_rel",
-          "nameBn": "ধর্ম ও নৈতিক শিক্ষা",
+          "nameBn": "ইসলাম",
+          "classId": "class_7",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_7_hist",
+          "nameBn": "কৃষি",
           "classId": "class_7",
           "fullMarks": 100,
           "hasMonthlyExam": true
         },
         {
           "id": "sub_7_ict",
-          "nameBn": "ডিজিটাল প্রযুক্তি",
+          "nameBn": "আইসিটি",
           "classId": "class_7",
           "fullMarks": 50,
           "hasMonthlyExam": true
@@ -29391,8 +29412,8 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1797991007418,
-      "updatedAtIso": "2026-12-23T01:56:47.418Z"
+      "lastSeenAt": 1798028813882,
+      "updatedAtIso": "2026-12-23T12:26:53.882Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",

@@ -241,7 +241,10 @@ import {
   normalizeAndComputeSubjectMark,
   roundMarkClean,
 } from '../utils/examRecordsMerge';
-import { normalizeSchoolClassesSubjects } from '../utils/classSubjectsNormalize';
+import {
+  normalizeSchoolClassesSubjects,
+  reconcileClass7OrphanExamMarks,
+} from '../utils/classSubjectsNormalize';
 import {
   buildFinalMeritSlipId,
   mergeFinalMeritSlip,
@@ -9266,6 +9269,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       console.error('Failed to save exam records', e);
     }
   }, [examRecords]);
+
+  useEffect(() => {
+    setExamRecords((prev) => {
+      const reconciled = reconcileClass7OrphanExamMarks(prev, classes);
+      return reconciled.changed ? reconciled.records : prev;
+    });
+  }, [examRecords, classes]);
 
   useEffect(() => {
     try {

@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Upload,
   FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -39,6 +40,7 @@ import { MarksheetCard } from './MarksheetCard';
 import { ResultAnalyticsView } from './ResultAnalyticsView';
 import { FinalMeritSlipView } from './FinalMeritSlipView';
 import { HonorCrestNoticeGenerator } from './HonorCrestNoticeGenerator';
+import { NoticeBoardResultView } from './NoticeBoardResultView';
 import { toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { generateResultSMS, isValidBDMobile } from '../utils/smsHelper';
 import { exportElementToPDF, exportMultipleElementsToPDF } from '../utils/pdfExport';
@@ -93,7 +95,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   };
 
   const [viewMode, setViewMode] = useState<
-    'single' | 'batch' | 'analytics' | 'merit_slip' | 'crest_notice'
+    'single' | 'batch' | 'analytics' | 'merit_slip' | 'notice_board' | 'crest_notice'
   >('single');
   const [selectedStudentIndex, setSelectedStudentIndex] = useState<number>(0);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
@@ -521,6 +523,17 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   চূড়ান্ত মেধাক্রম পত্র
                 </button>
                 <button
+                  onClick={() => setViewMode('notice_board')}
+                  className={`inline-flex items-center px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                    viewMode === 'notice_board'
+                      ? 'bg-emerald-700 shadow text-white'
+                      : 'text-emerald-800 hover:text-emerald-950 hover:bg-emerald-50'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 mr-1" />
+                  নোটিশ বোর্ড (A4)
+                </button>
+                <button
                   onClick={() => setViewMode('crest_notice')}
                   className={`inline-flex items-center px-3 py-1.5 rounded-md text-xs font-bold transition ${
                     viewMode === 'crest_notice'
@@ -583,7 +596,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     নির্বাচিত সকল কার্ড প্রিন্ট করুন
                   </button>
                 </div>
-              ) : viewMode === 'merit_slip' || viewMode === 'crest_notice' ? null : (
+              ) : viewMode === 'merit_slip' || viewMode === 'notice_board' || viewMode === 'crest_notice' ? null : (
                 <button
                   onClick={handlePrint}
                   className="inline-flex items-center px-4 py-2 rounded-lg text-sm font-bold shadow-sm transition bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
@@ -596,7 +609,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           </div>
 
           {/* Non-blocking Print & Verification Status Banner */}
-          {viewMode !== 'merit_slip' && viewMode !== 'crest_notice' && (
+          {viewMode !== 'merit_slip' && viewMode !== 'notice_board' && viewMode !== 'crest_notice' && (
             <div
               className={`mb-4 p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                 approvalSummary.isApprovedForPrint
@@ -636,7 +649,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           )}
 
           {/* Filter Row */}
-          {viewMode !== 'merit_slip' && viewMode !== 'crest_notice' && (
+          {viewMode !== 'merit_slip' && viewMode !== 'notice_board' && viewMode !== 'crest_notice' && (
           <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
@@ -1046,6 +1059,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       {/* VIEW CONTENT: FINAL MERIT SLIP, CREST NOTICE, ANALYTICS OR RESULT CARDS */}
       {viewMode === 'merit_slip' ? (
         <FinalMeritSlipView isPrincipal={isPrincipal} readOnly={readOnly} />
+      ) : viewMode === 'notice_board' ? (
+        <NoticeBoardResultView onBack={() => setViewMode('single')} />
       ) : viewMode === 'crest_notice' ? (
         <HonorCrestNoticeGenerator onBack={() => setViewMode('single')} />
       ) : viewMode === 'analytics' ? (

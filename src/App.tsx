@@ -10,6 +10,7 @@ import { StaffManagementView } from './components/StaffManagementView';
 import { MarkEntryView } from './components/MarkEntryView';
 import { ResultsView } from './components/ResultsView';
 import { FinalMeritSlipView } from './components/FinalMeritSlipView';
+import { NoticeBoardResultView } from './components/NoticeBoardResultView';
 import { TabulationSheet } from './components/TabulationSheet';
 import { StudentManagement } from './components/StudentManagement';
 import { BulkStudentRegistration } from './components/BulkStudentRegistration';
@@ -1726,6 +1727,9 @@ function MainContent() {
             {currentTab === 'final_merit_slip' && (
               <FinalMeritSlipView readOnly={isCoreEditReadOnly} />
             )}
+            {currentTab === 'notice_board_result' && (
+              <NoticeBoardResultView onBack={() => setCurrentTab('dashboard')} />
+            )}
             {currentTab === 'employee_scanner' && (() => {
               const empCategory = resolveStaffCategoryKey(
                 {
@@ -1984,6 +1988,9 @@ function MainContent() {
                 isPrincipal={isEffectivePrincipal}
                 readOnly={isCoreEditReadOnly}
               />
+            )}
+            {currentTab === 'notice_board_result' && (
+              <NoticeBoardResultView onBack={() => setCurrentTab('dashboard')} />
             )}
             {currentTab === 'admit_card' && <AdmitCardView />}
             {currentTab === 'seat_plan' && <SeatPlanView />}

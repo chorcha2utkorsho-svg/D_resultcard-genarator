@@ -333,14 +333,24 @@ export const TabulationSheet: React.FC<TabulationSheetProps> = ({
               CSV ফাইল
             </button>
             {onNavigate && (
-              <button
-                onClick={() => onNavigate('subjects')}
-                className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 shadow-xs transition cursor-pointer"
-                title="শ্রেণির বিষয়সমূহ পরিচালনা বা নতুন বিষয় যোগ করুন"
-              >
-                <BookMarked className="w-4 h-4 mr-1.5 text-amber-300" />
-                বিষয় ব্যবস্থাপনা
-              </button>
+              <>
+                <button
+                  onClick={() => onNavigate('notice_board_result')}
+                  className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border border-emerald-300/60 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-100 shadow-xs transition cursor-pointer"
+                  title="বাইরে বোর্ডে টানানোর জন্য ১ম, ২য় ও বার্ষিক সম্মিলিত A4 ফলাফল প্রকাশ করুন"
+                >
+                  <Award className="w-4 h-4 mr-1.5 text-emerald-200" />
+                  নোটিশ বোর্ড (A4)
+                </button>
+                <button
+                  onClick={() => onNavigate('subjects')}
+                  className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold border border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 shadow-xs transition cursor-pointer"
+                  title="শ্রেণির বিষয়সমূহ পরিচালনা বা নতুন বিষয় যোগ করুন"
+                >
+                  <BookMarked className="w-4 h-4 mr-1.5 text-amber-300" />
+                  বিষয় ব্যবস্থাপনা
+                </button>
+              </>
             )}
             <button
               onClick={handlePrint}

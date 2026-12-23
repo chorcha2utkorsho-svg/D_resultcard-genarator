@@ -942,6 +942,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick: () => onNavigate('final_merit_slip'),
         },
         {
+          id: 'notice_board_result',
+          title: 'নোটিশ বোর্ড রেজাল্ট (A4)',
+          desc: '১ম, ২য় ও বার্ষিক মিলিয়ে হাজিরা, উত্তীর্ণ শ্রেণি ও নতুন রোলসহ একাধিক A4 পাতায় প্রিন্টযোগ্য ফলাফল',
+          meta: 'বোর্ডে প্রিন্ট · PDF',
+          icon: Printer,
+          onClick: () => onNavigate('notice_board_result'),
+        },
+        {
           id: 'admit_card',
           title: 'এডমিট কার্ড জেনারেটর',
           desc: 'একটি A4 পাতায় ৪টি করে এপিঠ-ওপিঠ প্রবেশপত্র ও নিয়মাবলী প্রিন্ট',

@@ -1736,6 +1736,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const cloudStaffAccessRef = useRef<CloudStaffAccessStatus>(cloudStaffAccess);
   cloudStaffAccessRef.current = cloudStaffAccess;
   const skipNextCloudConfigPushRef = useRef<boolean>(false);
+  const lastLocalClassesMutationRef = useRef<number>(0);
   const recentlyDeletedStudentIdsRef = useRef<Set<string>>(new Set());
   const [cloudConnectionStatus, setCloudConnectionStatus] = useState<
     'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error'
@@ -6422,11 +6423,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }) => {
       if (cancelled) return;
       if (Array.isArray(cfg.classes) && cfg.classes.length > 0) {
-        const normalizedClasses = normalizeSchoolClassesSubjects(cfg.classes);
-        if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
-          skipNextCloudConfigPushRef.current = true;
-          suppressNextAutoPushRef.current = true;
-          setClasses(normalizedClasses);
+        const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 5000;
+        if (!recentLocalClassEdit) {
+          const normalizedClasses = normalizeSchoolClassesSubjects(cfg.classes);
+          if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
+            skipNextCloudConfigPushRef.current = true;
+            suppressNextAutoPushRef.current = true;
+            setClasses(normalizedClasses);
+          }
         }
       }
       if (Array.isArray(cfg.examTerms) && cfg.examTerms.length > 0) {
@@ -8014,11 +8018,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             if (Array.isArray(db.classes) && db.classes.length > 0) {
-              const normalizedClasses = normalizeSchoolClassesSubjects(db.classes);
-              if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
-                anySliceChanged = true;
-                suppressNextAutoPushRef.current = true;
-                setClasses(normalizedClasses);
+              const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 5000;
+              if (!recentLocalClassEdit) {
+                const normalizedClasses = normalizeSchoolClassesSubjects(db.classes);
+                if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
+                  anySliceChanged = true;
+                  suppressNextAutoPushRef.current = true;
+                  setClasses(normalizedClasses);
+                }
               }
             }
 
@@ -8833,13 +8840,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSchoolInfo((prev) => ({ ...prev, ...info }));
   };
 
+  const markLocalClassesMutated = () => {
+    lastLocalClassesMutationRef.current = Date.now();
+    skipNextCloudConfigPushRef.current = false;
+    suppressNextAutoPushRef.current = false;
+  };
+
   const updateClasses = (newClasses: SchoolClass[]) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    markLocalClassesMutated();
     setClasses(newClasses);
   };
 
   const updateClassSubjects = (classId: string, subjects: Subject[]) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => (c.id === classId ? { ...c, defaultSubjects: subjects } : c))
     );
@@ -8855,6 +8870,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
       return newSubject;
     }
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === classId) {
@@ -8871,6 +8887,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const addSubjectToMultipleClasses = (classIds: string[], subjectData: Omit<Subject, 'id' | 'classId'>) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => {
         if (classIds.includes(c.id)) {
@@ -8892,6 +8909,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateSubjectInClass = (classId: string, updatedSubject: Subject) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === classId) {
@@ -8907,6 +8925,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const deleteSubjectFromClass = (classId: string, subjectId: string) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === classId) {
@@ -8922,6 +8941,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const reorderClassSubjects = (classId: string, newSubjects: Subject[]) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => (c.id === classId ? { ...c, defaultSubjects: newSubjects } : c))
     );
@@ -8942,6 +8962,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       classId: targetClassId,
     }));
 
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => {
         if (c.id === targetClassId) {
@@ -8959,6 +8980,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     const defaultCls = DEFAULT_CLASSES.find((c) => c.id === classId);
     if (!defaultCls) return;
+    markLocalClassesMutated();
     setClasses((prev) =>
       prev.map((c) => (c.id === classId ? { ...c, defaultSubjects: [...defaultCls.defaultSubjects] } : c))
     );

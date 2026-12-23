@@ -8,6 +8,7 @@ import { SchoolClass } from '../types';
  * - Class 2 (sub_2_rel): "ধর্ম ও নৈতিক শিক্ষা" -> "আরবি" (fullMarks: 50)
  * - Class 2 (#5, sub_2_gk): "সাধারণ জ্ঞান ও অঙ্কন" -> "সাধারণ জ্ঞান"
  * - Class 3: ensure "ইংরেজী দ্বিতীয় পত্র" (sub_3_en3, 50) and "সাধারণ জ্ঞান" (sub_3_gk, 50)
+ * - Class 5: remove sub_5_rel ("ধর্ম ও নৈতিক শিক্ষা") and order subjects as বাংলা, গণিত, ইংরেজি, বিজ্ঞান, বাংলাদেশ ও বিশ্বপরিচয়
  * - Class 6: ensure "বাংলা ২য় পত্র" (sub_6_bn2, 50), "ইংরেজী ২য় পত্র" (sub_6_en2, 50), and "কৃষি শিক্ষা" (sub_6_agri, 50);
  *   rename sub_6_sci -> "বিজ্ঞান", sub_6_hist -> "বাংলাদেশ ও বিশ্ব পরিচয়", sub_6_rel -> "ইসলাম শিক্ষা",
  *   sub_6_ict -> "তথ্য ও যোগাযোগ প্রযুক্তি"; remove sub_6_health ("স্বাস্থ্য সুরক্ষা")
@@ -31,8 +32,9 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
       const isClass1 = cls.id === 'class_1' || cls.numericOrder === 1;
       const isClass2 = cls.id === 'class_2' || cls.numericOrder === 2;
       const isClass3 = cls.id === 'class_3' || cls.numericOrder === 3;
+      const isClass5 = cls.id === 'class_5' || cls.numericOrder === 5;
       const isClass6 = cls.id === 'class_6' || cls.numericOrder === 6;
-      if (!isPlay && !isClass1 && !isClass2 && !isClass3 && !isClass6) return cls;
+      if (!isPlay && !isClass1 && !isClass2 && !isClass3 && !isClass5 && !isClass6) return cls;
 
       const isClass3En2Variant = (name: string) =>
         name === 'ইংরেজি তৃতীয় পত্র' ||
@@ -134,6 +136,51 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
         }
         return sub;
       });
+
+      if (isClass5) {
+        const filteredLen = nextSubjects.length;
+        nextSubjects = nextSubjects.filter((sub) => {
+          const t = String(sub?.nameBn || '').trim();
+          return (
+            sub?.id !== 'sub_5_rel' &&
+            t !== 'ধর্ম ও নৈতিক শিক্ষা' &&
+            t !== 'ধর্ম ও নৈতিকশিক্ষা'
+          );
+        });
+        if (nextSubjects.length !== filteredLen) {
+          changed = true;
+        }
+
+        const class5OrderRank = (sub: (typeof nextSubjects)[number]): number => {
+          const id = String(sub?.id || '').trim();
+          const name = String(sub?.nameBn || '').trim();
+          if (id === 'sub_5_bn' || name === 'বাংলা') return 0;
+          if (id === 'sub_5_math' || name === 'প্রাথমিক গণিত' || name === 'গণিত') return 1;
+          if (id === 'sub_5_en' || name === 'ইংরেজি' || name === 'ইংরেজী') return 2;
+          if (id === 'sub_5_sci' || name === 'প্রাথমিক বিজ্ঞান' || name === 'বিজ্ঞান') return 3;
+          if (
+            id === 'sub_5_bgs' ||
+            name === 'বাংলাদেশ ও বিশ্বপরিচয়' ||
+            name === 'বাংলাদেশ ও বিশ্ব পরিচয়' ||
+            name === 'বাংলাদেশ ও বিশ্বপরিচয়' ||
+            name === 'বাংলাদেশ ও বিশ্ব পরিচয়'
+          ) {
+            return 4;
+          }
+          return 100;
+        };
+
+        const sortedClass5 = nextSubjects
+          .map((sub, idx) => ({ sub, idx, rank: class5OrderRank(sub) }))
+          .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx))
+          .map((x) => x.sub);
+
+        const orderChanged = sortedClass5.some((s, i) => s?.id !== nextSubjects[i]?.id);
+        if (orderChanged) {
+          changed = true;
+          nextSubjects = sortedClass5;
+        }
+      }
 
       if (isClass6) {
         const filteredLen = nextSubjects.length;

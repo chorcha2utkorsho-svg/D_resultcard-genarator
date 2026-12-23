@@ -326,15 +326,15 @@
           "hasMonthlyExam": true
         },
         {
-          "id": "sub_5_en",
-          "nameBn": "ইংরেজি",
+          "id": "sub_5_math",
+          "nameBn": "প্রাথমিক গণিত",
           "classId": "class_5",
           "fullMarks": 100,
           "hasMonthlyExam": true
         },
         {
-          "id": "sub_5_math",
-          "nameBn": "প্রাথমিক গণিত",
+          "id": "sub_5_en",
+          "nameBn": "ইংরেজি",
           "classId": "class_5",
           "fullMarks": 100,
           "hasMonthlyExam": true
@@ -349,13 +349,6 @@
         {
           "id": "sub_5_bgs",
           "nameBn": "বাংলাদেশ ও বিশ্বপরিচয়",
-          "classId": "class_5",
-          "fullMarks": 100,
-          "hasMonthlyExam": true
-        },
-        {
-          "id": "sub_5_rel",
-          "nameBn": "ধর্ম ও নৈতিক শিক্ষা",
           "classId": "class_5",
           "fullMarks": 100,
           "hasMonthlyExam": true
@@ -29398,8 +29391,8 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1797930958139,
-      "updatedAtIso": "2026-12-22T09:15:58.139Z"
+      "lastSeenAt": 1797988226484,
+      "updatedAtIso": "2026-12-23T01:10:26.484Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",

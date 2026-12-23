@@ -223,8 +223,10 @@ export const SubjectManagementView: React.FC<SubjectManagementViewProps> = ({ on
     setDeleteTargetSubject(null);
   };
 
-  // Move subject up / down
-  const handleMoveSubject = (index: number, direction: 'up' | 'down') => {
+  // Move subject up / down (resolve by ID so search filters never swap the wrong row)
+  const handleMoveSubject = (subjectId: string, direction: 'up' | 'down') => {
+    const index = subjects.findIndex((s) => s.id === subjectId);
+    if (index < 0) return;
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= subjects.length) return;
 
@@ -583,16 +585,16 @@ export const SubjectManagementView: React.FC<SubjectManagementViewProps> = ({ on
                           </span>
                           <div className="flex flex-col">
                             <button
-                              disabled={isFirst}
-                              onClick={() => handleMoveSubject(index, 'up')}
+                              disabled={subjects.findIndex((s) => s.id === sub.id) <= 0}
+                              onClick={() => handleMoveSubject(sub.id, 'up')}
                               className="p-0.5 text-slate-400 hover:text-indigo-600 disabled:opacity-20 cursor-pointer"
                               title="উপরে তুলুন"
                             >
                               <ArrowUp className="w-3 h-3" />
                             </button>
                             <button
-                              disabled={isLast}
-                              onClick={() => handleMoveSubject(index, 'down')}
+                              disabled={subjects.findIndex((s) => s.id === sub.id) >= subjects.length - 1}
+                              onClick={() => handleMoveSubject(sub.id, 'down')}
                               className="p-0.5 text-slate-400 hover:text-indigo-600 disabled:opacity-20 cursor-pointer"
                               title="নিচে নামান"
                             >
@@ -729,16 +731,16 @@ export const SubjectManagementView: React.FC<SubjectManagementViewProps> = ({ on
                       {/* Order buttons */}
                       <div className="flex items-center space-x-0.5 bg-slate-50 rounded-lg p-0.5 border border-slate-200">
                         <button
-                          disabled={isFirst}
-                          onClick={() => handleMoveSubject(index, 'up')}
+                          disabled={subjects.findIndex((s) => s.id === sub.id) <= 0}
+                          onClick={() => handleMoveSubject(sub.id, 'up')}
                           className="p-1 text-slate-400 hover:text-indigo-600 disabled:opacity-20 cursor-pointer"
                           title="উপরে তুলুন"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
                         <button
-                          disabled={isLast}
-                          onClick={() => handleMoveSubject(index, 'down')}
+                          disabled={subjects.findIndex((s) => s.id === sub.id) >= subjects.length - 1}
+                          onClick={() => handleMoveSubject(sub.id, 'down')}
                           className="p-1 text-slate-400 hover:text-indigo-600 disabled:opacity-20 cursor-pointer"
                           title="নিচে নামান"
                         >

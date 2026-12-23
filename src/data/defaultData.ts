@@ -133,11 +133,10 @@ export const DEFAULT_CLASSES: SchoolClass[] = [
     numericOrder: 5,
     defaultSubjects: [
       { id: 'sub_5_bn', nameBn: 'বাংলা', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_5_en', nameBn: 'ইংরেজি', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_5_math', nameBn: 'প্রাথমিক গণিত', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_5_en', nameBn: 'ইংরেজি', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_5_sci', nameBn: 'প্রাথমিক বিজ্ঞান', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
       { id: 'sub_5_bgs', nameBn: 'বাংলাদেশ ও বিশ্বপরিচয়', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
-      { id: 'sub_5_rel', nameBn: 'ধর্ম ও নৈতিক শিক্ষা', classId: 'class_5', fullMarks: 100, hasMonthlyExam: true },
     ],
   },
   {

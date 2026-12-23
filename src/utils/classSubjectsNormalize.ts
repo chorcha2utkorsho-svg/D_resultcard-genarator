@@ -9,9 +9,10 @@ import { SchoolClass } from '../types';
  * - Class 2 (#5, sub_2_gk): "সাধারণ জ্ঞান ও অঙ্কন" -> "সাধারণ জ্ঞান"
  * - Class 3: ensure "ইংরেজী দ্বিতীয় পত্র" (sub_3_en3, 50) and "সাধারণ জ্ঞান" (sub_3_gk, 50)
  * - Class 5: remove sub_5_rel ("ধর্ম ও নৈতিক শিক্ষা") and order subjects as বাংলা, গণিত, ইংরেজি, বিজ্ঞান, বাংলাদেশ ও বিশ্বপরিচয়
- * - Class 6: ensure "বাংলা ২য় পত্র" (sub_6_bn2, 50), "ইংরেজী ২য় পত্র" (sub_6_en2, 50), and "কৃষি শিক্ষা" (sub_6_agri, 50);
+ * - Class 6: rename sub_6_bn -> "বাংলা ১ম পত্র", sub_6_en -> "ইংরেজী ১ম পত্র",
+ *   ensure "বাংলা ২য় পত্র" (sub_6_bn2, 50), "ইংরেজী ২য় পত্র" (sub_6_en2, 50), and "কৃষি শিক্ষা" (sub_6_agri, 50);
  *   rename sub_6_sci -> "বিজ্ঞান", sub_6_hist -> "বাংলাদেশ ও বিশ্ব পরিচয়", sub_6_rel -> "ইসলাম শিক্ষা",
- *   sub_6_ict -> "তথ্য ও যোগাযোগ প্রযুক্তি"; remove sub_6_health ("স্বাস্থ্য সুরক্ষা")
+ *   sub_6_ict -> "তথ্য ও যোগাযোগ প্রযুক্তি"; remove sub_6_health ("স্বাস্থ্য সুরক্ষা"); place কৃষি শিক্ষা above তথ্য ও যোগাযোগ প্রযুক্তি
  */
 export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): SchoolClass[] {
   if (!Array.isArray(classesList)) return [];
@@ -105,6 +106,32 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
           }
         }
         if (isClass6) {
+          if (
+            (sub.id === 'sub_6_bn' ||
+              trimmedName === 'বাংলা' ||
+              trimmedName === 'বাঙলা ১ম পত্র' ||
+              trimmedName === 'বাংলা প্রথম পত্র' ||
+              trimmedName === 'বাংলা ১য় পত্র' ||
+              trimmedName === 'বাংলা ১য় পত্র') &&
+            trimmedName !== 'বাংলা ১ম পত্র'
+          ) {
+            changed = true;
+            return { ...sub, nameBn: 'বাংলা ১ম পত্র' };
+          }
+          if (
+            (sub.id === 'sub_6_en' ||
+              trimmedName === 'ইংরেজি' ||
+              trimmedName === 'ইংরেজী' ||
+              trimmedName === 'ইংরেজি ১ম পত্র' ||
+              trimmedName === 'ইংরেজি প্রথম পত্র' ||
+              trimmedName === 'ইংরেজী প্রথম পত্র' ||
+              trimmedName === 'ইংরেজি ১য় পত্র' ||
+              trimmedName === 'ইংরেজী ১য় পত্র') &&
+            trimmedName !== 'ইংরেজী ১ম পত্র'
+          ) {
+            changed = true;
+            return { ...sub, nameBn: 'ইংরেজী ১ম পত্র' };
+          }
           if (
             (sub.id === 'sub_6_sci' || trimmedName === 'বিজ্ঞান অনুসন্ধান ও অনুশীলন') &&
             trimmedName !== 'বিজ্ঞান'
@@ -304,7 +331,7 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
 
         const hasAgri = nextSubjects.some((sub) => {
           const t = String(sub?.nameBn || '').trim();
-          return sub?.id === 'sub_6_agri' || t === 'কৃষি শিক্ষা' || t === 'কৃষিশিক্ষা';
+          return sub?.id === 'sub_6_agri' || t === 'কৃষি শিক্ষা' || t === 'কৃষিশিক্ষা' || t === 'কৃষিবিজ্ঞান';
         });
         if (!hasAgri) {
           changed = true;
@@ -318,6 +345,67 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
               hasMonthlyExam: true,
             },
           ];
+        }
+
+        const class6OrderRank = (sub: (typeof nextSubjects)[number]): number => {
+          const id = String(sub?.id || '').trim();
+          const name = String(sub?.nameBn || '').trim();
+          if (id === 'sub_6_bn' || name === 'বাংলা ১ম পত্র' || name === 'বাংলা') return 0;
+          if (
+            id === 'sub_6_bn2' ||
+            name === 'বাংলা ২য় পত্র' ||
+            name === 'বাংলা ২য় পত্র' ||
+            name === 'বাংলা দ্বিতীয় পত্র' ||
+            name === 'বাংলা দ্বিতীয় পত্র'
+          ) {
+            return 1;
+          }
+          if (
+            id === 'sub_6_en' ||
+            name === 'ইংরেজী ১ম পত্র' ||
+            name === 'ইংরেজি ১ম পত্র' ||
+            name === 'ইংরেজি' ||
+            name === 'ইংরেজী'
+          ) {
+            return 2;
+          }
+          if (
+            id === 'sub_6_en2' ||
+            name === 'ইংরেজী ২য় পত্র' ||
+            name === 'ইংরেজী ২য় পত্র' ||
+            name === 'ইংরেজি ২য় পত্র' ||
+            name === 'ইংরেজি ২য় পত্র'
+          ) {
+            return 3;
+          }
+          if (id === 'sub_6_math' || name === 'গণিত') return 4;
+          if (id === 'sub_6_sci' || name === 'বিজ্ঞান') return 5;
+          if (
+            id === 'sub_6_hist' ||
+            name === 'বাংলাদেশ ও বিশ্ব পরিচয়' ||
+            name === 'বাংলাদেশ ও বিশ্বপরিচয়' ||
+            name === 'বাংলাদেশ ও বিশ্ব পরিচয়' ||
+            name === 'বাংলাদেশ ও বিশ্বপরিচয়'
+          ) {
+            return 6;
+          }
+          if (id === 'sub_6_rel' || name === 'ইসলাম শিক্ষা') return 7;
+          if (id === 'sub_6_agri' || name === 'কৃষি শিক্ষা' || name === 'কৃষিশিক্ষা' || name === 'কৃষিবিজ্ঞান') {
+            return 8;
+          }
+          if (id === 'sub_6_ict' || name === 'তথ্য ও যোগাযোগ প্রযুক্তি') return 9;
+          return 100;
+        };
+
+        const sortedClass6 = nextSubjects
+          .map((sub, idx) => ({ sub, idx, rank: class6OrderRank(sub) }))
+          .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx))
+          .map((x) => x.sub);
+
+        const class6OrderChanged = sortedClass6.some((s, i) => s?.id !== nextSubjects[i]?.id);
+        if (class6OrderChanged) {
+          changed = true;
+          nextSubjects = sortedClass6;
         }
       }
 

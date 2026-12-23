@@ -363,7 +363,7 @@
       "defaultSubjects": [
         {
           "id": "sub_6_bn",
-          "nameBn": "বাংলা",
+          "nameBn": "বাংলা ১ম পত্র",
           "classId": "class_6",
           "fullMarks": 100,
           "hasMonthlyExam": true
@@ -377,7 +377,7 @@
         },
         {
           "id": "sub_6_en",
-          "nameBn": "ইংরেজি",
+          "nameBn": "ইংরেজী ১ম পত্র",
           "classId": "class_6",
           "fullMarks": 100,
           "hasMonthlyExam": true
@@ -418,15 +418,15 @@
           "hasMonthlyExam": true
         },
         {
-          "id": "sub_6_ict",
-          "nameBn": "তথ্য ও যোগাযোগ প্রযুক্তি",
+          "id": "sub_6_agri",
+          "nameBn": "কৃষি শিক্ষা",
           "classId": "class_6",
           "fullMarks": 50,
           "hasMonthlyExam": true
         },
         {
-          "id": "sub_6_agri",
-          "nameBn": "কৃষি শিক্ষা",
+          "id": "sub_6_ict",
+          "nameBn": "তথ্য ও যোগাযোগ প্রযুক্তি",
           "classId": "class_6",
           "fullMarks": 50,
           "hasMonthlyExam": true
@@ -29391,8 +29391,8 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1797988226484,
-      "updatedAtIso": "2026-12-23T01:10:26.484Z"
+      "lastSeenAt": 1797991007418,
+      "updatedAtIso": "2026-12-23T01:56:47.418Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",

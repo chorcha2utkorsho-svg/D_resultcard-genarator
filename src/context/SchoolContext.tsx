@@ -6423,7 +6423,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }) => {
       if (cancelled) return;
       if (Array.isArray(cfg.classes) && cfg.classes.length > 0) {
-        const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 5000;
+        const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 10000;
         if (!recentLocalClassEdit) {
           const normalizedClasses = normalizeSchoolClassesSubjects(cfg.classes);
           if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
@@ -8018,7 +8018,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
 
             if (Array.isArray(db.classes) && db.classes.length > 0) {
-              const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 5000;
+              const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 10000;
               if (!recentLocalClassEdit) {
                 const normalizedClasses = normalizeSchoolClassesSubjects(db.classes);
                 if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
@@ -8399,11 +8399,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
 
         if (Array.isArray(pulled.config?.classes) && pulled.config.classes.length > 0) {
-          const normalizedClasses = normalizeSchoolClassesSubjects(pulled.config.classes);
-          if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
-            skipNextCloudConfigPushRef.current = true;
-            suppressNextAutoPushRef.current = true;
-            setClasses(normalizedClasses);
+          const recentLocalClassEdit = Date.now() - lastLocalClassesMutationRef.current < 10000;
+          if (!recentLocalClassEdit) {
+            const normalizedClasses = normalizeSchoolClassesSubjects(pulled.config.classes);
+            if (JSON.stringify(latestStateRef.current.classes) !== JSON.stringify(normalizedClasses)) {
+              skipNextCloudConfigPushRef.current = true;
+              suppressNextAutoPushRef.current = true;
+              setClasses(normalizedClasses);
+            }
           }
         }
         if (Array.isArray(pulled.config?.examTerms) && pulled.config.examTerms.length > 0) {

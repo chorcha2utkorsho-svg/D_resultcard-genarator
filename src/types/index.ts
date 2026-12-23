@@ -36,6 +36,49 @@ export interface SchoolInfo {
   gateScannerDelegationUpdatedBy?: string;
   gateScannerDelegationNote?: string;
   honorCrestNotice?: HonorCrestNoticePayload | null;
+  activeAcademicYear?: string;
+  academicSessionTransition?: AcademicSessionTransitionRecord | null;
+  bookDistributionState?: Record<string, BookDistributionYearState>;
+}
+
+export interface AcademicSessionPromotionItem {
+  studentId: string;
+  fromClassId: string;
+  fromRoll: number;
+  fromSection: string;
+  toClassId: string;
+  toRoll: number;
+  toSection: string;
+  meritPosition: number | null;
+  grandTotal: number | null;
+  isPassed: boolean;
+  graduated?: boolean;
+}
+
+export interface AcademicSessionTransitionRecord {
+  sourceYear: string;
+  targetYear: string;
+  promotedAt: string;
+  promotedBy: string;
+  totalStudents: number;
+  promotedCount: number;
+  graduatedCount: number;
+  retainedCount: number;
+  items: AcademicSessionPromotionItem[];
+}
+
+export interface BookDistributionStudentEntry {
+  studentReceived?: boolean;
+  guardianReceived?: boolean;
+  note?: string;
+  updatedAt?: string;
+}
+
+export interface BookDistributionYearState {
+  targetYear: string;
+  responsibleByClass: Record<string, string>;
+  entries: Record<string, BookDistributionStudentEntry>;
+  updatedAt?: string;
 }
 
 export interface Student {

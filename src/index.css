@@ -135,6 +135,43 @@
     break-after: auto !important;
   }
 
+  /* When printing Book Distribution Register (single or all classes A4) */
+  body.printing-book-distribution main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  body.printing-book-distribution #book-distribution-print-area {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-book-distribution #book-distribution-print-area > .book-distribution-a4-page {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 3mm !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    border: 2px solid #000000 !important;
+    background: #ffffff !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    box-sizing: border-box !important;
+  }
+
+  body.printing-book-distribution #book-distribution-print-area > .book-distribution-a4-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
   /* Universal print suppression for file upload inputs and buttons */
   input[type="file"],
   input[type="file"]::file-selector-button {

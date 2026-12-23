@@ -58,6 +58,10 @@ import {
   DailyClassDiarySubjectEntry,
   DailyClassDiaryEntry,
   HonorCrestNoticePayload,
+  AcademicSessionPromotionItem,
+  AcademicSessionTransitionRecord,
+  BookDistributionStudentEntry,
+  BookDistributionYearState,
 } from '../types';
 import {
   DEFAULT_DEVELOPMENT_SCALES,
@@ -1045,6 +1049,27 @@ interface SchoolContextType {
   publishHonorCrestNotice: (
     notice: HonorCrestNoticePayload | null
   ) => Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }>;
+  executeAcademicYearRollover: (params: {
+    sourceYear: string;
+    targetYear: string;
+    items: AcademicSessionPromotionItem[];
+    keepClass8AsGraduated?: boolean;
+  }) => Promise<{ ok: boolean; message: string; promotedCount: number; graduatedCount: number }>;
+  rollbackAcademicYearTransition: () => Promise<{ ok: boolean; message: string }>;
+  saveBookDistributionBatch: (params: {
+    targetYear: string;
+    classId: string;
+    responsibleTeacher?: string;
+    studentUpdates: Array<{
+      studentId: string;
+      fatherNameBn?: string;
+      motherNameBn?: string;
+      guardianPhone?: string;
+      studentReceived?: boolean;
+      guardianReceived?: boolean;
+      note?: string;
+    }>;
+  }) => Promise<{ ok: boolean; message: string; updatedStudents: number }>;
   pullLatestCloudDailyDiaries: (user: User | null, classId?: string) => Promise<void>;
   pullLatestCloudStudentDailyTrackers: (user: User | null) => Promise<void>;
   finalMeritSlips: Record<string, StudentFinalMeritSlip>;
@@ -1481,10 +1506,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const hasStaffCloudBaselineRef = useRef<boolean>(false);
 
   // Global Filter selections
-  const [selectedYear, setSelectedYear] = useState<string>('২০২৬');
+  const [selectedYear, setSelectedYear] = useState<string>(() => {
+    try {
+      const savedInfo = localStorage.getItem(`${STORAGE_KEY}_info`);
+      if (savedInfo) {
+        const parsed = JSON.parse(savedInfo);
+        if (parsed?.activeAcademicYear && typeof parsed.activeAcademicYear === 'string') {
+          return parsed.activeAcademicYear.trim() || '২০২৬';
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return '২০২৬';
+  });
+  const lastAppliedActiveYearRef = useRef<string>('');
   const [selectedExamId, setSelectedExamId] = useState<string>('term_2');
   const [selectedClassId, setSelectedClassId] = useState<string>('class_4');
   const [selectedSection, setSelectedSection] = useState<string>('ক');
+
+  useEffect(() => {
+    const activeYr = (schoolInfo.activeAcademicYear || '').trim();
+    if (activeYr && activeYr !== lastAppliedActiveYearRef.current) {
+      lastAppliedActiveYearRef.current = activeYr;
+      setSelectedYear(activeYr);
+    }
+  }, [schoolInfo.activeAcademicYear]);
 
   // Persistence effects
   useEffect(() => {
@@ -6048,6 +6095,414 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [applySchoolInfoPatchFromServer]
   );
 
+  const executeAcademicYearRollover = useCallback(
+    async (params: {
+      sourceYear: string;
+      targetYear: string;
+      items: AcademicSessionPromotionItem[];
+      keepClass8AsGraduated?: boolean;
+    }): Promise<{ ok: boolean; message: string; promotedCount: number; graduatedCount: number }> => {
+      const sourceYear = (params.sourceYear || '২০২৬').trim();
+      const targetYear = (params.targetYear || '২০২৭').trim();
+      const itemMap = new Map(params.items.map((it) => [it.studentId, it]));
+      if (itemMap.size === 0) {
+        return {
+          ok: false,
+          message: 'উন্নীত করার জন্য কোনো শিক্ষার্থী নির্বাচিত নেই।',
+          promotedCount: 0,
+          graduatedCount: 0,
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+      let promotedCount = 0;
+      let graduatedCount = 0;
+      let retainedCount = 0;
+      const recordedItems: AcademicSessionPromotionItem[] = [];
+      const changedStudents: Student[] = [];
+
+      const nextStudents = latestStateRef.current.students.map((stu) => {
+        const plan = itemMap.get(stu.id);
+        if (!plan) return stu;
+
+        const isGrad = Boolean(plan.graduated || plan.toClassId === 'graduated');
+        const nextClassId = isGrad ? stu.classId : plan.toClassId;
+        const nextRoll = plan.toRoll > 0 ? plan.toRoll : stu.roll;
+        const nextSection = (plan.toSection || stu.section || 'ক').trim();
+
+        if (isGrad) graduatedCount++;
+        else if (nextClassId === stu.classId && plan.fromClassId === stu.classId) retainedCount++;
+        else promotedCount++;
+
+        recordedItems.push({
+          ...plan,
+          fromClassId: stu.classId,
+          fromRoll: Number(stu.roll) || 0,
+          fromSection: (stu.section || 'ক').trim(),
+          toClassId: nextClassId,
+          toRoll: nextRoll,
+          toSection: nextSection,
+          graduated: isGrad,
+        });
+
+        const updated: Student = {
+          ...stu,
+          classId: nextClassId,
+          roll: nextRoll,
+          section: nextSection,
+          academicYear: targetYear,
+        };
+        changedStudents.push(updated);
+        return updated;
+      });
+
+      const transitionRecord: AcademicSessionTransitionRecord = {
+        sourceYear,
+        targetYear,
+        promotedAt: nowIso,
+        promotedBy: actorName,
+        totalStudents: recordedItems.length,
+        promotedCount,
+        graduatedCount,
+        retainedCount,
+        items: recordedItems,
+      };
+
+      const infoPatch: Partial<SchoolInfo> = {
+        activeAcademicYear: targetYear,
+        academicSessionTransition: transitionRecord,
+      };
+
+      const nextSchoolInfo: SchoolInfo = {
+        ...latestStateRef.current.schoolInfo,
+        ...infoPatch,
+      };
+
+      setStudents(nextStudents);
+      try {
+        idbSet(`${STORAGE_KEY}_students`, nextStudents);
+      } catch {
+        // ignore
+      }
+      setSchoolInfo(nextSchoolInfo);
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(nextSchoolInfo));
+      } catch {
+        // ignore
+      }
+      lastAppliedActiveYearRef.current = targetYear;
+      setSelectedYear(targetYear);
+
+      // Push updated student records + schoolInfo to Express server
+      try {
+        await fetch('/api/students/batch-photos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: changedStudents.map((s) => ({
+              id: s.id,
+              avatarUrl: s.avatarUrl || '',
+              fatherAvatarUrl: s.fatherAvatarUrl || '',
+              motherAvatarUrl: s.motherAvatarUrl || '',
+              parentsCoupleAvatarUrl: s.parentsCoupleAvatarUrl || '',
+              photoUpdatedAt: s.photoUpdatedAt || nowIso,
+              studentRecord: s,
+            })),
+          }),
+        });
+      } catch (err) {
+        console.warn('Batch student rollover server sync warning:', err);
+      }
+
+      // Sync to Firestore if signed in
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await Promise.all([
+          upsertSchoolConfigInFirestore(
+            latestStateRef.current.classes,
+            latestExamMetaRef.current.examTerms,
+            nextSchoolInfo,
+            activeCloudUser,
+            actorName,
+            { force: true }
+          ).catch(() => false),
+          batchPushStudentsToFirestore(
+            changedStudents,
+            activeCloudUser,
+            nextSchoolInfo
+          ).catch(() => false),
+        ]);
+      }
+
+      return {
+        ok: true,
+        promotedCount,
+        graduatedCount,
+        message: `${recordedItems.length} জন শিক্ষার্থীকে ${targetYear} শিক্ষাবর্ষে বিন্যস্ত করে নতুন শিক্ষাবর্ষ চালু করা হয়েছে! (${promotedCount} জন উত্তীর্ণ, ${graduatedCount} জন বিদায়ী)।`,
+      };
+    },
+    []
+  );
+
+  const rollbackAcademicYearTransition = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    const tr = latestStateRef.current.schoolInfo.academicSessionTransition;
+    if (!tr || !Array.isArray(tr.items) || tr.items.length === 0) {
+      return { ok: false, message: 'পূর্বাবস্থায় ফেরার মতো কোনো সেশন রোলওভার রেকর্ড পাওয়া যায়নি।' };
+    }
+    const prevMap = new Map(tr.items.map((it) => [it.studentId, it]));
+    const nowIso = new Date().toISOString();
+    const actorName = getActiveActorDisplayName();
+    const revertedStudents: Student[] = [];
+
+    const nextStudents = latestStateRef.current.students.map((stu) => {
+      const old = prevMap.get(stu.id);
+      if (!old) return stu;
+      const restored: Student = {
+        ...stu,
+        classId: old.fromClassId,
+        roll: old.fromRoll,
+        section: old.fromSection || stu.section || 'ক',
+        academicYear: tr.sourceYear || '২০২৬',
+      };
+      revertedStudents.push(restored);
+      return restored;
+    });
+
+    const nextSchoolInfo: SchoolInfo = {
+      ...latestStateRef.current.schoolInfo,
+      activeAcademicYear: tr.sourceYear || '২০২৬',
+      academicSessionTransition: null,
+    };
+
+    setStudents(nextStudents);
+    try {
+      idbSet(`${STORAGE_KEY}_students`, nextStudents);
+    } catch {
+      // ignore
+    }
+    setSchoolInfo(nextSchoolInfo);
+    try {
+      localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(nextSchoolInfo));
+    } catch {
+      // ignore
+    }
+    lastAppliedActiveYearRef.current = tr.sourceYear || '২০২৬';
+    setSelectedYear(tr.sourceYear || '২০২৬');
+
+    try {
+      await fetch('/api/students/batch-photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: revertedStudents.map((s) => ({
+            id: s.id,
+            avatarUrl: s.avatarUrl || '',
+            fatherAvatarUrl: s.fatherAvatarUrl || '',
+            motherAvatarUrl: s.motherAvatarUrl || '',
+            parentsCoupleAvatarUrl: s.parentsCoupleAvatarUrl || '',
+            photoUpdatedAt: s.photoUpdatedAt || nowIso,
+            studentRecord: s,
+          })),
+        }),
+      });
+    } catch {
+      // ignore
+    }
+
+    const activeCloudUser = cloudUserRef.current;
+    if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+      await Promise.all([
+        upsertSchoolConfigInFirestore(
+          latestStateRef.current.classes,
+          latestExamMetaRef.current.examTerms,
+          nextSchoolInfo,
+          activeCloudUser,
+          actorName,
+          { force: true }
+        ).catch(() => false),
+        batchPushStudentsToFirestore(
+          revertedStudents,
+          activeCloudUser,
+          nextSchoolInfo
+        ).catch(() => false),
+      ]);
+    }
+
+    return {
+      ok: true,
+      message: `${revertedStudents.length} জন শিক্ষার্থীকে সফলভাবে ${tr.sourceYear || '২০২৬'} শিক্ষাবর্ষের পূর্বের শ্রেণি ও রোলে ফিরিয়ে আনা হয়েছে।`,
+    };
+  }, []);
+
+  const saveBookDistributionBatch = useCallback(
+    async (params: {
+      targetYear: string;
+      classId: string;
+      responsibleTeacher?: string;
+      studentUpdates: Array<{
+        studentId: string;
+        fatherNameBn?: string;
+        motherNameBn?: string;
+        guardianPhone?: string;
+        studentReceived?: boolean;
+        guardianReceived?: boolean;
+        note?: string;
+      }>;
+    }): Promise<{ ok: boolean; message: string; updatedStudents: number }> => {
+      const targetYear = (params.targetYear || '২০২৭').trim();
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+
+      const updateMap = new Map(params.studentUpdates.map((u) => [u.studentId, u]));
+      const changedStudents: Student[] = [];
+
+      const nextStudents = latestStateRef.current.students.map((stu) => {
+        const upd = updateMap.get(stu.id);
+        if (!upd) return stu;
+        const nextFather =
+          upd.fatherNameBn !== undefined ? upd.fatherNameBn.trim() : stu.fatherNameBn;
+        const nextMother =
+          upd.motherNameBn !== undefined ? upd.motherNameBn.trim() : stu.motherNameBn;
+        const nextPhone =
+          upd.guardianPhone !== undefined ? upd.guardianPhone.trim() : stu.guardianPhone;
+        const changed =
+          (nextFather || '') !== (stu.fatherNameBn || '') ||
+          (nextMother || '') !== (stu.motherNameBn || '') ||
+          (nextPhone || '') !== (stu.guardianPhone || '');
+        if (!changed) return stu;
+        const nextStu: Student = {
+          ...stu,
+          fatherNameBn: nextFather || '',
+          motherNameBn: nextMother || '',
+          guardianPhone: nextPhone || '',
+          ...(nextFather ? { fatherName: nextFather } : {}),
+          ...(nextMother ? { motherName: nextMother } : {}),
+        };
+        changedStudents.push(nextStu);
+        return nextStu;
+      });
+
+      const prevAll = latestStateRef.current.schoolInfo.bookDistributionState || {};
+      const prevYear: BookDistributionYearState = prevAll[targetYear] || {
+        targetYear,
+        responsibleByClass: {},
+        entries: {},
+      };
+
+      const nextEntries: Record<string, BookDistributionStudentEntry> = {
+        ...(prevYear.entries || {}),
+      };
+      for (const upd of params.studentUpdates) {
+        if (
+          upd.studentReceived !== undefined ||
+          upd.guardianReceived !== undefined ||
+          upd.note !== undefined
+        ) {
+          nextEntries[upd.studentId] = {
+            ...(nextEntries[upd.studentId] || {}),
+            ...(upd.studentReceived !== undefined
+              ? { studentReceived: Boolean(upd.studentReceived) }
+              : {}),
+            ...(upd.guardianReceived !== undefined
+              ? { guardianReceived: Boolean(upd.guardianReceived) }
+              : {}),
+            ...(upd.note !== undefined ? { note: upd.note.trim() } : {}),
+            updatedAt: nowIso,
+          };
+        }
+      }
+
+      const nextYearState: BookDistributionYearState = {
+        targetYear,
+        responsibleByClass: {
+          ...(prevYear.responsibleByClass || {}),
+          ...(params.responsibleTeacher !== undefined
+            ? { [params.classId]: params.responsibleTeacher.trim() }
+            : {}),
+        },
+        entries: nextEntries,
+        updatedAt: nowIso,
+      };
+
+      const nextSchoolInfo: SchoolInfo = {
+        ...latestStateRef.current.schoolInfo,
+        bookDistributionState: {
+          ...prevAll,
+          [targetYear]: nextYearState,
+        },
+      };
+
+      if (changedStudents.length > 0) {
+        setStudents(nextStudents);
+        try {
+          idbSet(`${STORAGE_KEY}_students`, nextStudents);
+        } catch {
+          // ignore
+        }
+      }
+      setSchoolInfo(nextSchoolInfo);
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_info`, JSON.stringify(nextSchoolInfo));
+      } catch {
+        // ignore
+      }
+
+      if (changedStudents.length > 0) {
+        try {
+          await fetch('/api/students/batch-photos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              items: changedStudents.map((s) => ({
+                id: s.id,
+                avatarUrl: s.avatarUrl || '',
+                fatherAvatarUrl: s.fatherAvatarUrl || '',
+                motherAvatarUrl: s.motherAvatarUrl || '',
+                parentsCoupleAvatarUrl: s.parentsCoupleAvatarUrl || '',
+                photoUpdatedAt: s.photoUpdatedAt || nowIso,
+                studentRecord: s,
+              })),
+            }),
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await Promise.all([
+          upsertSchoolConfigInFirestore(
+            latestStateRef.current.classes,
+            latestExamMetaRef.current.examTerms,
+            nextSchoolInfo,
+            activeCloudUser,
+            actorName,
+            { force: true }
+          ).catch(() => false),
+          changedStudents.length > 0
+            ? batchPushStudentsToFirestore(
+                changedStudents,
+                activeCloudUser,
+                nextSchoolInfo
+              ).catch(() => false)
+            : Promise.resolve(false),
+        ]);
+      }
+
+      return {
+        ok: true,
+        updatedStudents: changedStudents.length,
+        message: `বই বিতরণী তথ্য সংরক্ষিত হয়েছে! (${changedStudents.length} জন শিক্ষার্থীর অভিভাবক/মোবাইল তথ্য আপডেট করা হয়েছে)।`,
+      };
+    },
+    []
+  );
+
   const toggleGlobalDeviceLock = useCallback(async (alwaysLocked: boolean): Promise<boolean> => {
     const nowIso = new Date().toISOString();
     const currentLocked = latestStateRef.current.schoolInfo.alwaysLockDevices !== false;
@@ -8053,7 +8508,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 (curInfo.guardianRoadmapResultsUpdatedBy || '') !==
                   (db.schoolInfo.guardianRoadmapResultsUpdatedBy || '') ||
                 JSON.stringify(curInfo.honorCrestNotice || null) !==
-                  JSON.stringify(db.schoolInfo.honorCrestNotice || null)
+                  JSON.stringify(db.schoolInfo.honorCrestNotice || null) ||
+                (curInfo.activeAcademicYear || '') !==
+                  (db.schoolInfo.activeAcademicYear || '') ||
+                JSON.stringify(curInfo.academicSessionTransition || null) !==
+                  JSON.stringify(db.schoolInfo.academicSessionTransition || null) ||
+                JSON.stringify(curInfo.bookDistributionState || null) !==
+                  JSON.stringify(db.schoolInfo.bookDistributionState || null)
               ) {
                 anySliceChanged = true;
                 suppressNextAutoPushRef.current = true;
@@ -13096,6 +13557,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pullFullCloudDataNow,
         updateGuardianRoadmapResultPermission,
         publishHonorCrestNotice,
+        executeAcademicYearRollover,
+        rollbackAcademicYearTransition,
+        saveBookDistributionBatch,
         pullLatestCloudDailyDiaries: async (user: User | null, classId?: string) => {
           if (!user) return;
           const items = await pullLatestCloudDailyDiaries(user, classId).catch(() => []);

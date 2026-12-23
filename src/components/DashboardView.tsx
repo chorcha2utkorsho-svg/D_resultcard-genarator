@@ -950,6 +950,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick: () => onNavigate('notice_board_result'),
         },
         {
+          id: 'book_distribution',
+          title: 'বই বিতরণী তথ্যছক ও প্রিন্ট',
+          desc: 'উত্তীর্ণদের শ্রেণি, রোল, নাম অনুযায়ী পিতা-মাতা, মোবাইল ও স্বাক্ষর সংগ্রহের প্রিন্টযোগ্য রেজিস্টার',
+          meta: 'শ্রেণিভিত্তিক · A4',
+          icon: BookOpen,
+          onClick: () => onNavigate('book_distribution'),
+        },
+        {
+          id: 'session_rollover',
+          title: 'নতুন শিক্ষাবর্ষ চালু (প্রমোশন)',
+          desc: 'চূড়ান্ত ফলাফল অনুযায়ী সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক নতুন রোলে এক ক্লিকে উন্নীত করুন',
+          meta: '২০২৬ → ২০২৭',
+          icon: GraduationCap,
+          onClick: () => onNavigate('session_rollover'),
+        },
+        {
           id: 'admit_card',
           title: 'এডমিট কার্ড জেনারেটর',
           desc: 'একটি A4 পাতায় ৪টি করে এপিঠ-ওপিঠ প্রবেশপত্র ও নিয়মাবলী প্রিন্ট',

@@ -4161,16 +4161,21 @@ async function startServer() {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       if (!memoryDb) loadDatabaseFromFile();
       const staffPool = ensureStarterStaffAccounts(memoryDb);
-      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
       if (!authCheck.ok) {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
-      const invites: any[] = (Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : []).map(
+      const isOfficial = authCheck.role === 'official';
+      const allInvites: any[] = (Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : []).map(
         (inv: any) => normalizeInviteRecordNameServer(inv, staffPool)
       );
-      const devicePresence: any[] = (
+      const invites = isOfficial ? allInvites : allInvites.filter((inv: any) => inv?.role === 'student');
+      const allPresence: any[] = (
         Array.isArray(memoryDb?.devicePresence) ? memoryDb.devicePresence : []
       ).map((p: any) => normalizePresenceRecordNameServer(p, staffPool));
+      const devicePresence = isOfficial
+        ? allPresence
+        : allPresence.filter((p: any) => p?.role === 'student');
       return res.json({ success: true, invites, devicePresence });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error loading invites' });
@@ -4182,7 +4187,7 @@ async function startServer() {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const staffPool = ensureStarterStaffAccounts(memoryDb);
-      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
       if (!authCheck.ok) {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
@@ -4200,6 +4205,12 @@ async function startServer() {
       } = req.body || {};
 
       const role = rawRole === 'official' || rawRole === 'student' ? rawRole : 'employee';
+      if (authCheck.role !== 'official' && role !== 'student') {
+        return res.status(403).json({
+          success: false,
+          message: 'শিক্ষক ড্যাশবোর্ড থেকে শুধুমাত্র শিক্ষার্থী ও অভিভাবকের অ্যাপ লিংক তৈরি করা যাবে।',
+        });
+      }
       const cleanName = String(registeredNameBn || '').trim();
       const cleanIndex = String(rawIndexNo || '').trim();
       const nowIso = new Date().toISOString();
@@ -4359,7 +4370,10 @@ async function startServer() {
       return res.json({
         success: true,
         invite: newInvite,
-        invites: nextInvites,
+        invites:
+          authCheck.role === 'official'
+            ? nextInvites
+            : nextInvites.filter((inv: any) => inv?.role === 'student'),
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error creating invite link' });
@@ -4371,7 +4385,7 @@ async function startServer() {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const staffPool = ensureStarterStaffAccounts(memoryDb);
-      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
       if (!authCheck.ok) {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
@@ -4380,6 +4394,13 @@ async function startServer() {
         return res.status(400).json({ success: false, message: 'inviteId required' });
       }
       const existingInvites: any[] = Array.isArray(memoryDb?.signupInvites) ? memoryDb.signupInvites : [];
+      const targetInvite = existingInvites.find((inv: any) => inv && inv.id === inviteId);
+      if (authCheck.role !== 'official' && (!targetInvite || targetInvite.role !== 'student')) {
+        return res.status(403).json({
+          success: false,
+          message: 'শিক্ষকরা শুধুমাত্র শিক্ষার্থী ও অভিভাবকের লিংক বাতিল করতে পারবেন।',
+        });
+      }
       const nextInvites = existingInvites.map((inv: any) =>
         inv && inv.id === inviteId ? { ...inv, status: 'revoked' } : inv
       );
@@ -4388,7 +4409,13 @@ async function startServer() {
         signupInvites: nextInvites,
         _lastUpdated: new Date().toISOString(),
       });
-      return res.json({ success: true, invites: nextInvites });
+      return res.json({
+        success: true,
+        invites:
+          authCheck.role === 'official'
+            ? nextInvites
+            : nextInvites.filter((inv: any) => inv?.role === 'student'),
+      });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error revoking invite' });
     }
@@ -4399,12 +4426,17 @@ async function startServer() {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const staffPool = ensureStarterStaffAccounts(memoryDb);
-      const authCheck = verifyOfficialSessionToken(req, staffPool);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
       if (!authCheck.ok) {
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
       }
-      const incomingRaw: any[] = Array.isArray(req.body?.invites) ? req.body.invites : [];
-      const incomingPresenceRaw: any[] = Array.isArray(req.body?.devicePresence) ? req.body.devicePresence : [];
+      const isOfficialSync = authCheck.role === 'official';
+      const incomingRaw: any[] = (Array.isArray(req.body?.invites) ? req.body.invites : []).filter(
+        (raw: any) => isOfficialSync || raw?.role === 'student'
+      );
+      const incomingPresenceRaw: any[] = (
+        Array.isArray(req.body?.devicePresence) ? req.body.devicePresence : []
+      ).filter((raw: any) => isOfficialSync || raw?.role === 'student');
       const incomingGuardianSubsRaw: any[] = Array.isArray(req.body?.guardianSubscribers)
         ? req.body.guardianSubscribers
         : [];
@@ -4622,8 +4654,10 @@ async function startServer() {
         addedCount,
         updatedCount,
         presenceChangedCount,
-        invites: nextInvites,
-        devicePresence: nextPresence,
+        invites: isOfficialSync ? nextInvites : nextInvites.filter((inv: any) => inv?.role === 'student'),
+        devicePresence: isOfficialSync
+          ? nextPresence
+          : nextPresence.filter((p: any) => p?.role === 'student'),
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Error syncing invites' });
@@ -5788,6 +5822,122 @@ async function startServer() {
       return res.status(400).json({ success: false, message: 'Unknown requisition action' });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err?.message || 'Requisition error' });
+    }
+  });
+
+  // Teacher-to-Developer Result & Merit Correction Comments (persisted in school_database.json)
+  app.get('/api/result-review-comments', (req, res) => {
+    try {
+      const db = memoryDb || loadDatabaseFromFile() || {};
+      const list: any[] = Array.isArray(db.resultReviewComments) ? db.resultReviewComments : [];
+      const scopeFilter = typeof req.query.scope === 'string' ? req.query.scope.trim() : '';
+      const classFilter = typeof req.query.classId === 'string' ? req.query.classId.trim() : '';
+      const filtered = list
+        .filter((item) => {
+          if (!item || typeof item !== 'object') return false;
+          if (scopeFilter && item.scope !== scopeFilter) return false;
+          if (classFilter && item.classId && item.classId !== classFilter) return false;
+          return true;
+        })
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      return res.json({ success: true, comments: filtered });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Comments load error' });
+    }
+  });
+
+  app.post('/api/result-review-comments', (req, res) => {
+    try {
+      const body = req.body || {};
+      const commentText = typeof body.comment === 'string' ? body.comment.trim().slice(0, 800) : '';
+      if (!commentText) {
+        return res.status(400).json({ success: false, message: 'মন্তব্যের লেখা খালি রাখা যাবে না।' });
+      }
+      const allowedScopes = new Set(['final_merit_slip', 'notice_board_result', 'general_result']);
+      const scope = allowedScopes.has(body.scope) ? body.scope : 'final_merit_slip';
+      const nowIso = new Date().toISOString();
+      const db = memoryDb || loadDatabaseFromFile() || {};
+      const list: any[] = Array.isArray(db.resultReviewComments) ? db.resultReviewComments : [];
+      const newItem = {
+        id: `rrc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        scope,
+        classId: typeof body.classId === 'string' ? body.classId.trim().slice(0, 64) : '',
+        classNameBn: typeof body.classNameBn === 'string' ? body.classNameBn.trim().slice(0, 80) : '',
+        academicYear: typeof body.academicYear === 'string' ? body.academicYear.trim().slice(0, 32) : '',
+        studentId: typeof body.studentId === 'string' ? body.studentId.trim().slice(0, 80) : '',
+        studentNameBn: typeof body.studentNameBn === 'string' ? body.studentNameBn.trim().slice(0, 120) : '',
+        roll: typeof body.roll === 'string' ? body.roll.trim().slice(0, 24) : '',
+        comment: commentText,
+        authorNameBn: typeof body.authorNameBn === 'string' && body.authorNameBn.trim()
+          ? body.authorNameBn.trim().slice(0, 100)
+          : 'শিক্ষক',
+        authorRole: typeof body.authorRole === 'string' ? body.authorRole.trim().slice(0, 40) : 'employee',
+        authorDesignationBn: typeof body.authorDesignationBn === 'string'
+          ? body.authorDesignationBn.trim().slice(0, 80)
+          : 'শিক্ষক',
+        status: 'open',
+        createdAt: nowIso,
+      };
+      const nextList = [newItem, ...list].slice(0, 500);
+      saveDatabaseToFile({
+        ...(memoryDb || db),
+        resultReviewComments: nextList,
+        _lastUpdated: nowIso,
+      });
+      return res.json({ success: true, comment: newItem, comments: nextList });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Comment save error' });
+    }
+  });
+
+  app.patch('/api/result-review-comments/:id', (req, res) => {
+    try {
+      const targetId = String(req.params.id || '').trim();
+      const body = req.body || {};
+      const nextStatus = body.status === 'resolved' ? 'resolved' : 'open';
+      const reply = typeof body.developerReply === 'string' ? body.developerReply.trim().slice(0, 400) : undefined;
+      const nowIso = new Date().toISOString();
+      const db = memoryDb || loadDatabaseFromFile() || {};
+      const list: any[] = Array.isArray(db.resultReviewComments) ? db.resultReviewComments : [];
+      let updated: any = null;
+      const nextList = list.map((item) => {
+        if (item?.id !== targetId) return item;
+        updated = {
+          ...item,
+          status: nextStatus,
+          ...(reply !== undefined ? { developerReply: reply, repliedAt: nowIso } : {}),
+        };
+        return updated;
+      });
+      if (!updated) {
+        return res.status(404).json({ success: false, message: 'মন্তব্যটি পাওয়া যায়নি।' });
+      }
+      saveDatabaseToFile({
+        ...(memoryDb || db),
+        resultReviewComments: nextList,
+        _lastUpdated: nowIso,
+      });
+      return res.json({ success: true, comment: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Comment update error' });
+    }
+  });
+
+  app.delete('/api/result-review-comments/:id', (req, res) => {
+    try {
+      const targetId = String(req.params.id || '').trim();
+      const nowIso = new Date().toISOString();
+      const db = memoryDb || loadDatabaseFromFile() || {};
+      const list: any[] = Array.isArray(db.resultReviewComments) ? db.resultReviewComments : [];
+      const nextList = list.filter((item) => item?.id !== targetId);
+      saveDatabaseToFile({
+        ...(memoryDb || db),
+        resultReviewComments: nextList,
+        _lastUpdated: nowIso,
+      });
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Comment delete error' });
     }
   });
 

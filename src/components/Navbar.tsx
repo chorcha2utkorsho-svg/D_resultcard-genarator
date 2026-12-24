@@ -187,6 +187,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'defaulters', label: 'খেলাপি তালিকা', icon: ShieldAlert },
     { id: 'staff_management', label: 'স্টাফ ও সাইন-আপ', icon: Briefcase },
     { id: 'staff_profiles', label: 'প্রোফাইল, আইডি ও প্রত্যয়ন', icon: User },
+    { id: 'student_id_cards', label: 'স্টুডেন্ট আইডি কার্ড', icon: CreditCard },
+    { id: 'qr_scanner', label: 'QR গেটপাস স্ক্যানার', icon: QrCode },
     { id: 'digital_security', label: 'ডিজিটাল সিকিউরিটি', icon: ShieldCheck },
     { id: 'subjects', label: 'বিষয় ব্যবস্থাপনা', icon: BookMarked },
     { id: 'marks_entry', label: 'মার্ক এন্ট্রি', icon: FileCheck2 },
@@ -194,7 +196,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'admit_card', label: 'এডমিট কার্ড', icon: FileBadge },
     { id: 'seat_plan', label: 'আসন বিন্যাস', icon: LayoutGrid },
-    { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
+    ...(isDeveloperOfficial
+      ? [{ id: 'party_badge', label: 'ব্যাজ মেকার', icon: Award }]
+      : []),
     { id: 'tabulation', label: 'ট্যাবুল্যাশন শিট', icon: TableProperties },
     { id: 'attendance', label: 'উপস্থিতি ও হাজিরা', icon: CalendarCheck },
     { id: 'calendar', label: 'একাডেমিক ক্যালেন্ডার', icon: CalendarDays },
@@ -254,6 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         ]
       : [
           { id: 'dashboard', label: 'শিক্ষক ড্যাশবোর্ড ও বেতন', icon: Briefcase },
+          { id: 'invite_links', label: 'অভিভাবক অ্যাপ লিংক', icon: Link2 },
           ...(isDelegatedGateScanner
             ? [{ id: 'employee_scanner', label: 'গেটপাস স্ক্যানার (অনুমোদিত)', icon: QrCode }]
             : []),
@@ -261,7 +266,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
           { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
           { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
-          { id: 'party_badge', label: 'ক্লাস পার্টি ব্যাজ', icon: Award },
           { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
           { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },
           { id: 'notes', label: 'ক্লাস নোট', icon: FileText },
@@ -281,6 +285,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       : [];
 
   const teacherQuickNavItems = [
+    { id: 'invite_links', label: 'অভিভাবক অ্যাপ লিংক', icon: Link2 },
     { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
     { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
     { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
@@ -382,6 +387,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           'invite_links',
           'subjects',
           'calendar',
+          'student_id_cards',
+          'qr_scanner',
           'digital_security',
           'bulk_upload',
         ]),

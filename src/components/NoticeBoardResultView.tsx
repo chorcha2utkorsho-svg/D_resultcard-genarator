@@ -23,9 +23,13 @@ import { exportMultipleElementsToPDF } from '../utils/pdfExport';
 import { getDhakaTodayIso } from '../utils/staffDesignations';
 import { resolvePrincipalSignatureUrl } from '../utils/staffProfile';
 import { normalizeAcademicYearKey } from '../utils/examRecordsMerge';
+import { ResultReviewCommentsPanel } from './ResultReviewCommentsPanel';
 
 interface NoticeBoardResultViewProps {
   onBack?: () => void;
+  reviewerNameBn?: string;
+  reviewerRole?: string;
+  reviewerDesignationBn?: string;
 }
 
 interface NoticeBoardRowData {
@@ -50,7 +54,12 @@ function formatBengaliDateDisplay(iso?: string): string {
   return `${toBengaliNumber(m[3])}/${toBengaliNumber(m[2])}/${toBengaliNumber(m[1])}`;
 }
 
-export const NoticeBoardResultView: React.FC<NoticeBoardResultViewProps> = ({ onBack }) => {
+export const NoticeBoardResultView: React.FC<NoticeBoardResultViewProps> = ({
+  onBack,
+  reviewerNameBn,
+  reviewerRole,
+  reviewerDesignationBn,
+}) => {
   const {
     schoolInfo,
     staffAccounts,
@@ -950,6 +959,22 @@ export const NoticeBoardResultView: React.FC<NoticeBoardResultViewProps> = ({ on
           })}
         </div>
       )}
+
+      {/* Teacher / Reviewer Correction Comment Box (no-print) */}
+      <div className="no-print">
+        <ResultReviewCommentsPanel
+          mode="submit"
+          scope="notice_board_result"
+          classId={activeClassId}
+          classNameBn={currentClass?.nameBn || ''}
+          academicYear={selectedYear}
+          authorNameBn={reviewerNameBn || 'শিক্ষক'}
+          authorRole={reviewerRole || 'employee'}
+          authorDesignationBn={reviewerDesignationBn || 'শিক্ষক'}
+          title="নোটিশ বোর্ড রেজাল্ট (A4) সম্পর্কে সংশোধনী মন্তব্য"
+          subtitle="ফলাফল, মেধাক্রম, হাজিরা বা প্রমোশন তালিকায় কোনো ভুল দেখলে এখানে লিখে পাঠান। ডেভেলপার তা দেখে সংশোধন করবেন।"
+        />
+      </div>
     </div>
   );
 };

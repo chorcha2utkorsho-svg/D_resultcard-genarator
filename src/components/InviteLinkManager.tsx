@@ -21,7 +21,7 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import { DevicePresenceRecord, PortalRole, SignupInvite, StaffAccount } from '../types';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
-import { getOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
+import { getOfficialAuthHeaders, getStaffOrOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
 import { normalizeStaffDesignation } from '../utils/staffDesignations';
 import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
 import {
@@ -56,6 +56,7 @@ interface InviteLinkManagerProps {
   staffAccountsOverride?: StaffAccount[];
   presetTrigger?: InvitePresetTrigger | null;
   onStatusMessage?: (msg: string) => void;
+  studentGuardianOnly?: boolean;
 }
 
 const collapseSpaces = (val: string): string => val.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -64,7 +65,10 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   staffAccountsOverride,
   presetTrigger,
   onStatusMessage,
+  studentGuardianOnly = false,
 }) => {
+  const getAuthHeaders = () =>
+    studentGuardianOnly ? getStaffOrOfficialAuthHeaders() : getOfficialAuthHeaders();
   const {
     schoolInfo,
     classes,
@@ -98,10 +102,14 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   const [statsFilter, setStatsFilter] = useState<
     'all' | 'active_online' | 'activated' | 'setup_incomplete' | 'pending'
   >('all');
-  const [statsRoleFilter, setStatsRoleFilter] = useState<'all' | PortalRole>('all');
+  const [statsRoleFilter, setStatsRoleFilter] = useState<'all' | PortalRole>(
+    studentGuardianOnly ? 'student' : 'all'
+  );
   const [statsSearch, setStatsSearch] = useState<string>('');
 
-  const [inviteRole, setInviteRole] = useState<PortalRole>('employee');
+  const [inviteRole, setInviteRole] = useState<PortalRole>(
+    studentGuardianOnly ? 'student' : 'employee'
+  );
   const [inviteTargetId, setInviteTargetId] = useState<string>('');
   const [inviteClassId, setInviteClassId] = useState<string>(() => classes[0]?.id || 'class_4');
   const [inviteNameBn, setInviteNameBn] = useState<string>('');
@@ -173,7 +181,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         safeFetchJson(
           '/api/auth/invites',
           {
-            headers: getOfficialAuthHeaders(),
+            headers: getAuthHeaders(),
           },
           15000
         ),
@@ -229,10 +237,10 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     };
   }, [cloudUser?.uid, cloudUser?.emailVerified]);
 
-  const invites = useMemo(
-    () => mergeSignupInviteLists(localInvites, serverInvites, cloudInvites),
-    [localInvites, serverInvites, cloudInvites]
-  );
+  const invites = useMemo(() => {
+    const merged = mergeSignupInviteLists(localInvites, serverInvites, cloudInvites);
+    return studentGuardianOnly ? merged.filter((i) => i.role === 'student') : merged;
+  }, [localInvites, serverInvites, cloudInvites, studentGuardianOnly]);
 
   // Keep localStorage cache synchronized with the merged invite list
   useEffect(() => {
@@ -299,7 +307,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       '/api/auth/invites/sync',
       {
         method: 'POST',
-        headers: getOfficialAuthHeaders(),
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           invites: missingOrNewer,
           devicePresence: cloudPresence,
@@ -511,7 +519,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         '/api/auth/invites/create',
         {
           method: 'POST',
-          headers: getOfficialAuthHeaders(),
+          headers: getAuthHeaders(),
           body: JSON.stringify(payload),
         },
         15000
@@ -648,12 +656,13 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
 
   const handleCreateInviteLink = async (e: React.FormEvent) => {
     e.preventDefault();
+    const effectiveRole: PortalRole = studentGuardianOnly ? 'student' : inviteRole;
     await createInviteWithPayload({
-      role: inviteRole,
+      role: effectiveRole,
       targetAccountId: inviteTargetId,
       registeredNameBn: inviteNameBn,
       indexNo: inviteIndexNo,
-      classId: inviteRole === 'student' ? inviteClassId : undefined,
+      classId: effectiveRole === 'student' ? inviteClassId : undefined,
       recipientPhone: invitePhone,
       recipientEmail: inviteEmail,
     });
@@ -664,7 +673,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       '/api/auth/invites/revoke',
       {
         method: 'POST',
-        headers: getOfficialAuthHeaders(),
+        headers: getAuthHeaders(),
         body: JSON.stringify({ inviteId }),
       },
       15000
@@ -779,12 +788,24 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
             <span className="p-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700">
               <Link2 className="w-5 h-5" />
             </span>
-            <span>ব্যক্তিগত রেফারেল / সাইন-আপ লিংক জেনারেটর (ইনভাইট সিস্টেম)</span>
+            <span>
+              {studentGuardianOnly
+                ? 'শিক্ষার্থী ও অভিভাবক অ্যাপ লিংক জেনারেটর (বই উৎসব ও রেফারেল)'
+                : 'ব্যক্তিগত রেফারেল / সাইন-আপ লিংক জেনারেটর (ইনভাইট সিস্টেম)'}
+            </span>
           </h3>
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            প্রাপকের <strong>রোল (ভূমিকা)</strong>, বিদ্যালয়ে <strong>রেজিস্টর্ডকৃত নাম</strong> ও{' '}
-            <strong>ইনডেক্স নম্বর</strong> দিয়ে তৈরি লিংক WhatsApp, ই-মেইল বা Messenger-এ পাঠান। প্রাপক শুধু{' '}
-            <strong>নিজের পাসওয়ার্ড তৈরি</strong> করবেন—কোনো মূল বোর্ডে যাওয়ার বা অন্য কারও তথ্য দেখার সুযোগ থাকবে না।
+            {studentGuardianOnly ? (
+              <>
+                শ্রেণি ও <strong>নিবন্ধিত শিক্ষার্থী</strong> নির্বাচন করে সরাসরি অভিভাবকের ব্যক্তিগত সাইন-আপ লিংক তৈরি করুন এবং <strong>WhatsApp, কপি বা শেয়ার</strong> করে পাঠান। অভিভাবক শুধু নিজের পাসওয়ার্ড সেট করে সন্তানের ড্যাশবোর্ড দেখতে পারবেন।
+              </>
+            ) : (
+              <>
+                প্রাপকের <strong>রোল (ভূমিকা)</strong>, বিদ্যালয়ে <strong>রেজিস্টর্ডকৃত নাম</strong> ও{' '}
+                <strong>ইনডেক্স নম্বর</strong> দিয়ে তৈরি লিংক WhatsApp, ই-মেইল বা Messenger-এ পাঠান। প্রাপক শুধু{' '}
+                <strong>নিজের পাসওয়ার্ড তৈরি</strong> করবেন—কোনো মূল বোর্ডে যাওয়ার বা অন্য কারও তথ্য দেখার সুযোগ থাকবে না।
+              </>
+            )}
           </p>
         </div>
         <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-lg tabular-nums">
@@ -806,7 +827,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
             )}
           </div>
         </div>
-        {!editingOrigin ? (
+        {!studentGuardianOnly && (!editingOrigin ? (
           <button
             type="button"
             onClick={() => {
@@ -840,7 +861,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
               বাতিল
             </button>
           </form>
-        )}
+        ))}
       </div>
 
       {localFeedback && (
@@ -855,7 +876,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         </div>
       )}
 
-      {needsSessionReauth && (
+      {needsSessionReauth && !studentGuardianOnly && (
         <form
           ref={reauthFormRef}
           onSubmit={handleInlineReauth}
@@ -895,29 +916,48 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         </form>
       )}
 
-      <form onSubmit={handleCreateInviteLink} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">ভূমিকা (Role) *</label>
-          <select
-            value={inviteRole}
-            onChange={(e) => {
-              const nextRole = e.target.value as PortalRole;
-              setInviteRole(nextRole);
-              setInviteTargetId('');
-              setInviteNameBn('');
-              setInviteIndexNo('');
-              setInvitePhone('');
-              setInviteEmail('');
-            }}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
-          >
-            <option value="employee">এমপ্লয়ী ও শিক্ষক</option>
-            <option value="official">অফিসিয়াল প্রশাসন</option>
-            <option value="student">শিক্ষার্থী ও অভিভাবক</option>
-          </select>
+      {needsSessionReauth && studentGuardianOnly && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
+          <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>
+            সার্ভারের সেশন মেয়াদোত্তীর্ণ হয়েছে — অনুগ্রহ করে সাইন আউট করে আপনার শিক্ষক আইডি ও পাসওয়ার্ড দিয়ে পুনরায় সাইন ইন করুন।
+          </span>
         </div>
+      )}
 
-        {inviteRole === 'student' ? (
+      <form onSubmit={handleCreateInviteLink} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        {!studentGuardianOnly ? (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">ভূমিকা (Role) *</label>
+            <select
+              value={inviteRole}
+              onChange={(e) => {
+                const nextRole = e.target.value as PortalRole;
+                setInviteRole(nextRole);
+                setInviteTargetId('');
+                setInviteNameBn('');
+                setInviteIndexNo('');
+                setInvitePhone('');
+                setInviteEmail('');
+              }}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+            >
+              <option value="employee">এমপ্লয়ী ও শিক্ষক</option>
+              <option value="official">অফিসিয়াল প্রশাসন</option>
+              <option value="student">শিক্ষার্থী ও অভিভাবক</option>
+            </select>
+          </div>
+        ) : (
+          <div>
+            <div className="block text-xs font-semibold text-slate-700 mb-1">ভূমিকা (নির্ধারিত)</div>
+            <div className="w-full px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-900 flex items-center gap-1.5 h-[34px] whitespace-nowrap overflow-hidden">
+              <Users className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span className="truncate">শিক্ষার্থী ও অভিভাবক</span>
+            </div>
+          </div>
+        )}
+
+        {(studentGuardianOnly || inviteRole === 'student') ? (
           <>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">শ্রেণি *</label>
@@ -1104,17 +1144,18 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
 
       {/* Referral & Mobile Device Activation Statistics */}
       <ReferralAnalyticsAndTable
+        studentGuardianOnly={studentGuardianOnly}
         invites={invites}
         students={students}
-        serverPresence={serverPresence}
-        cloudPresence={cloudPresence}
+        serverPresence={studentGuardianOnly ? serverPresence.filter((p) => p.role === 'student') : serverPresence}
+        cloudPresence={studentGuardianOnly ? cloudPresence.filter((p) => p.role === 'student') : cloudPresence}
         cloudGuardianSubs={cloudGuardianSubs}
         onlineExpressGuardians={onlineExpressGuardians}
         nowTick={nowTick}
         statsLoading={statsLoading}
         statsFilter={statsFilter}
         setStatsFilter={setStatsFilter}
-        statsRoleFilter={statsRoleFilter}
+        statsRoleFilter={studentGuardianOnly ? 'student' : statsRoleFilter}
         setStatsRoleFilter={setStatsRoleFilter}
         statsSearch={statsSearch}
         setStatsSearch={setStatsSearch}
@@ -1139,7 +1180,9 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
         }}
         onRefresh={() => void loadInvites()}
         onImportRawLinks={async (rawText: string) => {
-          const parsed = extractInvitesFromRawText(rawText);
+          const parsed = extractInvitesFromRawText(rawText).filter(
+            (inv) => !studentGuardianOnly || inv.role === 'student'
+          );
           if (parsed.length === 0) {
             notify('পেস্ট করা লেখায় কোনো বৈধ ?invite=dlv1... লিংক পাওয়া যায়নি।', 'error');
             return 0;
@@ -1157,7 +1200,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
               '/api/auth/invites/sync',
               {
                 method: 'POST',
-                headers: getOfficialAuthHeaders(),
+                headers: getAuthHeaders(),
                 body: JSON.stringify({ invites: parsed }),
               },
               12000
@@ -1207,6 +1250,7 @@ const formatRelativeTimeBn = (targetMs: number, nowMs: number): string => {
 };
 
 const ReferralAnalyticsAndTable: React.FC<{
+  studentGuardianOnly?: boolean;
   invites: SignupInvite[];
   students: ReturnType<typeof useSchool>['students'];
   serverPresence: DevicePresenceRecord[];
@@ -1236,6 +1280,7 @@ const ReferralAnalyticsAndTable: React.FC<{
   onShare: (inv: SignupInvite) => void;
   onRevokeInvite: (inviteId: string) => void;
 }> = ({
+  studentGuardianOnly = false,
   invites,
   students,
   serverPresence,
@@ -1534,14 +1579,16 @@ const ReferralAnalyticsAndTable: React.FC<{
               মোট সংযুক্ত ডিভাইস: {toBengaliNumber(summary.totalConnectedDevicesCount)}টি
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => setImportOpen((prev) => !prev)}
-            className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-xs font-bold text-indigo-900 inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>পূর্বের লিংক রিস্টোর</span>
-          </button>
+          {!studentGuardianOnly && (
+            <button
+              type="button"
+              onClick={() => setImportOpen((prev) => !prev)}
+              className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-xs font-bold text-indigo-900 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>পূর্বের লিংক রিস্টোর</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefresh}
@@ -1663,7 +1710,9 @@ const ReferralAnalyticsAndTable: React.FC<{
           </div>
           <div className="text-2xl font-bold mt-1">{toBengaliNumber(summary.totalIssued)} জন</div>
           <div className="text-[11px] opacity-80 mt-1">
-            শিক্ষার্থী {toBengaliNumber(summary.studentTotal)} · শিক্ষক {toBengaliNumber(summary.employeeTotal)} · অফিসিয়াল {toBengaliNumber(summary.officialTotal)}
+            {studentGuardianOnly
+              ? `শিক্ষার্থী ও অভিভাবক: ${toBengaliNumber(summary.studentTotal)} জন`
+              : `শিক্ষার্থী ${toBengaliNumber(summary.studentTotal)} · শিক্ষক ${toBengaliNumber(summary.employeeTotal)} · অফিসিয়াল ${toBengaliNumber(summary.officialTotal)}`}
           </div>
         </button>
 
@@ -1763,16 +1812,18 @@ const ReferralAnalyticsAndTable: React.FC<{
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={statsRoleFilter}
-              onChange={(e) => setStatsRoleFilter(e.target.value as 'all' | PortalRole)}
-              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700"
-            >
-              <option value="all">সব রোল</option>
-              <option value="student">শিক্ষার্থী ও অভিভাবক</option>
-              <option value="employee">এমপ্লয়ী ও শিক্ষক</option>
-              <option value="official">অফিসিয়াল</option>
-            </select>
+            {!studentGuardianOnly && (
+              <select
+                value={statsRoleFilter}
+                onChange={(e) => setStatsRoleFilter(e.target.value as 'all' | PortalRole)}
+                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700"
+              >
+                <option value="all">সব রোল</option>
+                <option value="student">শিক্ষার্থী ও অভিভাবক</option>
+                <option value="employee">এমপ্লয়ী ও শিক্ষক</option>
+                <option value="official">অফিসিয়াল</option>
+              </select>
+            )}
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1809,14 +1860,16 @@ const ReferralAnalyticsAndTable: React.FC<{
                 <span>{cloudConnecting ? 'যুক্ত হচ্ছে...' : 'Google ক্লাউড সিঙ্ক চালু করুন'}</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="px-3.5 py-2 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              <span>পূর্বের লিংক রিস্টোর</span>
-            </button>
+            {!studentGuardianOnly && (
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="px-3.5 py-2 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>পূর্বের লিংক রিস্টোর</span>
+              </button>
+            )}
           </div>
           {allPresence.length > 0 && (
             <div className="pt-2 border-t border-slate-200 text-left max-w-2xl mx-auto">

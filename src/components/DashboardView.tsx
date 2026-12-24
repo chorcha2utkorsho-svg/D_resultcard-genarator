@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   BookMarked,
   CreditCard,
+  QrCode,
   Receipt,
   ShieldAlert,
   LayoutGrid,
@@ -61,6 +62,7 @@ import { CentralControlPanel } from './CentralControlPanel';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
+import { ResultReviewCommentsPanel } from './ResultReviewCommentsPanel';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -900,6 +902,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick: () => onNavigate('subjects'),
         },
         {
+          id: 'student_id_cards',
+          title: 'স্টুডেন্ট আইডি কার্ড জেনারেটর',
+          desc: 'এপিঠ-ওপিঠ কিউআর কোডসহ স্মার্ট স্টুডেন্ট আইডি কার্ড তৈরি ও প্রিন্ট',
+          meta: 'QR · প্রিন্ট রেডি',
+          icon: CreditCard,
+          onClick: () => onNavigate('student_id_cards'),
+        },
+        {
+          id: 'qr_scanner',
+          title: 'QR গেটপাস স্ক্যানার',
+          desc: 'স্মার্টফোন ক্যামেরা ও বারকোড স্ক্যানার দিয়ে তাৎক্ষণিক প্রবেশ-প্রস্থান হাজিরা',
+          meta: 'লাইভ ক্যামেরা স্ক্যান',
+          icon: QrCode,
+          onClick: () => onNavigate('qr_scanner'),
+        },
+        {
           id: 'digital_security',
           title: 'ডিজিটাল সিকিউরিটি গেটপাস',
           desc: 'QR গেটপাস স্ক্যান, প্রবেশ-প্রস্থান লগ ও ক্যাম্পাস নিরাপত্তা মনিটরিং',
@@ -983,8 +1001,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         },
         {
           id: 'party_badge',
-          title: 'ক্লাস পার্টি ব্যাজ',
-          desc: 'শিক্ষার্থীর ছবি ও QR কোডসহ প্রতি A4 পাতায় ১২টি প্রিন্টযোগ্য ব্যাজ',
+          title: 'ব্যাজ মেকার',
+          desc: 'শিক্ষার্থীর ছবি ও QR কোডসহ প্রতি A4 পাতায় ১২টি প্রিন্টযোগ্য ব্যাজ তৈরি করুন',
           meta: '১২টি/A4 · PDF',
           icon: Award,
           onClick: () => onNavigate('party_badge'),
@@ -1192,6 +1210,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <Printer className="w-4 h-4" />
             <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('student_id_cards')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-700 hover:bg-indigo-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <CreditCard className="w-4 h-4" />
+            <span>স্টুডেন্ট আইডি কার্ড</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('qr_scanner')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>QR গেটপাস স্ক্যানার</span>
           </button>
         </div>
       </div>
@@ -1453,6 +1487,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })}
             </div>
           </section>
+
+          {/* Teacher Result Review Comments Inbox (Developer) */}
+          <ResultReviewCommentsPanel
+            mode="developer_inbox"
+            title="শিক্ষকদের রেজাল্ট সংশোধনী মন্তব্য ইনবক্স"
+            subtitle="চূড়ান্ত মেধাক্রম পত্র ও নোটিশ বোর্ড রেজাল্ট দেখে শিক্ষকরা যেসব সংশোধনী মন্তব্য পাঠিয়েছেন সেগুলো এখানে দেখুন, উত্তর দিন ও সমাধান হিসেবে চিহ্নিত করুন।"
+          />
 
           {/* Student Performance Analytics Chart */}
           <DashboardWidget onNavigate={onNavigate} />
@@ -2039,7 +2080,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('digital_security')}
+                onClick={() => onNavigate('qr_scanner')}
                 className="px-3 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap"
               >
                 লাইভ গেটপাস

@@ -20,6 +20,7 @@ import {
   HelpCircle,
   LayoutGrid,
   Library,
+  Link2,
   Lock,
   LogIn,
   LogOut,
@@ -81,6 +82,8 @@ import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
 import { TeacherTermPrepAndAttendancePanel } from './TeacherTermPrepAndAttendancePanel';
 import { TeacherMeritCommentsControlCard } from './TeacherMeritCommentsControlCard';
+import { ResultReviewCommentsPanel } from './ResultReviewCommentsPanel';
+import { InviteLinkManager } from './InviteLinkManager';
 import {
   MARK_SUBMISSION_STATUS_META,
   buildMarkSubmissionId,
@@ -194,13 +197,6 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         desc: 'অভিভাবক ও স্টাফদের জরুরি প্রাতিষ্ঠানিক বার্তা',
         icon: MessageSquare,
         iconClass: 'bg-amber-700 text-white',
-      },
-      {
-        id: 'party_badge',
-        title: 'ক্লাস পার্টি ব্যাজ (১২টি/A4)',
-        desc: 'ছবি ও QR কোডসহ ক্লাস পার্টির প্রিন্টযোগ্য পিডিএফ ব্যাজ তৈরি',
-        icon: Award,
-        iconClass: 'bg-amber-600 text-white',
       },
       {
         id: 'calendar',
@@ -342,13 +338,6 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         iconClass: 'bg-emerald-700 text-white',
       },
       {
-        id: 'session_rollover',
-        title: 'নতুন শিক্ষাবর্ষ চালু (প্রমোশন)',
-        desc: 'চূড়ান্ত ফলাফল অনুযায়ী সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক নতুন রোলে উন্নীত করুন',
-        icon: GraduationCap,
-        iconClass: 'bg-amber-600 text-white',
-      },
-      {
         id: 'digital_library',
         title: 'ডিজিটাল লাইব্রেরি ও ই-বুক',
         desc: 'পিডিএফ, লেকচার শিট ও নোট আপলোড',
@@ -375,13 +364,6 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         desc: 'সৃজনশীল ও বহুনির্বাচনী প্রশ্নপত্র তৈরি',
         icon: HelpCircle,
         iconClass: 'bg-amber-700 text-white',
-      },
-      {
-        id: 'party_badge',
-        title: 'ক্লাস পার্টি ব্যাজ (১২টি/A4)',
-        desc: 'শিক্ষার্থীর ছবি ও QR কোডসহ ১২টি/A4 পিডিএফ ব্যাজ ডাউনলোড',
-        icon: Award,
-        iconClass: 'bg-amber-600 text-white',
       },
       {
         id: 'calendar',
@@ -522,6 +504,9 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     mode: 'approved_staff_copy' | 'draft_locked_preview';
     req: import('../types').StaffRequisition;
   } | null>(null);
+  const [teacherDashTab, setTeacherDashTab] = useState<
+    'home' | 'guardian_links' | 'classroom' | 'personal'
+  >('home');
 
   const todayIso = getDhakaTodayIso();
   const [selectedMonth, setSelectedMonth] = useState<string>(() => todayIso.slice(0, 7));
@@ -585,6 +570,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
   const isDualTeacher = Boolean(
     (staffProfile.isAlsoTeacher || session.isAlsoTeacher) && categoryKey !== 'teacher'
   );
+  const isTeacherView = categoryKey === 'teacher' || isDualTeacher;
   const isReadOnlyTeacher = Boolean(readOnly || isTeacherReadOnlyAccount(staffProfile));
 
   const isDelegatedGateScanner = isDelegatedGateScannerAccount(staffProfile.id, schoolInfo);
@@ -1082,29 +1068,15 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                   <CreditCard className="w-3.5 h-3.5 text-amber-300" />
                   <span>আমার আইডি কার্ড</span>
                 </button>
-                {(categoryKey === 'teacher' || isDualTeacher) && (
+                {isTeacherView && !isReadOnlyTeacher && (
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        const el = document.getElementById('teacher-student-development-hub');
-                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
+                      onClick={() => setTeacherDashTab('classroom')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-xs font-bold text-slate-950 transition cursor-pointer shadow-xs"
                     >
                       <BookOpen className="w-3.5 h-3.5 text-emerald-950" />
-                      <span>ক্লাস হাজিরা, জাদুর কাগজ ও পাঠ মূল্যায়ন</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const el = document.getElementById('teacher-term-prep-attendance-panel');
-                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold text-white transition cursor-pointer"
-                    >
-                      <CalendarCheck className="w-3.5 h-3.5 text-amber-300" />
-                      <span>টার্ম নম্বর, মিডটার্ম ও উপস্থিতি</span>
+                      <span>শ্রেণিকক্ষ ও মূল্যায়ন</span>
                     </button>
                   </>
                 )}
@@ -1135,33 +1107,37 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                     <span>আমার সন্তান পোর্টাল ({toBengaliNumber(linkedChildren.length)})</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const el = document.getElementById('employee-leave-module');
-                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
-                >
-                  <CalendarCheck className="w-3.5 h-3.5 text-amber-300" />
-                  <span>ছুটির আবেদন ও স্ট্যাটাস</span>
-                  {myPendingLeavesCount > 0 && (
-                    <span className="text-amber-300 font-bold">
-                      ({toBengaliNumber(myPendingLeavesCount)}টি অপেক্ষমান)
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const el = document.getElementById('management-requisition-module');
-                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
-                >
-                  <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>রিকুইজিশন ও দাবি</span>
-                </button>
+                {!isTeacherView && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById('employee-leave-module');
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
+                    >
+                      <CalendarCheck className="w-3.5 h-3.5 text-amber-300" />
+                      <span>ছুটির আবেদন ও স্ট্যাটাস</span>
+                      {myPendingLeavesCount > 0 && (
+                        <span className="text-amber-300 font-bold">
+                          ({toBengaliNumber(myPendingLeavesCount)}টি অপেক্ষমান)
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById('management-requisition-module');
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
+                      <span>রিকুইজিশন ও দাবি</span>
+                    </button>
+                  </>
+                )}
                 {isDeviceLocked ? (
                   onRequestOfficeUnlock && (
                     <button
@@ -1281,48 +1257,357 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         />
       </section>
 
-      {/* 1B. TEACHER CLASSROOM ATTENDANCE, JADUR KAGOJ, 4-POINT CHECKLIST & DAILY DIARY HUB */}
-      {(categoryKey === 'teacher' || isDualTeacher) && (
-        <>
+      {/* Clean 4-Tab Switcher for Teachers */}
+      {isTeacherView && (
+        <nav
+          aria-label="শিক্ষক ড্যাশবোর্ড বিভাগ"
+          className="bg-white rounded-2xl border border-slate-200 p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1.5"
+        >
+          {(
+            [
+              {
+                id: 'home' as const,
+                label: 'মূল কাজ ও ফলাফল',
+                hint: 'টুলস ও মন্তব্য',
+                icon: LayoutGrid,
+              },
+              {
+                id: 'guardian_links' as const,
+                label: 'অভিভাবক অ্যাপ লিংক',
+                hint: 'বই উৎসব ও রেফারেল',
+                icon: Link2,
+              },
+              {
+                id: 'classroom' as const,
+                label: 'শ্রেণিকক্ষ ও মূল্যায়ন',
+                hint: isReadOnlyTeacher ? 'অনুমোদন অবস্থা' : 'হাজিরা ও ইনপুট',
+                icon: ClipboardCheck,
+              },
+              {
+                id: 'personal' as const,
+                label: 'বেতন, হাজিরা ও ছুটি',
+                hint:
+                  myPendingLeavesCount > 0
+                    ? `${toBengaliNumber(myPendingLeavesCount)}টি ছুটি অপেক্ষমান`
+                    : 'হিসাব ও আবেদন',
+                icon: Wallet,
+              },
+            ] as const
+          ).map((tab) => {
+            const TabIcon = tab.icon;
+            const active = teacherDashTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setTeacherDashTab(tab.id)}
+                className={`flex items-center justify-center sm:justify-start gap-2.5 sm:gap-3 px-3 sm:px-4 py-3 rounded-xl text-left transition cursor-pointer ${
+                  active
+                    ? 'bg-[#0F4347] text-white shadow-xs'
+                    : 'bg-transparent text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                    active ? 'bg-white/15 text-amber-300' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  <TabIcon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold truncate">{tab.label}</div>
+                  <div
+                    className={`text-[11px] truncate tabular-nums ${
+                      active ? 'text-teal-100/90' : 'text-slate-500'
+                    }`}
+                  >
+                    {tab.hint}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* TEACHER TAB: STUDENT & GUARDIAN APP LINK GENERATOR (BOOK FESTIVAL) */}
+      {isTeacherView && teacherDashTab === 'guardian_links' && (
+        <InviteLinkManager studentGuardianOnly />
+      )}
+
+      {/* TEACHER TAB 1: CLEAN HOME OVERVIEW (GROUPED TOOLS + RESULT REVIEW COMMENTS) */}
+      {isTeacherView && teacherDashTab === 'home' && (
+        <div className="space-y-6">
+          {/* Featured 1-Tap Book Festival Card: Guardian App Link Generator */}
+          <section className="bg-white rounded-2xl border border-indigo-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
+                <Link2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-sm sm:text-base font-serif font-bold text-[#0F1E3D]">
+                  অভিভাবক অ্যাপ লিংক জেনারেটর (শিক্ষার্থী ও অভিভাবক)
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  বই উৎসবে আগত অভিভাবকদের জন্য শ্রেণি ও শিক্ষার্থী নির্বাচন করে তাৎক্ষণিক সাইন-আপ লিংক তৈরি ও WhatsApp/কপি করে পাঠান।
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTeacherDashTab('guardian_links')}
+              className="px-4 py-2.5 rounded-xl bg-[#0F1E3D] hover:bg-[#172C57] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition"
+            >
+              <span>লিংক তৈরি করুন</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </section>
+          {/* Calm 3-stat quick summary strip */}
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <button
+              type="button"
+              onClick={() => setTeacherDashTab('personal')}
+              className="text-left bg-white rounded-xl border border-slate-200 hover:border-teal-600/50 p-4 transition cursor-pointer space-y-1"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>সম্ভাব্য প্রাপ্য বেতন ({formatMonthLabelBn(selectedMonth)})</span>
+                <Wallet className="w-4 h-4 text-emerald-700 shrink-0" />
+              </div>
+              <div className="text-xl font-bold text-slate-900 tabular-nums">
+                ৳{toBengaliNumber(payroll.estimatedNetSalary)}
+              </div>
+              <div className="text-[11px] text-slate-500 tabular-nums">
+                উপস্থিত {toBengaliNumber(payroll.presentDays)} দিন · ছুটি{' '}
+                {toBengaliNumber(payroll.approvedLeaveDays)} দিন
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTeacherDashTab('classroom')}
+              className="text-left bg-white rounded-xl border border-slate-200 hover:border-teal-600/50 p-4 transition cursor-pointer space-y-1"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>নির্ধারিত শ্রেণি ও শিক্ষার্থী</span>
+                <Users className="w-4 h-4 text-teal-700 shrink-0" />
+              </div>
+              <div className="text-xl font-bold text-slate-900 tabular-nums">
+                {toBengaliNumber(assignedStudentsCount)} জন
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {assignedClasses.length > 0
+                  ? assignedClasses.map((c) => c.nameBn).join(' · ')
+                  : 'সকল শ্রেণির তথ্য দেখুন'}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTeacherDashTab('personal')}
+              className="text-left bg-white rounded-xl border border-slate-200 hover:border-teal-600/50 p-4 transition cursor-pointer space-y-1"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>মার্ক জমা ও ছুটির আবেদন</span>
+                <ClipboardCheck className="w-4 h-4 text-indigo-700 shrink-0" />
+              </div>
+              <div className="text-xl font-bold text-slate-900 tabular-nums">
+                {toBengaliNumber(myMarkSubmissions.length)} বিষয় · {toBengaliNumber(myPendingLeavesCount)} ছুটি
+              </div>
+              <div className="text-[11px] text-slate-500">
+                বিস্তারিত দেখতে ক্লিক করুন
+              </div>
+            </button>
+          </section>
+
+          {/* Calm honesty notice while teacher-device edits cannot sync to server */}
           {isReadOnlyTeacher && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-2.5 text-xs text-emerald-950 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>
-                <strong>দৈনিক শ্রেণিকক্ষ কার্যক্রম সচল:</strong> মূল তথ্য Read-Only থাকলেও শ্রেণি শিক্ষকের ৪-দফা দৈনিক চেকলিস্ট ও প্রতিদিনের ডাইরী এন্ট্রি এখান থেকে সরাসরি অভিভাবক ড্যাশবোর্ডে পাঠানো যাবে।
-              </span>
+            <div className="bg-amber-50/70 rounded-xl border border-amber-200 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5 leading-relaxed">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">সার্ভার সিঙ্ক প্রস্তুতি চলছে:</span> শিক্ষকের ডিভাইস থেকে সরাসরি এন্ট্রিকৃত তথ্য সার্ভারে পৌঁছানোর ব্যবস্থা চালু না হওয়া পর্যন্ত ইনপুট ফর্মগুলো বন্ধ রাখা হয়েছে। আপনি সকল ফলাফল, হাজিরা ও রিপোর্ট পরিষ্কারভাবে দেখতে এবং কোনো ভুল থাকলে নিচে ডেভেলপারকে মন্তব্য পাঠাতে পারবেন।
+              </div>
             </div>
           )}
+
+          {/* Group A: Result Review Cards (Prominent, clean, honest) */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-serif font-bold text-slate-900">
+                  ফলাফল যাচাই ও প্রিন্ট
+                </h2>
+                <p className="text-xs text-slate-500">
+                  চূড়ান্ত মেধাক্রম পত্র ও নোটিশ বোর্ড রেজাল্ট যাচাই করুন — কোনো অসঙ্গতি থাকলে পাতার নিচে মন্তব্য পাঠান
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {effectiveModules
+                .filter((m) => m.id === 'final_merit_slip' || m.id === 'notice_board_result')
+                .map((mod) => {
+                  const Icon = mod.icon;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      onClick={() => onNavigate(mod.id)}
+                      className="text-left bg-white rounded-2xl border border-slate-200 hover:border-teal-700/50 p-5 transition cursor-pointer flex flex-col justify-between gap-4 group"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className={`w-11 h-11 rounded-xl ${mod.iconClass} flex items-center justify-center shrink-0`}>
+                            <Icon className="w-5 h-5" />
+                          </div>
+                          <span className="text-[11px] font-medium text-slate-500 pt-1">
+                            দেখুন ও মন্তব্য করুন
+                          </span>
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900 group-hover:text-teal-800 transition">
+                            {mod.title}
+                          </h3>
+                          <p className="text-xs text-slate-600 mt-1 leading-relaxed">{mod.desc}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center text-xs font-bold text-teal-800 group-hover:translate-x-1 transition">
+                        <span>খুলুন</span>
+                        <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          </section>
+
+          {/* Group B: Daily Teaching & Academic Tools */}
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-serif font-bold text-slate-900">
+                  দৈনিক পাঠদান ও একাডেমিক টুলস
+                </h2>
+                <p className="text-xs text-slate-500">
+                  হাজিরা, মার্ক দেখা, সিলেবাস, প্রশ্নপত্র, নোট ও ডিজিটাল লাইব্রেরি
+                </p>
+              </div>
+              <span className="text-xs text-slate-500 tabular-nums shrink-0">
+                {toBengaliNumber(
+                  effectiveModules.filter(
+                    (m) => m.id !== 'final_merit_slip' && m.id !== 'notice_board_result'
+                  ).length
+                )}টি টুল
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {effectiveModules
+                .filter((m) => m.id !== 'final_merit_slip' && m.id !== 'notice_board_result')
+                .map((mod) => {
+                  const Icon = mod.icon;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      onClick={() => onNavigate(mod.id)}
+                      className="text-left bg-white rounded-xl border border-slate-200 hover:border-teal-700/50 p-4 transition cursor-pointer flex items-start gap-3.5 group"
+                    >
+                      <div className={`w-10 h-10 rounded-xl ${mod.iconClass} flex items-center justify-center shrink-0`}>
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold text-slate-900 group-hover:text-teal-800 transition truncate">
+                            {mod.title}
+                          </h3>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-teal-700 group-hover:translate-x-0.5 transition shrink-0" />
+                        </div>
+                        <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">
+                          {mod.desc}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+            </div>
+          </section>
+
+          {/* Direct Comment Box to Developer right from Teacher Home */}
+          <ResultReviewCommentsPanel
+            mode="submit"
+            scope="general_result"
+            academicYear={selectedYear}
+            authorNameBn={staffProfile.nameBn}
+            authorRole={staffProfile.role}
+            authorDesignationBn={designationMeta.labelBn}
+            title="ফলাফল বা তথ্য সংশোধনী মন্তব্য (ডেভেলপার ইনবক্সে পাঠান)"
+            subtitle="কোনো শিক্ষার্থীর নম্বর, নাম, রোল, হাজিরা বা প্রমোশন তথ্যে ভুল দেখলে এখান থেকেই লিখে পাঠান — ডেভেলপার তা দেখে সংশোধন করবেন।"
+          />
+        </div>
+      )}
+
+      {/* 1B / 1B-2 / 1C. CLASSROOM INPUT PANELS: HIDDEN FOR READ-ONLY TEACHERS (no un-synced inputs) */}
+      {isTeacherView && teacherDashTab === 'classroom' && isReadOnlyTeacher && (
+        <section className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-serif font-bold text-slate-900">
+                শ্রেণিকক্ষ ইনপুট ফর্ম সাময়িকভাবে বন্ধ রাখা হয়েছে
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                বর্তমানে শিক্ষকদের ডিভাইস থেকে এন্ট্রিকৃত তথ্য সরাসরি মূল সার্ভারে সংরক্ষণ (sync) হচ্ছে না। ভুল বোঝাবুঝি ও তথ্য হারানো এড়াতে জাদুর কাগজ, ৪-দফা চেকলিস্ট, টার্ম নম্বর ও মন্তব্য ইনপুট ফর্মগুলো আপাতত দেখানো হচ্ছে না। নিচে আপনার বিষয়ের অনুমোদন অবস্থা দেখতে এবং যেকোনো সংশোধনী সরাসরি ডেভেলপারকে জানাতে পারবেন।
+              </p>
+              <div className="pt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('final_merit_slip')}
+                  className="px-3.5 py-2 rounded-lg bg-[#0F4347] hover:bg-[#0B3235] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>চূড়ান্ত মেধাক্রম পত্র দেখুন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('notice_board_result')}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {isTeacherView && teacherDashTab === 'classroom' && !isReadOnlyTeacher && (
+        <div className="space-y-6">
           <TeacherStudentDevelopmentHub
             teacherId={staffProfile.id}
             teacherNameBn={staffProfile.nameBn}
             assignedClassIds={assignedClassIds}
             isDualRole={isDualTeacher}
-            readOnly={isReadOnlyTeacher}
+            readOnly={false}
           />
-        </>
-      )}
-
-      {/* 1B-2. PAST TERM TOTALS, 6 PREPARATORY MIDTERMS & REAL RESULT-CARD ATTENDANCE INPUT */}
-      {(categoryKey === 'teacher' || isDualTeacher) && (
-        <TeacherTermPrepAndAttendancePanel
-          assignedClassIds={assignedClassIds}
-          staffDisplayName={staffProfile.nameBn}
-          readOnly={isReadOnlyTeacher}
-        />
-      )}
-
-      {/* 1C. FINAL MERIT SLIP: TEACHER COMMENTS & GUARDIAN COMMENT PERMISSION CONTROL */}
-      {(categoryKey === 'teacher' || isDualTeacher) && (
-        <TeacherMeritCommentsControlCard
-          assignedClassIds={assignedClassIds}
-          staffDisplayName={staffProfile.nameBn}
-          onNavigateToPrint={() => onNavigate('final_merit_slip')}
-          readOnly={isReadOnlyTeacher}
-        />
+          <TeacherTermPrepAndAttendancePanel
+            assignedClassIds={assignedClassIds}
+            staffDisplayName={staffProfile.nameBn}
+            readOnly={false}
+          />
+          <TeacherMeritCommentsControlCard
+            assignedClassIds={assignedClassIds}
+            staffDisplayName={staffProfile.nameBn}
+            onNavigateToPrint={() => onNavigate('final_merit_slip')}
+            readOnly={false}
+          />
+        </div>
       )}
 
       {/* 1D. TEACHER LIVE MARK-ENTRY SUBMISSION & PRINCIPAL FEEDBACK CARD */}
-      {(categoryKey === 'teacher' || isDualTeacher) && (
+      {isTeacherView && teacherDashTab === 'classroom' && (
         <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
             <div>
@@ -1391,7 +1676,22 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         </section>
       )}
 
+      {/* Teacher-side Comment Panel also available on classroom tab for quick reporting */}
+      {isTeacherView && teacherDashTab === 'classroom' && isReadOnlyTeacher && (
+        <ResultReviewCommentsPanel
+          mode="submit"
+          scope="general_result"
+          academicYear={selectedYear}
+          authorNameBn={staffProfile.nameBn}
+          authorRole={staffProfile.role}
+          authorDesignationBn={designationMeta.labelBn}
+          title="কোনো সংশোধনী বা পরামর্শ ডেভেলপারকে পাঠান"
+          subtitle="নম্বর, হাজিরা বা অনুমোদন অবস্থায় কোনো অসঙ্গতি দেখলে এখানে লিখে পাঠান।"
+        />
+      )}
+
       {/* 2. Month Filter & 5-KPI Personal Summary Strip */}
+      {(!isTeacherView || teacherDashTab === 'personal') && (
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1489,8 +1789,10 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           </div>
         </div>
       </section>
+      )}
 
       {/* 3. Transparent Payslip Breakdown + Category Activity Checklist */}
+      {(!isTeacherView || teacherDashTab === 'personal') && (
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Transparent Payslip Breakdown */}
         <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
@@ -1657,8 +1959,10 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           </div>
         </div>
       </section>
+      )}
 
-      {/* 4. Category Action Modules */}
+      {/* 4. Category Action Modules (for non-teacher staff; teachers use the grouped home tab) */}
+      {!isTeacherView && (
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-serif font-bold text-slate-900">
@@ -1696,8 +2000,10 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           })}
         </div>
       </section>
+      )}
 
       {/* 5. Leave Request Form + Monthly Daily Attendance & Overtime Table */}
+      {(!isTeacherView || teacherDashTab === 'personal') && (
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Leave Application & Status */}
         <div
@@ -2032,14 +2338,17 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           )}
         </div>
       </section>
+      )}
 
       {/* 6. Management Requisition Submission (Job, Purchase, Maintenance, Budget) -> Principal Approval */}
-      <ManagementRequisitionSection
-        staffId={staffProfile.id}
-        staffNameBn={staffProfile.nameBn}
-        designationBn={designationMeta.labelBn}
-        staffCode={staffProfile.staffCode}
-      />
+      {(!isTeacherView || teacherDashTab === 'personal') && (
+        <ManagementRequisitionSection
+          staffId={staffProfile.id}
+          staffNameBn={staffProfile.nameBn}
+          designationBn={designationMeta.labelBn}
+          staffCode={staffProfile.staffCode}
+        />
+      )}
 
       {showMyProfileModal && (
         <StaffProfileEditorModal

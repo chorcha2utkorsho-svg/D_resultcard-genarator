@@ -1726,10 +1726,20 @@ function MainContent() {
               />
             )}
             {currentTab === 'final_merit_slip' && (
-              <FinalMeritSlipView readOnly={isCoreEditReadOnly} />
+              <FinalMeritSlipView
+                readOnly={isCoreEditReadOnly}
+                reviewerNameBn={effectiveSession.displayName}
+                reviewerRole={effectiveSession.role}
+                reviewerDesignationBn={effectiveSession.designationBn || effectiveSession.subLabel}
+              />
             )}
             {currentTab === 'notice_board_result' && (
-              <NoticeBoardResultView onBack={() => setCurrentTab('dashboard')} />
+              <NoticeBoardResultView
+                onBack={() => setCurrentTab('dashboard')}
+                reviewerNameBn={effectiveSession.displayName}
+                reviewerRole={effectiveSession.role}
+                reviewerDesignationBn={effectiveSession.designationBn || effectiveSession.subLabel}
+              />
             )}
             {currentTab === 'book_distribution' && (
               <BookDistributionAndRolloverView
@@ -1739,11 +1749,24 @@ function MainContent() {
               />
             )}
             {currentTab === 'session_rollover' && (
-              <BookDistributionAndRolloverView
-                initialTab="session_rollover"
-                onBack={() => setCurrentTab('dashboard')}
-                readOnly={isCoreEditReadOnly}
-              />
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center mx-auto">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <h3 className="text-base sm:text-lg font-serif font-bold text-slate-900">
+                  নতুন শিক্ষাবর্ষ চালু (প্রমোশন) সংরক্ষিত
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                  এই কার্যক্রমটি শুধুমাত্র প্রিন্সিপাল ও ডেভেলপার ড্যাশবোর্ড থেকে পরিচালনা করা যাবে। কোনো শিক্ষার্থীর প্রমোশন বা রোল সংক্রান্ত সংশোধনী প্রয়োজন হলে রেজাল্ট পাতা থেকে মন্তব্য পাঠান।
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('dashboard')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+                >
+                  ড্যাশবোর্ডে ফিরে যান
+                </button>
+              </div>
             )}
             {currentTab === 'employee_scanner' && (() => {
               const empCategory = resolveStaffCategoryKey(
@@ -1813,8 +1836,54 @@ function MainContent() {
                 uploaderRole="employee"
               />
             )}
+            {currentTab === 'invite_links' && (() => {
+              const empCategory = resolveStaffCategoryKey(
+                {
+                  categoryKey: effectiveSession.categoryKey,
+                  designationBn: effectiveSession.designationBn || effectiveSession.subLabel,
+                  role: 'employee',
+                },
+                effectiveSession.designationBn || effectiveSession.subLabel
+              );
+              const isAllowedTeacher =
+                empCategory === 'teacher' || Boolean(effectiveSession.isAlsoTeacher);
+              if (!isAllowedTeacher) {
+                return (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                    <h3 className="text-base font-serif font-bold text-slate-900">
+                      এই সুবিধাটি শুধুমাত্র শিক্ষক ও অফিসিয়াল ড্যাশবোর্ডের জন্য
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentTab('dashboard')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+                    >
+                      ড্যাশবোর্ডে ফিরে যান
+                    </button>
+                  </div>
+                );
+              }
+              return <InviteLinkManager studentGuardianOnly />;
+            })()}
             {currentTab === 'party_badge' && (
-              <ClassPartyBadgeView readOnly={isCoreEditReadOnly} />
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center mx-auto">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <h3 className="text-base sm:text-lg font-serif font-bold text-slate-900">
+                  ব্যাজ মেকার শুধুমাত্র ডেভেলপার ড্যাশবোর্ডে সংরক্ষিত
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                  নিরাপত্তা ও কেন্দ্রীয় প্রিন্ট ব্যবস্থাপনার কারণে ব্যাজ মেকার টুলটি শিক্ষক বা কর্মচারী ড্যাশবোর্ডে প্রদর্শিত হয় না। ব্যাজ প্রয়োজন হলে ডেভেলপারের সাথে যোগাযোগ করুন।
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('dashboard')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+                >
+                  ড্যাশবোর্ডে ফিরে যান
+                </button>
+              </div>
             )}
             {currentTab === 'calendar' && <AcademicCalendarView />}
             {currentTab === 'notice_board' && <HonorCrestNoticeTabView canManage={false} />}
@@ -2002,10 +2071,18 @@ function MainContent() {
               <FinalMeritSlipView
                 isPrincipal={isEffectivePrincipal}
                 readOnly={isCoreEditReadOnly}
+                reviewerNameBn={effectiveSession.displayName}
+                reviewerRole={effectiveSession.role}
+                reviewerDesignationBn={effectiveSession.designationBn || effectiveSession.subLabel}
               />
             )}
             {currentTab === 'notice_board_result' && (
-              <NoticeBoardResultView onBack={() => setCurrentTab('dashboard')} />
+              <NoticeBoardResultView
+                onBack={() => setCurrentTab('dashboard')}
+                reviewerNameBn={effectiveSession.displayName}
+                reviewerRole={effectiveSession.role}
+                reviewerDesignationBn={effectiveSession.designationBn || effectiveSession.subLabel}
+              />
             )}
             {currentTab === 'book_distribution' && (
               <BookDistributionAndRolloverView
@@ -2023,9 +2100,47 @@ function MainContent() {
             )}
             {currentTab === 'admit_card' && <AdmitCardView />}
             {currentTab === 'seat_plan' && <SeatPlanView />}
-            {currentTab === 'party_badge' && <ClassPartyBadgeView readOnly={isCoreEditReadOnly} />}
+            {currentTab === 'party_badge' &&
+              (isDeveloperOfficial ? (
+                <ClassPartyBadgeView readOnly={isCoreEditReadOnly} />
+              ) : (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center mx-auto">
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-base sm:text-lg font-serif font-bold text-slate-900">
+                    ব্যাজ মেকার শুধুমাত্র ডেভেলপার ড্যাশবোর্ডে সংরক্ষিত
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                    কেন্দ্রীয় প্রিন্ট ব্যবস্থাপনার কারণে ব্যাজ মেকার টুলটি শুধুমাত্র ডেভেলপার ড্যাশবোর্ড থেকে ব্যবহার করা যাবে।
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentTab('dashboard')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F1E3D] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+                  >
+                    ড্যাশবোর্ডে ফিরে যান
+                  </button>
+                </div>
+              ))}
             {currentTab === 'digital_security' && (
               <DigitalSecurityGatepassView
+                canScanStaffCards={
+                  isEffectivePrincipal || isDeveloperOfficial || isDelegatedGateScanner
+                }
+              />
+            )}
+            {currentTab === 'student_id_cards' && (
+              <DigitalSecurityGatepassView
+                initialTab="idcard_generator"
+                canScanStaffCards={
+                  isEffectivePrincipal || isDeveloperOfficial || isDelegatedGateScanner
+                }
+              />
+            )}
+            {currentTab === 'qr_scanner' && (
+              <DigitalSecurityGatepassView
+                initialTab="barcode_scanner"
                 canScanStaffCards={
                   isEffectivePrincipal || isDeveloperOfficial || isDelegatedGateScanner
                 }

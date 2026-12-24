@@ -1141,6 +1141,22 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
               <Award className="w-4 h-4 text-amber-300" />
               <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('student_id_cards')}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/40 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+            >
+              <CreditCard className="w-4 h-4 text-indigo-100" />
+              <span>স্টুডেন্ট আইডি কার্ড</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('qr_scanner')}
+              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white border border-teal-400/40 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+            >
+              <QrCode className="w-4 h-4 text-teal-100" />
+              <span>QR গেটপাস স্ক্যানার</span>
+            </button>
             {linkedChildrenCount > 0 && (
               <button
                 type="button"
@@ -1662,7 +1678,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                   </div>
                   <button
                     type="button"
-                    onClick={() => onNavigate('digital_security')}
+                    onClick={() => onNavigate('qr_scanner')}
                     className="px-3 py-1.5 rounded-lg bg-teal-800 hover:bg-teal-900 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer self-start lg:self-auto"
                   >
                     <QrCode className="w-3.5 h-3.5" />

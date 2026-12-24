@@ -30,15 +30,22 @@ import {
 } from '../utils/finalMeritSlip';
 import { exportElementToPDF } from '../utils/pdfExport';
 import { evaluateFinalMeritApprovalForPrint } from '../utils/markApproval';
+import { ResultReviewCommentsPanel } from './ResultReviewCommentsPanel';
 
 interface FinalMeritSlipViewProps {
   isPrincipal?: boolean;
   readOnly?: boolean;
+  reviewerNameBn?: string;
+  reviewerRole?: string;
+  reviewerDesignationBn?: string;
 }
 
 export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({
   isPrincipal = false,
   readOnly = false,
+  reviewerNameBn,
+  reviewerRole,
+  reviewerDesignationBn,
 }) => {
   const {
     schoolInfo,
@@ -867,6 +874,29 @@ export const FinalMeritSlipView: React.FC<FinalMeritSlipViewProps> = ({
             এই শ্রেণি ও শিক্ষাবর্ষে কোনো শিক্ষার্থী পাওয়া যায়নি।
           </div>
         )}
+      </div>
+
+      {/* Teacher / Reviewer Correction Comment Box (no-print) */}
+      <div className="no-print">
+        <ResultReviewCommentsPanel
+          mode="submit"
+          scope="final_merit_slip"
+          classId={selectedClassId}
+          classNameBn={currentClass?.nameBn || ''}
+          academicYear={selectedYear}
+          studentId={livePreviewSummary?.student.id || ''}
+          studentNameBn={livePreviewSummary?.student.nameBn || ''}
+          roll={
+            livePreviewSummary?.student.roll !== undefined && livePreviewSummary?.student.roll !== null
+              ? String(livePreviewSummary.student.roll)
+              : ''
+          }
+          authorNameBn={reviewerNameBn || (isPrincipal ? 'অধ্যক্ষ' : 'শিক্ষক')}
+          authorRole={reviewerRole || (isPrincipal ? 'official' : 'employee')}
+          authorDesignationBn={reviewerDesignationBn || (isPrincipal ? 'অধ্যক্ষ' : 'শিক্ষক')}
+          title="চূড়ান্ত মেধাক্রম পত্র সম্পর্কে সংশোধনী মন্তব্য"
+          subtitle="নম্বর, মেধাক্রম, নাম, রোল বা কোনো তথ্যে অসঙ্গতি দেখলে নিচে মন্তব্য লিখে পাঠান। ডেভেলপার তা দেখে সংশোধন করবেন।"
+        />
       </div>
     </div>
   );

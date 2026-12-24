@@ -376,7 +376,7 @@ const BadgePreviewGraphic: React.FC<BadgeCardPreviewProps> = ({
         {!drawUnderTemplate && (
           <img
             src={templateSrc}
-            alt="ক্লাস পার্টি ব্যাজ ফ্রেম"
+            alt="ব্যাজ মেকার ফ্রেম"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-contain pointer-events-none"
           />
@@ -442,7 +442,7 @@ const BadgePreviewGraphic: React.FC<BadgeCardPreviewProps> = ({
         {drawUnderTemplate && (
           <img
             src={templateSrc}
-            alt="ক্লাস পার্টি ব্যাজ ফ্রেম"
+            alt="ব্যাজ মেকার ফ্রেম"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-contain pointer-events-none"
             style={{ zIndex: 3 }}
@@ -675,7 +675,7 @@ export const ClassPartyBadgeView: React.FC<{ readOnly?: boolean }> = ({
       idbDelete(CUSTOM_BADGE_TEMPLATE_IDB_KEY),
       idbDelete(CUSTOM_BADGE_CONFIG_IDB_KEY),
     ]);
-    setStatusMessage('ডিফল্ট ক্লাস পার্টি ব্যাজ ডিজাইনে ফিরিয়ে আনা হয়েছে।');
+    setStatusMessage('ডিফল্ট ব্যাজ মেকার ডিজাইনে ফিরিয়ে আনা হয়েছে।');
   };
 
   const toggleStudentSelection = (studentId: string) => {
@@ -849,12 +849,12 @@ export const ClassPartyBadgeView: React.FC<{ readOnly?: boolean }> = ({
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <span>ডি-লিকন মডেল একাডেমী</span>
               <span aria-hidden="true">·</span>
-              <span>ক্লাস পার্টি ব্যাজ স্টুডিও</span>
+              <span>ব্যাজ মেকার স্টুডিও</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">১ পাতায় ৩×৪ = ১২টি ব্যাজ (A4)</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-serif font-bold text-[#0F1E3D] text-balance">
-              ক্লাস পার্টি স্টুডেন্ট ব্যাজ ও A4 প্রিন্টযোগ্য পিডিএফ জেনারেটর
+              ব্যাজ মেকার ও A4 প্রিন্টযোগ্য পিডিএফ জেনারেটর
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
               মাঝের বৃত্তাকার ফ্রেমে শিক্ষার্থীর ছবি ও পাশের বক্সে স্বয়ংক্রিয়ভাবে শিক্ষার্থীর QR কোড বসিয়ে প্রতি A4 পাতায় ৩টি করে ৪ লাইনে ১২টি ব্যাজসহ প্রিন্টযোগ্য PDF তৈরি করুন।

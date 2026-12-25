@@ -1,8 +1,15 @@
 import React from 'react';
-import { ExternalLink, Globe } from 'lucide-react';
+import { ClipboardList, ExternalLink, Globe, Sparkles, Wrench, Zap } from 'lucide-react';
 
 export interface SchoolSocialLinkItem {
-  id: 'facebook' | 'youtube' | 'website';
+  id:
+    | 'facebook'
+    | 'youtube'
+    | 'website'
+    | 'teachers_tool'
+    | 'jadur_kagoj'
+    | 'quick_quiz'
+    | 'class_management_tool';
   labelBn: string;
   shortLabelBn: string;
   url: string;
@@ -47,6 +54,53 @@ export const SCHOOL_SOCIAL_LINKS: SchoolSocialLinkItem[] = [
   },
 ];
 
+export const TEACHER_TOOL_LINKS: SchoolSocialLinkItem[] = [
+  {
+    id: 'teachers_tool',
+    labelBn: 'টিচার্স টুল',
+    shortLabelBn: 'টিচার্স টুল',
+    url: 'https://prince-eta.vercel.app/',
+    accentDark:
+      'bg-amber-500/25 hover:bg-amber-500/40 border-amber-400/60 text-white',
+    accentLight:
+      'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-950',
+    iconBg: 'bg-amber-500 text-slate-950',
+  },
+  {
+    id: 'jadur_kagoj',
+    labelBn: 'যাদুর কাগজ',
+    shortLabelBn: 'যাদুর কাগজ',
+    url: 'https://manner-is-banner.vercel.app/',
+    accentDark:
+      'bg-violet-500/25 hover:bg-violet-500/40 border-violet-400/60 text-white',
+    accentLight:
+      'bg-violet-50 hover:bg-violet-100 border-violet-200 text-violet-950',
+    iconBg: 'bg-violet-500 text-white',
+  },
+  {
+    id: 'quick_quiz',
+    labelBn: 'কুইক কুইজ',
+    shortLabelBn: 'কুইক কুইজ',
+    url: 'https://likon-quick-quiz.vercel.app/',
+    accentDark:
+      'bg-cyan-500/25 hover:bg-cyan-500/40 border-cyan-400/60 text-white',
+    accentLight:
+      'bg-cyan-50 hover:bg-cyan-100 border-cyan-200 text-cyan-950',
+    iconBg: 'bg-cyan-500 text-slate-950',
+  },
+  {
+    id: 'class_management_tool',
+    labelBn: 'ক্লাস ম্যানেজমেন্ট টুল',
+    shortLabelBn: 'ক্লাস ম্যানেজমেন্ট',
+    url: 'https://dlikon-teachers-info-rho.vercel.app/',
+    accentDark:
+      'bg-indigo-500/25 hover:bg-indigo-500/40 border-indigo-400/60 text-white',
+    accentLight:
+      'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-950',
+    iconBg: 'bg-indigo-500 text-white',
+  },
+];
+
 const FacebookIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg
     viewBox="0 0 24 24"
@@ -74,6 +128,7 @@ interface SchoolSocialLinksProps {
   className?: string;
   showHeading?: boolean;
   compact?: boolean;
+  showTeacherTool?: boolean;
 }
 
 export const SchoolSocialLinks: React.FC<SchoolSocialLinksProps> = ({
@@ -81,8 +136,12 @@ export const SchoolSocialLinks: React.FC<SchoolSocialLinksProps> = ({
   className = '',
   showHeading = true,
   compact = false,
+  showTeacherTool = false,
 }) => {
   const isDark = variant === 'dark';
+  const linksToRender = showTeacherTool
+    ? [...SCHOOL_SOCIAL_LINKS, ...TEACHER_TOOL_LINKS]
+    : SCHOOL_SOCIAL_LINKS;
 
   return (
     <div
@@ -101,7 +160,7 @@ export const SchoolSocialLinks: React.FC<SchoolSocialLinksProps> = ({
         </span>
       )}
 
-      {SCHOOL_SOCIAL_LINKS.map((item) => (
+      {linksToRender.map((item) => (
         <a
           key={item.id}
           href={item.url}
@@ -121,6 +180,14 @@ export const SchoolSocialLinks: React.FC<SchoolSocialLinksProps> = ({
               <FacebookIcon className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
             ) : item.id === 'youtube' ? (
               <YouTubeIcon className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            ) : item.id === 'teachers_tool' ? (
+              <Wrench className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            ) : item.id === 'jadur_kagoj' ? (
+              <Sparkles className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            ) : item.id === 'quick_quiz' ? (
+              <Zap className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            ) : item.id === 'class_management_tool' ? (
+              <ClipboardList className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
             ) : (
               <Globe className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
             )}

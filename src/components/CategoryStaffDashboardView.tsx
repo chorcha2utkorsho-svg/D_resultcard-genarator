@@ -1253,6 +1253,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
         <SchoolSocialLinks
           variant="dark"
+          showTeacherTool={isTeacherView}
           className="mt-5 pt-4 border-t border-white/15"
         />
       </section>

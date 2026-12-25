@@ -13,6 +13,7 @@ import {
 export const DEFAULT_DEVELOPMENT_SCALES: StudentDevelopmentScales = {
   lessonPrep: 3,
   handwriting: 3,
+  readingLetter: 3,
   homework: 3,
   jadurKagoj: 3,
   focusBehavior: 3,
@@ -35,6 +36,14 @@ export const TARGET_AREA_META: Record<StudentTargetAreaKey, TargetAreaMeta> = {
     teacherActionBn: 'প্রতি ক্লাসে খাতার ৫ লাইন হাতের লেখা ও বর্ণের গড়ন যাচাই করুন।',
     guardianTipBn: 'বাসায় প্রতিদিন বাংলা ও ইংরেজি ১ পৃষ্ঠা পরিষ্কার হাতের লেখা অনুশীলন করান।',
     badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+  },
+  reading_letter: {
+    key: 'reading_letter',
+    labelBn: 'রিডিং ও অক্ষরজ্ঞান দুর্বল টার্গেট',
+    shortLabelBn: 'রিডিং/অক্ষরজ্ঞান',
+    teacherActionBn: 'প্রতি ক্লাসে ৫ মিনিট আলাদা করে অক্ষর চেনা ও উচ্চস্বরে রিডিং অনুশীলন করান।',
+    guardianTipBn: 'বাসায় প্রতিদিন ১০–১৫ মিনিট অক্ষর কার্ড ও পাঠ্যবইয়ের ছোট বাক্য জোরে পড়ান।',
+    badgeClass: 'bg-sky-50 text-sky-900 border-sky-200',
   },
   lesson_gap: {
     key: 'lesson_gap',
@@ -64,10 +73,10 @@ export const TARGET_AREA_META: Record<StudentTargetAreaKey, TargetAreaMeta> = {
   },
   focus: {
     key: 'focus',
-    labelBn: 'ক্লাসে মনোযোগ ও আচরণ টার্গেট',
-    shortLabelBn: 'মনোযোগ',
-    teacherActionBn: 'সামনের সারিতে বসিয়ে ছোট প্রশ্ন ও অংশগ্রহণের মাধ্যমে মনোযোগী রাখুন।',
-    guardianTipBn: 'পর্যাপ্ত ঘুম, সময়মতো স্কুলে পৌঁছানো ও স্ক্রিন-টাইম নিয়ন্ত্রণে যত্ন নিন।',
+    labelBn: 'শিষ্টাচার, মনোযোগ ও আচরণ টার্গেট',
+    shortLabelBn: 'শিষ্টাচার/আচরণ',
+    teacherActionBn: 'ধাক্কা দেওয়া, গালি দেওয়া বা অমনোযোগিতার বিষয়ে নম্রভাবে বুঝিয়ে ইতিবাচক আচরণে উৎসাহিত করুন।',
+    guardianTipBn: 'বাসায় সহপাঠীদের প্রতি ভদ্র আচরণ, ভালো কথা বলা ও পর্যাপ্ত ঘুম/শৃঙ্খলার অভ্যাস গড়ুন।',
     badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
   },
 };
@@ -79,13 +88,14 @@ export const SCALE_AXIS_META: Array<{
 }> = [
   { key: 'lessonPrep', labelBn: 'দৈনিক পড়া ও পাঠ প্রস্তুতি', descBn: 'ক্লাসে পড়া বলা ও অংশগ্রহণ' },
   { key: 'handwriting', labelBn: 'হাতের লেখার মান', descBn: 'বর্ণের গড়ন, পরিচ্ছন্নতা ও গতি' },
+  { key: 'readingLetter', labelBn: 'রিডিং ও অক্ষরজ্ঞান', descBn: 'অক্ষর চেনা, উচ্চারণ ও সাবলীল পড়া' },
   { key: 'homework', labelBn: 'হোমওয়ার্ক নিয়মানুবর্তিতা', descBn: 'নির্ধারিত বাড়ির কাজ সম্পন্ন করা' },
   {
     key: 'jadurKagoj',
     labelBn: 'জাদুর কাগজ ও রুটিন অনুসরণ',
     descBn: 'প্রতিদিন জমা, সঠিকভাবে পূরণ ও ডেটা এন্ট্রি ফেরত (না আনলে স্কেল কমে)',
   },
-  { key: 'focusBehavior', labelBn: 'মনোযোগ ও শ্রেণি শৃঙ্খলা', descBn: 'ক্লাসে মনোযোগ, শিষ্টাচার ও আচরণ' },
+  { key: 'focusBehavior', labelBn: 'শিষ্টাচার, মনোযোগ ও আচরণ', descBn: 'ভদ্রতা, সহপাঠীদের প্রতি আচরণ ও শ্রেণি শৃঙ্খলা' },
 ];
 
 export const SCALE_LEVEL_LABELS: Record<number, string> = {
@@ -101,10 +111,11 @@ export function computeReadinessScore(scales?: Partial<StudentDevelopmentScales>
   const total =
     clampScale(s.lessonPrep) +
     clampScale(s.handwriting) +
+    clampScale(s.readingLetter ?? DEFAULT_DEVELOPMENT_SCALES.readingLetter) +
     clampScale(s.homework) +
     clampScale(s.jadurKagoj) +
     clampScale(s.focusBehavior);
-  return Math.round((total / 25) * 100);
+  return Math.round((total / 30) * 100);
 }
 
 export function clampScale(val: unknown): number {

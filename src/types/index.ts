@@ -1113,6 +1113,7 @@ export interface StaffRequisition {
 
 export type StudentTargetAreaKey =
   | 'handwriting'
+  | 'reading_letter'
   | 'lesson_gap'
   | 'homework'
   | 'jadur_kagoj'
@@ -1158,6 +1159,10 @@ export type StudentTrackingEventType =
   | 'homework_missed'
   | 'handwriting_flagged'
   | 'handwriting_improved'
+  | 'reading_letter_flagged'
+  | 'reading_letter_improved'
+  | 'behavior_flagged'
+  | 'attendance_absent'
   | 'arrived_late'
   | 'on_time'
   | 'pt_attended'
@@ -1196,6 +1201,7 @@ export interface StudentTargetFlag {
 export interface StudentDevelopmentScales {
   lessonPrep: number; // 1-5
   handwriting: number; // 1-5
+  readingLetter?: number; // 1-5 (optional for backward compatibility)
   homework: number; // 1-5
   jadurKagoj: number; // 1-5
   focusBehavior: number; // 1-5

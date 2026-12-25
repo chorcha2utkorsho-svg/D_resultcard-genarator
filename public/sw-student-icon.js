@@ -61,20 +61,28 @@ async function storePersonalizedPwaAssets(payload) {
     },
   ];
 
-  for (const item of entries) {
-    if (!item.dataUrl) continue;
-    const decoded = dataUrlToUint8Array(item.dataUrl);
-    if (!decoded) continue;
-    for (const targetPath of item.paths) {
-      const response = new Response(decoded.bytes, {
-        status: 200,
-        headers: {
-          'Content-Type': decoded.mime || 'image/png',
-          'Cache-Control': 'no-cache, max-age=0',
-          'X-Dlikon-Student-Icon': payload.studentId,
-        },
-      });
-      await cache.put(targetPath, response);
+  if (payload.icons) {
+    for (const item of entries) {
+      if (!item.dataUrl) continue;
+      const decoded = dataUrlToUint8Array(item.dataUrl);
+      if (!decoded) continue;
+      for (const targetPath of item.paths) {
+        const response = new Response(decoded.bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': decoded.mime || 'image/png',
+            'Cache-Control': 'no-cache, max-age=0',
+            'X-Dlikon-Student-Icon': payload.studentId,
+          },
+        });
+        await cache.put(targetPath, response);
+      }
+    }
+  } else {
+    for (const item of entries) {
+      for (const targetPath of item.paths) {
+        await cache.delete(targetPath);
+      }
     }
   }
 
@@ -89,26 +97,47 @@ async function storePersonalizedPwaAssets(payload) {
         ? JSON.parse(payload.manifestJson)
         : payload.manifestJson),
       id: '/',
-      icons: [
-        {
-          src: `/pwa-192x192.png${payload.versionTag ? `?v=${payload.versionTag}` : ''}`,
-          sizes: '192x192',
-          type: 'image/png',
-          purpose: 'any',
-        },
-        {
-          src: `/pwa-512x512.png${payload.versionTag ? `?v=${payload.versionTag}` : ''}`,
-          sizes: '512x512',
-          type: 'image/png',
-          purpose: 'any',
-        },
-        {
-          src: `/pwa-maskable-512x512.png${payload.versionTag ? `?v=${payload.versionTag}` : ''}`,
-          sizes: '512x512',
-          type: 'image/png',
-          purpose: 'maskable',
-        },
-      ],
+      icons: payload.icons
+        ? [
+            {
+              src: `/pwa-192x192.png${payload.versionTag ? `?v=${payload.versionTag}` : ''}`,
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: `/pwa-512x512.png${payload.versionTag ? `?v=${payload.versionTag}` : ''}`,
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: `/pwa-maskable-512x512.png${payload.versionTag ? `?v=${payload.versionTag}` : ''}`,
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ]
+        : [
+            {
+              src: '/pwa-192x192.png?v=logo2026v2',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png?v=logo2026v2',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png?v=logo2026v2',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
     });
 
     for (const manifestPath of ['/manifest.webmanifest', '/manifest.json']) {
@@ -212,6 +241,29 @@ self.addEventListener('fetch', (event) => {
       const fallbackMatch = await caches.match(req, { ignoreSearch: true });
       if (fallbackMatch) {
         return fallbackMatch;
+      }
+
+      if (isIcon) {
+        const officialFallbackPath = url.pathname.includes('192')
+          ? '/pwa-192x192.png'
+          : url.pathname.includes('maskable')
+          ? '/pwa-maskable-512x512.png'
+          : url.pathname.includes('apple-touch-icon')
+          ? '/apple-touch-icon.png'
+          : '/pwa-512x512.png';
+
+        const cachedOfficial = await caches.match(officialFallbackPath, { ignoreSearch: true });
+        if (cachedOfficial) {
+          return cachedOfficial;
+        }
+        try {
+          const officialNetResp = await fetch(officialFallbackPath);
+          if (officialNetResp && officialNetResp.ok) {
+            return officialNetResp;
+          }
+        } catch {
+          // Final fallback below
+        }
       }
 
       return new Response(null, { status: 404, statusText: 'Not Found' });

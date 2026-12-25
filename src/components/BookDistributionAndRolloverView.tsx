@@ -268,6 +268,24 @@ export const BookDistributionAndRolloverView: React.FC<
     };
   }, [promotionPlan]);
 
+  const uniformMarksClasses = useMemo(() => {
+    const groups = new Map<string, { label: string; totals: Set<string>; count: number }>();
+    for (const r of promotionPlan) {
+      if (r.grandTotal === null || !Number.isFinite(r.grandTotal)) continue;
+      const g = groups.get(r.fromClassId) || {
+        label: r.fromClassNameBn,
+        totals: new Set<string>(),
+        count: 0,
+      };
+      g.totals.add(String(Math.round(r.grandTotal * 10) / 10));
+      g.count += 1;
+      groups.set(r.fromClassId, g);
+    }
+    return Array.from(groups.values())
+      .filter((g) => g.count >= 2 && g.totals.size === 1)
+      .map((g) => g.label);
+  }, [promotionPlan]);
+
   // Overall stats across selected class in Book Distribution
   const currentClassRows = bookData.rowsByClass[selectedBookClassId] || [];
   const currentClassStats = useMemo(() => {
@@ -1361,6 +1379,15 @@ export const BookDistributionAndRolloverView: React.FC<
                     নিচের তালিকায় প্রতিটি শিক্ষার্থীর উত্তীর্ণ শ্রেণি ও মেধাভিত্তিক নতুন রোল যাচাই করে নিন। “সকল শ্রেণি {targetYear}-এ উন্নীত করুন” বাটনে ক্লিক করলেই পুরো সিস্টেম (ড্যাশবোর্ড, হাজিরা, মার্ক এন্ট্রি, ফি, আইডি কার্ড) সাথে সাথে <strong>{targetYear}</strong> শিক্ষাবর্ষে চালু হয়ে যাবে।{' '}
                     <strong>{sourceYear} শিক্ষাবর্ষের কোনো রেজাল্ট বা নম্বর মুছে যাবে না।</strong>
                   </p>
+                  {uniformMarksClasses.length > 0 && (
+                    <div className="mt-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>সতর্কতা (একই নম্বর শনাক্ত হয়েছে):</strong>{' '}
+                        {uniformMarksClasses.join(', ')} শ্রেণিতে সকল শিক্ষার্থীর মোট নম্বর এখন হুবহু একই দেখাচ্ছে। চূড়ান্ত প্রমোশন দেওয়ার আগে প্রকৃত বার্ষিক পরীক্ষার নম্বর <strong>ক্লাউড সিঙ্ক / মার্ক এন্ট্রি</strong> থেকে আপডেট আছে কি না নিশ্চিত করুন, অথবা নিচের তালিকা থেকে নতুন রোল যাচাই করে নিন।
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {!readOnly && (

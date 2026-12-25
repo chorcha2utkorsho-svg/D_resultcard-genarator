@@ -8,6 +8,13 @@ export interface GeneratedStudentIcons {
   versionTag: string;
 }
 
+export const OFFICIAL_LOGO_ICON_VERSION = 'logo2026v2';
+const OFFICIAL_ICON_192 = `/pwa-192x192.png?v=${OFFICIAL_LOGO_ICON_VERSION}`;
+const OFFICIAL_ICON_512 = `/pwa-512x512.png?v=${OFFICIAL_LOGO_ICON_VERSION}`;
+const OFFICIAL_ICON_MASKABLE_512 = `/pwa-maskable-512x512.png?v=${OFFICIAL_LOGO_ICON_VERSION}`;
+const OFFICIAL_APPLE_ICON = `/apple-touch-icon.png?v=${OFFICIAL_LOGO_ICON_VERSION}`;
+const OFFICIAL_MANIFEST_URL = `/manifest.webmanifest?v=${OFFICIAL_LOGO_ICON_VERSION}`;
+
 const iconCache = new Map<string, GeneratedStudentIcons>();
 let lastAppliedKey = '';
 
@@ -194,10 +201,55 @@ function dataUrlToUint8Array(dataUrl: string): { mime: string; bytes: Uint8Array
   }
 }
 
-function buildStudentManifestObject(student: Student, versionTag: string) {
+function buildStudentManifestObject(
+  student: Student,
+  versionTag: string,
+  hasCustomIcons: boolean
+) {
   const encodedId = encodeURIComponent(student.id);
   const startUrl = `/?guardian=${encodedId}&locked=1`;
   const studentName = (student.nameBn || '').trim();
+  const icons = hasCustomIcons
+    ? [
+        {
+          src: `/api/student-icon/${encodedId}/192.png?v=${versionTag}`,
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: `/api/student-icon/${encodedId}/512.png?v=${versionTag}`,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: `/api/student-icon/${encodedId}/maskable-512.png?v=${versionTag}`,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ]
+    : [
+        {
+          src: OFFICIAL_ICON_192,
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: OFFICIAL_ICON_512,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: OFFICIAL_ICON_MASKABLE_512,
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ];
   return {
     id: startUrl,
     name: studentName ? `${studentName} — ডি-লিকন ড্যাশবোর্ড` : 'ডি-লিকন মডেল একাডেমী',
@@ -206,30 +258,11 @@ function buildStudentManifestObject(student: Student, versionTag: string) {
       ? `${studentName}-এর ব্যক্তিগত শিক্ষার্থী ও অভিভাবক ড্যাশবোর্ড`
       : 'ডি-লিকন মডেল একাডেমী - ডিজিটাল রেজাল্ট ও অভিভাবক পোর্টাল',
     theme_color: '#091e42',
-    background_color: '#091e42',
+    background_color: '#ffffff',
     display: 'standalone',
     start_url: startUrl,
     scope: '/',
-    icons: [
-      {
-        src: `/api/student-icon/${encodedId}/192.png?v=${versionTag}`,
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `/api/student-icon/${encodedId}/512.png?v=${versionTag}`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `/api/student-icon/${encodedId}/maskable-512.png?v=${versionTag}`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'maskable',
-      },
-    ],
+    icons,
   };
 }
 
@@ -240,7 +273,8 @@ async function syncIconsAndManifestToServiceWorker(
 ): Promise<void> {
   if (typeof window === 'undefined') return;
 
-  const manifestObj = buildStudentManifestObject(student, versionTag);
+  const hasCustomIcons = Boolean(icons);
+  const manifestObj = buildStudentManifestObject(student, versionTag, hasCustomIcons);
   const encodedId = encodeURIComponent(student.id);
 
   // 1. Write directly to shared CacheStorage so SW fetch interceptor serves immediately
@@ -279,31 +313,67 @@ async function syncIconsAndManifestToServiceWorker(
             );
           }
         }
+      } else {
+        // No custom portrait photo: clear any stale portrait cached from another student session
+        const stalePaths = [
+          '/pwa-192x192.png',
+          '/pwa-512x512.png',
+          '/pwa-maskable-512x512.png',
+          '/apple-touch-icon.png',
+          `/api/student-icon/${encodedId}/192.png`,
+          `/api/student-icon/${encodedId}/512.png`,
+          `/api/student-icon/${encodedId}/maskable-512.png`,
+          `/api/student-icon/${encodedId}/apple-touch-icon.png`,
+        ];
+        for (const stalePath of stalePaths) {
+          await cache.delete(stalePath);
+        }
       }
 
       const rootManifest = JSON.stringify({
         ...manifestObj,
         id: '/',
-        icons: [
-          {
-            src: `/pwa-192x192.png?v=${versionTag}`,
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: `/pwa-512x512.png?v=${versionTag}`,
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: `/pwa-maskable-512x512.png?v=${versionTag}`,
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
+        icons: hasCustomIcons
+          ? [
+              {
+                src: `/pwa-192x192.png?v=${versionTag}`,
+                sizes: '192x192',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: `/pwa-512x512.png?v=${versionTag}`,
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: `/pwa-maskable-512x512.png?v=${versionTag}`,
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'maskable',
+              },
+            ]
+          : [
+              {
+                src: OFFICIAL_ICON_192,
+                sizes: '192x192',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: OFFICIAL_ICON_512,
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: OFFICIAL_ICON_MASKABLE_512,
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'maskable',
+              },
+            ],
       });
 
       for (const pathKey of ['/manifest.webmanifest', '/manifest.json']) {
@@ -428,14 +498,16 @@ export async function applyStudentPassportAppIcon(student: Student): Promise<{
     };
   }
 
-  // No passport photo yet: still bind personalized manifest start_url for seamless locked launch
+  // No passport photo yet: always guarantee official academy logo + personalized start_url
+  upsertHeadLink('icon', OFFICIAL_ICON_192, 'image/png');
+  upsertHeadLink('apple-touch-icon', OFFICIAL_APPLE_ICON);
   if (lastAppliedKey !== appliedKey) {
     await syncIconsAndManifestToServiceWorker(student, null, versionTag);
   }
   const encodedId = encodeURIComponent(student.id);
   upsertHeadLink(
     'manifest',
-    `/api/student-manifest/${encodedId}?v=${versionTag}`,
+    `/api/student-manifest/${encodedId}?v=${OFFICIAL_LOGO_ICON_VERSION}_${versionTag}`,
     'application/manifest+json'
   );
   lastAppliedKey = appliedKey;
@@ -443,20 +515,22 @@ export async function applyStudentPassportAppIcon(student: Student): Promise<{
   return {
     applied: true,
     hasAvatar: false,
-    previewIconUrl: '/pwa-192x192.png',
+    previewIconUrl: OFFICIAL_ICON_192,
   };
 }
 
-export function resetStudentAppIcon(): void {
+export function resetStudentAppIcon(force = false): void {
   if (typeof document === 'undefined') return;
-  lastAppliedKey = '';
-  upsertHeadLink('icon', '/pwa-192x192.png', 'image/png');
-  upsertHeadLink('apple-touch-icon', '/apple-touch-icon.png');
-  upsertHeadLink('manifest', '/manifest.webmanifest', 'application/manifest+json');
+  const shouldClearCache = force || lastAppliedKey !== '__official__';
+  lastAppliedKey = '__official__';
+  upsertHeadLink('icon', OFFICIAL_ICON_192, 'image/png');
+  upsertHeadLink('apple-touch-icon', OFFICIAL_APPLE_ICON);
+  upsertHeadLink('manifest', OFFICIAL_MANIFEST_URL, 'application/manifest+json');
   const appleMeta = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
-  if (appleMeta) {
+  if (appleMeta && appleMeta.content !== 'ডি-লিকন') {
     appleMeta.content = 'ডি-লিকন';
   }
+  if (!shouldClearCache) return;
   if ('caches' in window) {
     void caches.delete(STUDENT_ICON_CACHE_NAME);
   }

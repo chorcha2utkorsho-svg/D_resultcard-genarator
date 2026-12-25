@@ -1547,45 +1547,24 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         </div>
       )}
 
-      {/* 1B / 1B-2 / 1C. CLASSROOM INPUT PANELS: HIDDEN FOR READ-ONLY TEACHERS (no un-synced inputs) */}
-      {isTeacherView && teacherDashTab === 'classroom' && isReadOnlyTeacher && (
-        <section className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 space-y-3">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-5 h-5" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-base font-serif font-bold text-slate-900">
-                শ্রেণিকক্ষ ইনপুট ফর্ম সাময়িকভাবে বন্ধ রাখা হয়েছে
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                বর্তমানে শিক্ষকদের ডিভাইস থেকে এন্ট্রিকৃত তথ্য সরাসরি মূল সার্ভারে সংরক্ষণ (sync) হচ্ছে না। ভুল বোঝাবুঝি ও তথ্য হারানো এড়াতে জাদুর কাগজ, ৪-দফা চেকলিস্ট, টার্ম নম্বর ও মন্তব্য ইনপুট ফর্মগুলো আপাতত দেখানো হচ্ছে না। নিচে আপনার বিষয়ের অনুমোদন অবস্থা দেখতে এবং যেকোনো সংশোধনী সরাসরি ডেভেলপারকে জানাতে পারবেন।
-              </p>
-              <div className="pt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('final_merit_slip')}
-                  className="px-3.5 py-2 rounded-lg bg-[#0F4347] hover:bg-[#0B3235] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <Award className="w-3.5 h-3.5" />
-                  <span>চূড়ান্ত মেধাক্রম পত্র দেখুন</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('notice_board_result')}
-                  className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {isTeacherView && teacherDashTab === 'classroom' && !isReadOnlyTeacher && (
+      {/* 1B. DAILY CLASSROOM TRACKING HUB: ALWAYS ACTIVE FOR ALL TEACHERS */}
+      {isTeacherView && teacherDashTab === 'classroom' && (
         <div className="space-y-6">
+          {isReadOnlyTeacher && (
+            <section className="bg-amber-50/70 rounded-2xl border border-amber-200 px-4 py-3 sm:px-5 sm:py-3.5 flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-xs sm:text-sm font-bold text-amber-950">
+                  দৈনিক শ্রেণিকক্ষ ট্র্যাকিং সচল · পরীক্ষার মূল নম্বর সংরক্ষিত
+                </h2>
+                <p className="text-[11px] sm:text-xs text-amber-900/90 leading-relaxed">
+                  আপনি এখান থেকে প্রতিদিন প্রথম ঘণ্টার হাজিরা (দেরি/আসেনি), পড়া না পারা, হাতের লেখা জমা, শিষ্টাচার/আচরণ, রিডিং ও অক্ষরজ্ঞান দুর্বলতা, স্কেলিং (১–৫) এবং প্রতিদিনের ডাইরী এন্ট্রি করতে পারবেন। অফিস পিসি ও সকল ডিভাইসে তথ্য একসাথে দেখার জন্য ক্লাউড সিঙ্ক সাইন-ইন থাকা প্রয়োজন।
+                </p>
+              </div>
+            </section>
+          )}
           <TeacherStudentDevelopmentHub
             teacherId={staffProfile.id}
             teacherNameBn={staffProfile.nameBn}
@@ -1593,17 +1572,21 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
             isDualRole={isDualTeacher}
             readOnly={false}
           />
-          <TeacherTermPrepAndAttendancePanel
-            assignedClassIds={assignedClassIds}
-            staffDisplayName={staffProfile.nameBn}
-            readOnly={false}
-          />
-          <TeacherMeritCommentsControlCard
-            assignedClassIds={assignedClassIds}
-            staffDisplayName={staffProfile.nameBn}
-            onNavigateToPrint={() => onNavigate('final_merit_slip')}
-            readOnly={false}
-          />
+          {!isReadOnlyTeacher && (
+            <>
+              <TeacherTermPrepAndAttendancePanel
+                assignedClassIds={assignedClassIds}
+                staffDisplayName={staffProfile.nameBn}
+                readOnly={false}
+              />
+              <TeacherMeritCommentsControlCard
+                assignedClassIds={assignedClassIds}
+                staffDisplayName={staffProfile.nameBn}
+                onNavigateToPrint={() => onNavigate('final_merit_slip')}
+                readOnly={false}
+              />
+            </>
+          )}
         </div>
       )}
 

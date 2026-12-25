@@ -4746,6 +4746,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const clampedScales: StudentDevelopmentScales = {
         lessonPrep: clampScale(params.scales.lessonPrep),
         handwriting: clampScale(params.scales.handwriting),
+        readingLetter: clampScale(
+          params.scales.readingLetter ?? existingProf?.scales?.readingLetter ?? 3
+        ),
         homework: clampScale(params.scales.homework),
         jadurKagoj: clampScale(params.scales.jadurKagoj),
         focusBehavior: clampScale(params.scales.focusBehavior),
@@ -4777,7 +4780,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         studentId: params.studentId,
         classId: params.classId,
         eventType: 'scale_updated',
-        summaryBn: '৫-মাত্রিক দক্ষতা স্কেল ও উন্নয়ন পরিকল্পনা হালনাগাদ হয়েছে',
+        summaryBn: 'দক্ষতা স্কেল (হাতের লেখা, রিডিং, শিষ্টাচারসহ) হালনাগাদ হয়েছে',
         noteBn: params.teacherGoalNoteBn,
         teacherId: params.teacherId,
         teacherNameBn: params.teacherNameBn,
@@ -6197,25 +6200,25 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       lastAppliedActiveYearRef.current = targetYear;
       setSelectedYear(targetYear);
 
-      // Push updated student records + schoolInfo to Express server
+      // Persist updated student classes/rolls/academicYear + schoolInfo transition atomically on Express server
       try {
-        await fetch('/api/students/batch-photos', {
+        const res = await fetch('/api/academic-rollover', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...getOfficialAuthHeaders(),
+          },
           body: JSON.stringify({
-            items: changedStudents.map((s) => ({
-              id: s.id,
-              avatarUrl: s.avatarUrl || '',
-              fatherAvatarUrl: s.fatherAvatarUrl || '',
-              motherAvatarUrl: s.motherAvatarUrl || '',
-              parentsCoupleAvatarUrl: s.parentsCoupleAvatarUrl || '',
-              photoUpdatedAt: s.photoUpdatedAt || nowIso,
-              studentRecord: s,
-            })),
+            targetYear,
+            transitionRecord,
+            items: recordedItems,
           }),
         });
+        if (!res.ok) {
+          console.warn('Academic rollover server sync status:', res.status);
+        }
       } catch (err) {
-        console.warn('Batch student rollover server sync warning:', err);
+        console.warn('Academic rollover server sync warning:', err);
       }
 
       // Sync to Firestore if signed in
@@ -6297,21 +6300,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSelectedYear(tr.sourceYear || '২০২৬');
 
     try {
-      await fetch('/api/students/batch-photos', {
+      const res = await fetch('/api/academic-rollover/rollback', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getOfficialAuthHeaders(),
+        },
         body: JSON.stringify({
-          items: revertedStudents.map((s) => ({
-            id: s.id,
-            avatarUrl: s.avatarUrl || '',
-            fatherAvatarUrl: s.fatherAvatarUrl || '',
-            motherAvatarUrl: s.motherAvatarUrl || '',
-            parentsCoupleAvatarUrl: s.parentsCoupleAvatarUrl || '',
-            photoUpdatedAt: s.photoUpdatedAt || nowIso,
-            studentRecord: s,
-          })),
+          sourceYear: tr.sourceYear || '২০২৬',
+          transitionRecord: tr,
         }),
       });
+      if (!res.ok) {
+        console.warn('Academic rollover rollback server sync status:', res.status);
+      }
     } catch {
       // ignore
     }

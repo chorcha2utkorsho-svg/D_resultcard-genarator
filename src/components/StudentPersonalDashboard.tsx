@@ -2286,14 +2286,14 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-900 flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4 text-[#0F1E3D]" />
-                    <span>শিক্ষার্থীর ৫-মাত্রিক দক্ষতা স্কেল</span>
+                    <span>শিক্ষার্থীর দক্ষতা স্কেল (৬টি মানদণ্ড)</span>
                   </span>
                   <span className="text-slate-500">১ (সহায়তা) — ৫ (চমৎকার)</span>
                 </div>
 
                 <div className="space-y-2.5 tabular-nums">
                   {SCALE_AXIS_META.map((axis) => {
-                    const val = studentClassroomStats.scales[axis.key];
+                    const val = studentClassroomStats.scales[axis.key] ?? 3;
                     const pct = Math.round((val / 5) * 100);
                     return (
                       <div key={axis.key} className="space-y-1">

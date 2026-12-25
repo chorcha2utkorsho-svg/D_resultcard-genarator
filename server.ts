@@ -2514,6 +2514,181 @@ async function startServer() {
     }
   });
 
+  // Atomic Academic Year Rollover & Rollback (updates classId/roll/section/academicYear + schoolInfo transition record with immediate backup)
+  app.post('/api/academic-rollover', (req, res) => {
+    try {
+      if (!memoryDb) {
+        loadDatabaseFromFile();
+      }
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          message: authCheck.message || 'সেশন রোলওভারের জন্য অফিসিয়াল (প্রিন্সিপাল বা ডেভেলপার) অনুমোদন প্রয়োজন।',
+        });
+      }
+      const devLock = isDeveloperConfirmLockedForRequest(req, memoryDb, accounts);
+      if (devLock.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLock.message,
+        });
+      }
+
+      const { targetYear, transitionRecord, items } = req.body || {};
+      const cleanTargetYear = String(targetYear || transitionRecord?.targetYear || '').trim();
+      if (!cleanTargetYear || !Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'সঠিক শিক্ষাবর্ষ ও শিক্ষার্থীদের তালিকা প্রয়োজন।',
+        });
+      }
+
+      const itemMap = new Map<string, any>();
+      for (const it of items) {
+        if (it && typeof it.studentId === 'string' && it.studentId.trim()) {
+          itemMap.set(it.studentId.trim(), it);
+        }
+      }
+      if (itemMap.size === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'উন্নীত করার মতো কোনো বৈধ শিক্ষার্থী পাওয়া যায়নি।',
+        });
+      }
+
+      const currentStudents: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      let updatedCount = 0;
+      const nextStudents = currentStudents.map((stu) => {
+        const plan = stu?.id ? itemMap.get(stu.id) : undefined;
+        if (!plan) return stu;
+        const isGrad = Boolean(plan.graduated || plan.toClassId === 'graduated');
+        const nextClassId = isGrad ? stu.classId : String(plan.toClassId || stu.classId).trim();
+        const nextRollNum = Number(plan.toRoll);
+        const nextRoll = Number.isFinite(nextRollNum) && nextRollNum > 0 ? nextRollNum : stu.roll;
+        const nextSection = String(plan.toSection || stu.section || 'ক').trim();
+        updatedCount += 1;
+        return {
+          ...stu,
+          classId: nextClassId,
+          roll: nextRoll,
+          section: nextSection,
+          academicYear: cleanTargetYear,
+        };
+      });
+
+      const nextSchoolInfo = {
+        ...(memoryDb?.schoolInfo || {}),
+        activeAcademicYear: cleanTargetYear,
+        academicSessionTransition: transitionRecord || null,
+      };
+
+      const updatedDb = {
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        students: nextStudents,
+        _lastUpdated: new Date().toISOString(),
+      };
+
+      const saved = saveDatabaseToFile(updatedDb, { immediateBackup: true });
+      if (!saved) {
+        return res.status(500).json({ success: false, message: 'রোলওভার সংরক্ষণ করা যায়নি।' });
+      }
+
+      return res.json({
+        success: true,
+        updatedCount,
+        activeAcademicYear: cleanTargetYear,
+        lastUpdated: updatedDb._lastUpdated,
+      });
+    } catch (err: any) {
+      console.error('[Server API] Academic rollover error:', err);
+      return res.status(500).json({ success: false, message: err?.message || 'Rollover error' });
+    }
+  });
+
+  app.post('/api/academic-rollover/rollback', (req, res) => {
+    try {
+      if (!memoryDb) {
+        loadDatabaseFromFile();
+      }
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          message: authCheck.message || 'পূর্বাবস্থায় ফেরাতে অফিসিয়াল অনুমোদন প্রয়োজন।',
+        });
+      }
+      const devLock = isDeveloperConfirmLockedForRequest(req, memoryDb, accounts);
+      if (devLock.locked) {
+        return res.status(403).json({
+          success: false,
+          code: 'DEVELOPER_CONFIRMED_LOCKED',
+          message: devLock.message,
+        });
+      }
+
+      const tr = memoryDb?.schoolInfo?.academicSessionTransition || req.body?.transitionRecord;
+      if (!tr || !Array.isArray(tr.items) || tr.items.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'পূর্বাবস্থায় ফেরার মতো কোনো সেশন রোলওভার রেকর্ড পাওয়া যায়নি।',
+        });
+      }
+
+      const restoreYear = String(tr.sourceYear || req.body?.sourceYear || '২০২৬').trim();
+      const prevMap = new Map<string, any>(
+        tr.items.filter((it: any) => it?.studentId).map((it: any) => [it.studentId, it])
+      );
+
+      let restoredCount = 0;
+      const currentStudents: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
+      const nextStudents = currentStudents.map((stu) => {
+        const old = stu?.id ? prevMap.get(stu.id) : undefined;
+        if (!old) return stu;
+        restoredCount += 1;
+        return {
+          ...stu,
+          classId: String(old.fromClassId || stu.classId).trim(),
+          roll: Number(old.fromRoll) > 0 ? Number(old.fromRoll) : stu.roll,
+          section: String(old.fromSection || stu.section || 'ক').trim(),
+          academicYear: restoreYear,
+        };
+      });
+
+      const nextSchoolInfo = {
+        ...(memoryDb?.schoolInfo || {}),
+        activeAcademicYear: restoreYear,
+        academicSessionTransition: null,
+      };
+
+      const updatedDb = {
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        students: nextStudents,
+        _lastUpdated: new Date().toISOString(),
+      };
+
+      const saved = saveDatabaseToFile(updatedDb, { immediateBackup: true });
+      if (!saved) {
+        return res.status(500).json({ success: false, message: 'পূর্বাবস্থায় ফেরানো যায়নি।' });
+      }
+
+      return res.json({
+        success: true,
+        restoredCount,
+        activeAcademicYear: restoreYear,
+        lastUpdated: updatedDb._lastUpdated,
+      });
+    } catch (err: any) {
+      console.error('[Server API] Academic rollover rollback error:', err);
+      return res.status(500).json({ success: false, message: err?.message || 'Rollback error' });
+    }
+  });
+
   // Audit & Repair Relational Photo Integrity (Play..Class 8 focus)
   const buildPhotoIntegrityAudit = (repair = false) => {
     if (!memoryDb) {

@@ -66,6 +66,8 @@ type HubFilterKey =
   | 'all'
   | 'targeted'
   | 'lesson_missed'
+  | 'behavior_alert'
+  | 'reading_letter'
   | 'jadur_missed'
   | 'jadur_pending'
   | 'handwriting_target'
@@ -202,6 +204,10 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
   const [goalNoteDraft, setGoalNoteDraft] = useState<string>('');
   const [targetNoteInput, setTargetNoteInput] = useState<string>('');
   const [isSavingScales, setIsSavingScales] = useState(false);
+
+  // Inline quick 1–5 scale strip & behavior preset picker (no modal needed)
+  const [expandedScaleStudentId, setExpandedScaleStudentId] = useState<string | null>(null);
+  const [behaviorPickerStudentId, setBehaviorPickerStudentId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sortedClasses.some((c) => c.id === activeClassId) && defaultClassId) {
@@ -364,6 +370,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     let lessonMissedToday = 0;
     let positivePrepToday = 0;
     let targetedStudentsCount = 0;
+    let behaviorTargetCount = 0;
+    let readingLetterTargetCount = 0;
 
     for (const std of classStudents) {
       const attStatus = attendanceDraft[std.id]?.status;
@@ -380,6 +388,10 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
       if (daily?.positivePrep) positivePrepToday += 1;
       const stats = studentStatsMap.get(std.id);
       if (stats && stats.activeTargets.length > 0) targetedStudentsCount += 1;
+      if (stats && stats.activeTargets.some((t) => t.area === 'focus')) behaviorTargetCount += 1;
+      if (stats && stats.activeTargets.some((t) => t.area === 'reading_letter')) {
+        readingLetterTargetCount += 1;
+      }
     }
 
     return {
@@ -393,6 +405,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
       lessonMissedToday,
       positivePrepToday,
       targetedStudentsCount,
+      behaviorTargetCount,
+      readingLetterTargetCount,
     };
   }, [classStudents, attendanceDraft, studentDailyTrackers, activeDate, studentStatsMap]);
 
@@ -410,6 +424,12 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
       const stats = studentStatsMap.get(std.id);
       if (filterKey === 'targeted') return Boolean(stats && stats.activeTargets.length > 0);
       if (filterKey === 'lesson_missed') return daily?.lessonStatus === 'missed';
+      if (filterKey === 'behavior_alert') {
+        return Boolean(stats?.activeTargets.some((t) => t.area === 'focus'));
+      }
+      if (filterKey === 'reading_letter') {
+        return Boolean(stats?.activeTargets.some((t) => t.area === 'reading_letter'));
+      }
       if (filterKey === 'jadur_missed') {
         return Boolean((daily?.jadurKagojMissed && !daily?.jadurKagojBrought) || (stats && stats.jadurKagojMissedCount > 0));
       }
@@ -994,6 +1014,276 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     }
   };
 
+  const appendDailyNoteTag = (existingNote: string | undefined, tag: string): string => {
+    const cleanExisting = (existingNote || '').trim();
+    if (!cleanExisting) return tag.slice(0, 550);
+    if (cleanExisting.includes(tag)) return cleanExisting.slice(0, 550);
+    return `${cleanExisting} · ${tag}`.slice(0, 550);
+  };
+
+  const handleQuickAttendanceMark = async (std: Student, status: AttendanceStatus) => {
+    const sectionKey = activeSection === 'all' ? std.section || 'ক' : activeSection;
+    const nextMap: Record<string, { status: AttendanceStatus; remarks?: string }> = {
+      ...attendanceDraft,
+      [std.id]: { ...attendanceDraft[std.id], status },
+    };
+    setAttendanceDraft(nextMap);
+    // Persist to central attendance record when core attendance isn't locked
+    saveDailyAttendance(activeClassId, sectionKey, activeDate, selectedYear, nextMap);
+
+    // Always sync first-period late/absent signal via studentDailyTrackers (unlocked for all teachers)
+    const dailyKey = `${activeDate}__${std.id}`;
+    const existingNote = studentDailyTrackers[dailyKey]?.noteBn;
+    setBusyStudentKey(`${std.id}_att_quick`);
+    try {
+      if (status === 'absent') {
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: sectionKey,
+          patch: {
+            arrivedLate: false,
+            noteBn: appendDailyNoteTag(existingNote, 'প্রথম ঘণ্টা: আসেনি (অনুপস্থিত)'),
+          },
+          eventType: 'attendance_absent',
+          eventSummaryBn: 'প্রথম ঘণ্টা হাজিরা: আজ স্কুলে আসেনি (অনুপস্থিত) ✗',
+          teacherId,
+          teacherNameBn,
+          subjectNameBn: activeSubject || undefined,
+        });
+        showFeedback(`${std.nameBn}: প্রথম ঘণ্টায় অনুপস্থিত (আসেনি) হিসেবে নথিভুক্ত হয়েছে।`);
+      } else if (status === 'late') {
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: sectionKey,
+          patch: { arrivedLate: true },
+          eventType: 'arrived_late',
+          eventSummaryBn: 'প্রথম ঘণ্টা হাজিরা: দেরিতে এসেছে ⏰',
+          teacherId,
+          teacherNameBn,
+          subjectNameBn: activeSubject || undefined,
+        });
+        showFeedback(`${std.nameBn}: দেরিতে এসেছে ⏰ রেকর্ড হয়েছে।`);
+      } else {
+        await updateStudentDailyTracking({
+          date: activeDate,
+          studentId: std.id,
+          classId: std.classId,
+          section: sectionKey,
+          patch: { arrivedLate: false },
+          eventType: 'on_time',
+          eventSummaryBn: 'প্রথম ঘণ্টা হাজিরা: সময়মতো উপস্থিত ✓',
+          teacherId,
+          teacherNameBn,
+          subjectNameBn: activeSubject || undefined,
+        });
+        showFeedback(`${std.nameBn}: সময়মতো উপস্থিত ✓`);
+      }
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleQuickBehaviorAlert = async (std: Student, reasonBn: string) => {
+    const dailyKey = `${activeDate}__${std.id}`;
+    const existingNote = studentDailyTrackers[dailyKey]?.noteBn;
+    const existingProf = studentDevelopmentProfiles[std.id];
+    const currentFocusScale = existingProf?.scales?.focusBehavior ?? 3;
+    const nextFocusScale = Math.max(1, Math.min(2, currentFocusScale - 1));
+    setBusyStudentKey(`${std.id}_behavior`);
+    setBehaviorPickerStudentId(null);
+    try {
+      await toggleStudentTargetFlag({
+        studentId: std.id,
+        classId: std.classId,
+        area: 'focus',
+        active: true,
+        noteBn: reasonBn,
+        teacherId,
+        teacherNameBn,
+      });
+      await updateStudentDevelopmentScales({
+        studentId: std.id,
+        classId: std.classId,
+        scales: {
+          ...DEFAULT_DEVELOPMENT_SCALES,
+          ...(existingProf?.scales || {}),
+          focusBehavior: nextFocusScale,
+        },
+        teacherId,
+        teacherNameBn,
+      });
+      await updateStudentDailyTracking({
+        date: activeDate,
+        studentId: std.id,
+        classId: std.classId,
+        section: std.section || 'ক',
+        patch: {
+          noteBn: appendDailyNoteTag(existingNote, `আচরণ: ${reasonBn}`),
+        },
+        eventType: 'behavior_flagged',
+        eventSummaryBn: `শিষ্টাচার ও আচরণ সতর্কতা: ${reasonBn}`,
+        teacherId,
+        teacherNameBn,
+        subjectNameBn: activeSubject || undefined,
+        noteBn: reasonBn,
+      });
+      showFeedback(
+        `${std.nameBn}: "${reasonBn}" নথিভুক্ত হয়েছে — সকল শিক্ষক, প্রিন্সিপাল ও অভিভাবক সতর্কতা দেখতে পাবেন।`
+      );
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleQuickBehaviorResolve = async (std: Student) => {
+    setBusyStudentKey(`${std.id}_behavior`);
+    setBehaviorPickerStudentId(null);
+    try {
+      await toggleStudentTargetFlag({
+        studentId: std.id,
+        classId: std.classId,
+        area: 'focus',
+        active: false,
+        noteBn: 'আচরণ ও শিষ্টাচারে উন্নতি হয়েছে ✓',
+        teacherId,
+        teacherNameBn,
+      });
+      showFeedback(`${std.nameBn}: শিষ্টাচার ও আচরণ টার্গেট স্বাভাবিক ✓ হয়েছে।`);
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleQuickReadingLetterToggle = async (std: Student) => {
+    const stats = studentStatsMap.get(std.id);
+    const isCurrentlyActive = Boolean(
+      stats?.activeTargets.some((t) => t.area === 'reading_letter')
+    );
+    const dailyKey = `${activeDate}__${std.id}`;
+    const existingNote = studentDailyTrackers[dailyKey]?.noteBn;
+    const existingProf = studentDevelopmentProfiles[std.id];
+    const nextActive = !isCurrentlyActive;
+    setBusyStudentKey(`${std.id}_reading`);
+    try {
+      await toggleStudentTargetFlag({
+        studentId: std.id,
+        classId: std.classId,
+        area: 'reading_letter',
+        active: nextActive,
+        noteBn: nextActive
+          ? 'রিডিং ও অক্ষরজ্ঞানে বিশেষ সহায়তা প্রয়োজন'
+          : 'রিডিং ও অক্ষরজ্ঞানে উন্নতি হয়েছে ✓',
+        teacherId,
+        teacherNameBn,
+      });
+      if (nextActive && (existingProf?.scales?.readingLetter ?? 3) > 2) {
+        await updateStudentDevelopmentScales({
+          studentId: std.id,
+          classId: std.classId,
+          scales: {
+            ...DEFAULT_DEVELOPMENT_SCALES,
+            ...(existingProf?.scales || {}),
+            readingLetter: 2,
+          },
+          teacherId,
+          teacherNameBn,
+        });
+      }
+      await updateStudentDailyTracking({
+        date: activeDate,
+        studentId: std.id,
+        classId: std.classId,
+        section: std.section || 'ক',
+        patch: nextActive
+          ? {
+              noteBn: appendDailyNoteTag(existingNote, 'রিডিং/অক্ষরজ্ঞান দুর্বল'),
+            }
+          : {},
+        eventType: nextActive ? 'reading_letter_flagged' : 'reading_letter_improved',
+        eventSummaryBn: nextActive
+          ? 'রিডিং ও অক্ষরজ্ঞানে দুর্বল — আলাদা সময় দেওয়া প্রয়োজন'
+          : 'রিডিং ও অক্ষরজ্ঞানে উন্নতি নিশ্চিত হয়েছে ✓',
+        teacherId,
+        teacherNameBn,
+        subjectNameBn: activeSubject || undefined,
+      });
+      showFeedback(
+        nextActive
+          ? `${std.nameBn}: রিডিং/অক্ষরজ্ঞান দুর্বল হিসেবে চিহ্নিত — অন্য শিক্ষকরাও দেখে সময় দিতে পারবেন।`
+          : `${std.nameBn}: রিডিং ও অক্ষরজ্ঞান স্বাভাবিক ✓ হয়েছে।`
+      );
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
+  const handleInlineQuickScale = async (
+    std: Student,
+    axisKey: 'handwriting' | 'readingLetter' | 'focusBehavior',
+    value: number
+  ) => {
+    const existingProf = studentDevelopmentProfiles[std.id];
+    const nextScales: StudentDevelopmentScales = {
+      ...DEFAULT_DEVELOPMENT_SCALES,
+      ...(existingProf?.scales || {}),
+      [axisKey]: value,
+    };
+    const labelMap: Record<typeof axisKey, string> = {
+      handwriting: 'হাতের লেখার মান',
+      readingLetter: 'রিডিং ও অক্ষরজ্ঞান',
+      focusBehavior: 'শিষ্টাচার ও আচরণ',
+    };
+    const targetAreaMap: Record<typeof axisKey, StudentTargetAreaKey> = {
+      handwriting: 'handwriting',
+      readingLetter: 'reading_letter',
+      focusBehavior: 'focus',
+    };
+    setBusyStudentKey(`${std.id}_scale_${axisKey}`);
+    try {
+      await updateStudentDevelopmentScales({
+        studentId: std.id,
+        classId: std.classId,
+        scales: nextScales,
+        teacherId,
+        teacherNameBn,
+      });
+      const area = targetAreaMap[axisKey];
+      const alreadyTargeted = Boolean(
+        studentStatsMap.get(std.id)?.activeTargets.some((t) => t.area === area)
+      );
+      if (value <= 2 && !alreadyTargeted) {
+        await toggleStudentTargetFlag({
+          studentId: std.id,
+          classId: std.classId,
+          area,
+          active: true,
+          noteBn: `${labelMap[axisKey]} স্কেল ${toBengaliNumber(value)}/৫ — বিশেষ নজর প্রয়োজন`,
+          teacherId,
+          teacherNameBn,
+        });
+      } else if (value >= 4 && alreadyTargeted) {
+        await toggleStudentTargetFlag({
+          studentId: std.id,
+          classId: std.classId,
+          area,
+          active: false,
+          noteBn: `${labelMap[axisKey]} উন্নতি হয়েছে (${toBengaliNumber(value)}/৫) ✓`,
+          teacherId,
+          teacherNameBn,
+        });
+      }
+      showFeedback(
+        `${std.nameBn}: ${labelMap[axisKey]} → ${toBengaliNumber(value)}/৫ (${SCALE_LEVEL_LABELS[value]})`
+      );
+    } finally {
+      setBusyStudentKey(null);
+    }
+  };
+
   // ==================== DAILY CLASS DIARY (প্রতিদিনের ডাইরী) HANDLERS ====================
   const handleDiarySubjectChange = (
     index: number,
@@ -1176,10 +1466,10 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             )}
           </div>
           <h2 className="text-lg sm:text-xl font-serif font-bold text-[#0F1E3D]">
-            শ্রেণিভিত্তিক ৪-দফা দৈনিক চেকলিস্ট, প্রতিদিনের ডাইরী ও জাদুর কাগজ বোর্ড
+            দৈনিক শ্রেণিকক্ষ ট্র্যাকিং (হাজিরা, পড়া, হাতের লেখা, শিষ্টাচার, রিডিং ও ডাইরী)
           </h2>
           <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
-            প্রতিদিনের ৪টি মূল চেকলিস্ট (হাতের লেখা/হোমওয়ার্ক, পড়া পারা, দেরিতে আসা, পিটি উপস্থিতি) এবং প্রতিদিনের ডাইরী এন্ট্রি দিন — সাথে সাথেই অভিভাবক ড্যাশবোর্ডে ধারাবাহিকভাবে দৃশ্যমান হবে।
+            ১-ট্যাপে প্রথম ঘণ্টার হাজিরা (দেরি/আসেনি), পড়া না পারা, হাতের লেখা দেয়নি, শিষ্টাচার/দুষ্টু আচরণ, রিডিং ও অক্ষরজ্ঞান দুর্বলতা এবং ১–৫ স্কেলিং এন্ট্রি দিন — সাথে সাথেই সকল শিক্ষক, প্রিন্সিপাল ও অভিভাবকের ড্যাশবোর্ডে পৌঁছে যাবে।
           </p>
         </div>
 
@@ -1195,7 +1485,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             }`}
           >
             <CheckCheck className="w-3.5 h-3.5" />
-            <span>৪-দফা দৈনিক চেকলিস্ট</span>
+            <span>দৈনিক চেকলিস্ট ও স্কেল</span>
           </button>
           <button
             type="button"
@@ -1433,6 +1723,18 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
             [
               { id: 'all', label: `সকল (${toBengaliNumber(classStudents.length)})` },
               {
+                id: 'lesson_missed',
+                label: `পড়া পারেনি (${toBengaliNumber(classDailySummary.lessonMissedToday)})`,
+              },
+              {
+                id: 'behavior_alert',
+                label: `শিষ্টাচার/আচরণ (${toBengaliNumber(classDailySummary.behaviorTargetCount)})`,
+              },
+              {
+                id: 'reading_letter',
+                label: `রিডিং/অক্ষরজ্ঞান (${toBengaliNumber(classDailySummary.readingLetterTargetCount)})`,
+              },
+              {
                 id: 'jadur_missed',
                 label: `যাদুর কাগজ আনেনি (${toBengaliNumber(classDailySummary.jadurMissedToday)})`,
               },
@@ -1440,11 +1742,6 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                 id: 'targeted',
                 label: `সক্রিয় টার্গেট (${toBengaliNumber(classDailySummary.targetedStudentsCount)})`,
               },
-              {
-                id: 'lesson_missed',
-                label: `পড়া পারেনি (${toBengaliNumber(classDailySummary.lessonMissedToday)})`,
-              },
-              { id: 'jadur_pending', label: 'জমা/পূরণ বাকি' },
               { id: 'handwriting_target', label: 'হাতের লেখা টার্গেট' },
               { id: 'positive_prep', label: 'প্রস্তুতি ভালো ★' },
             ] as Array<{ id: HubFilterKey; label: string }>
@@ -1455,8 +1752,10 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
               onClick={() => setFilterKey(f.id)}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer tabular-nums ${
                 filterKey === f.id
-                  ? f.id === 'jadur_missed'
+                  ? f.id === 'jadur_missed' || f.id === 'behavior_alert'
                     ? 'bg-rose-700 text-white border-rose-700'
+                    : f.id === 'reading_letter'
+                    ? 'bg-sky-800 text-white border-sky-800'
                     : 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
@@ -1899,143 +2198,309 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                   {/* Interactive Classroom Buttons */}
                   <div className="flex flex-col sm:flex-row sm:flex-wrap xl:justify-end items-stretch sm:items-center gap-2 shrink-0">
                     {workMode === 'daily_checklist' ? (
-                      /* MODE 1: 4-POINT DAILY CLASSROOM CHECKLIST (Always Active for Teachers!) */
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full xl:w-auto">
-                        {/* Point 1: Handwriting / Homework Submitted */}
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
-                          <div className="text-[10px] font-bold text-slate-600">
-                            ১. হাতের লেখা / হোমওয়ার্ক
+                      /* MODE 1: 6-WORKFLOW DAILY CLASSROOM CHECKLIST (1-Tap for Every Teacher!) */
+                      <div className="space-y-2 w-full xl:w-auto xl:min-w-[560px]">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {/* 1. First-Period Attendance (Absent / Late / On-time) */}
+                          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                            <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-amber-600" />
+                              <span>১. প্রথম ঘণ্টা হাজিরা</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_att_quick`}
+                                onClick={() => handleQuickAttendanceMark(std, 'present')}
+                                className={`px-1 py-1.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                                  currentAtt === 'present' ||
+                                  (daily?.arrivedLate === false && currentAtt !== 'absent')
+                                    ? 'bg-teal-700 text-white border-teal-700'
+                                    : 'bg-white hover:bg-teal-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                ঠিক ✓
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_att_quick`}
+                                onClick={() => handleQuickAttendanceMark(std, 'late')}
+                                className={`px-1 py-1.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                                  currentAtt === 'late' || daily?.arrivedLate === true
+                                    ? 'bg-amber-600 text-white border-amber-600'
+                                    : 'bg-white hover:bg-amber-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                দেরি
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_att_quick`}
+                                onClick={() => handleQuickAttendanceMark(std, 'absent')}
+                                className={`px-1 py-1.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                                  currentAtt === 'absent' ||
+                                  (daily?.noteBn || '').includes('আসেনি (অনুপস্থিত)')
+                                    ? 'bg-rose-700 text-white border-rose-700'
+                                    : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                আসেনি
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_hw_submit`}
-                              onClick={() => handleHandwritingHomeworkChecklist(std, true)}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.handwritingHomeworkSubmitted === true ||
-                                daily?.homeworkStatus === 'done'
-                                  ? 'bg-emerald-700 text-white border-emerald-700'
-                                  : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              জমা দিয়েছে ✓
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_hw_submit`}
-                              onClick={() => handleHandwritingHomeworkChecklist(std, false)}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.handwritingHomeworkSubmitted === false ||
-                                daily?.homeworkStatus === 'missed'
-                                  ? 'bg-rose-700 text-white border-rose-700'
-                                  : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              জমা দেয়নি
-                            </button>
+
+                          {/* 2. Lesson Passed / Missed */}
+                          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                            <div className="text-[10px] font-bold text-slate-600">
+                              ২. পড়া পেরেছে কিনা
+                            </div>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_lesson`}
+                                onClick={() => handleLessonStatus(std, 'passed')}
+                                className={`flex-1 px-1.5 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  daily?.lessonStatus === 'passed'
+                                    ? 'bg-emerald-700 text-white border-emerald-700'
+                                    : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                পেরেছে ✓
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_lesson`}
+                                onClick={() => handleLessonStatus(std, 'missed')}
+                                className={`flex-1 px-1.5 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  daily?.lessonStatus === 'missed'
+                                    ? 'bg-rose-700 text-white border-rose-700'
+                                    : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                পারেনি ✗
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* 3. Handwriting / Homework Submitted */}
+                          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                            <div className="text-[10px] font-bold text-slate-600">
+                              ৩. হাতের লেখা জমা
+                            </div>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_hw_submit`}
+                                onClick={() => handleHandwritingHomeworkChecklist(std, true)}
+                                className={`flex-1 px-1.5 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  daily?.handwritingHomeworkSubmitted === true ||
+                                  daily?.homeworkStatus === 'done'
+                                    ? 'bg-emerald-700 text-white border-emerald-700'
+                                    : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                জমা ✓
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_hw_submit`}
+                                onClick={() => handleHandwritingHomeworkChecklist(std, false)}
+                                className={`flex-1 px-1.5 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  daily?.handwritingHomeworkSubmitted === false ||
+                                  daily?.homeworkStatus === 'missed'
+                                    ? 'bg-rose-700 text-white border-rose-700'
+                                    : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                দেয়নি ✗
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* 4. Attended PT */}
+                          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
+                            <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                              <UserCheck className="w-3 h-3 text-indigo-700" />
+                              <span>৪. পিটিতে (PT)</span>
+                            </div>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_pt`}
+                                onClick={() => handlePtAttendanceChecklist(std, true)}
+                                className={`flex-1 px-1.5 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  daily?.attendedPt === true
+                                    ? 'bg-indigo-700 text-white border-indigo-700'
+                                    : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                ছিল ✓
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyStudentKey === `${std.id}_pt`}
+                                onClick={() => handlePtAttendanceChecklist(std, false)}
+                                className={`flex-1 px-1.5 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  daily?.attendedPt === false
+                                    ? 'bg-rose-700 text-white border-rose-700'
+                                    : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                নেই ✗
+                              </button>
+                            </div>
                           </div>
                         </div>
 
-                        {/* Point 2: Lesson Passed / Missed */}
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
-                          <div className="text-[10px] font-bold text-slate-600">
-                            ২. পড়া পেরেছে কিনা
-                          </div>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_lesson`}
-                              onClick={() => handleLessonStatus(std, 'passed')}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.lessonStatus === 'passed'
-                                  ? 'bg-emerald-700 text-white border-emerald-700'
-                                  : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              পেরেছে ✓
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_lesson`}
-                              onClick={() => handleLessonStatus(std, 'missed')}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.lessonStatus === 'missed'
-                                  ? 'bg-rose-700 text-white border-rose-700'
-                                  : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              পারেনি ✗
-                            </button>
-                          </div>
-                        </div>
+                        {/* Secondary Quick Strip: 5. Etiquette/Behavior, 6. Reading/Letter, & Inline 1-5 Scaling */}
+                        {(() => {
+                          const hasBehaviorFlag = activeTargets.some((t) => t.area === 'focus');
+                          const hasReadingFlag = activeTargets.some(
+                            (t) => t.area === 'reading_letter'
+                          );
+                          const isScaleOpen = expandedScaleStudentId === std.id;
+                          const isBehaviorOpen = behaviorPickerStudentId === std.id;
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busyStudentKey === `${std.id}_behavior`}
+                                  onClick={() =>
+                                    setBehaviorPickerStudentId(isBehaviorOpen ? null : std.id)
+                                  }
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                                    hasBehaviorFlag
+                                      ? 'bg-purple-700 text-white border-purple-700'
+                                      : 'bg-white hover:bg-purple-50 text-purple-900 border-purple-200'
+                                  }`}
+                                >
+                                  <AlertTriangle className="w-3 h-3" />
+                                  <span>
+                                    {hasBehaviorFlag
+                                      ? '৫. শিষ্টাচার/আচরণ সতর্কতা !'
+                                      : '৫. শিষ্টাচার / দুষ্টু আচরণ'}
+                                  </span>
+                                </button>
 
-                        {/* Point 3: Arrived Late or On Time */}
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
-                          <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            <span>৩. দেরিতে এসেছে কিনা</span>
-                          </div>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_late`}
-                              onClick={() => handleArrivedLateChecklist(std, false)}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.arrivedLate === false
-                                  ? 'bg-teal-700 text-white border-teal-700'
-                                  : 'bg-white hover:bg-teal-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              সময়মতো ✓
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_late`}
-                              onClick={() => handleArrivedLateChecklist(std, true)}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.arrivedLate === true
-                                  ? 'bg-amber-600 text-white border-amber-600'
-                                  : 'bg-white hover:bg-amber-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              দেরিতে ⏰
-                            </button>
-                          </div>
-                        </div>
+                                <button
+                                  type="button"
+                                  disabled={busyStudentKey === `${std.id}_reading`}
+                                  onClick={() => handleQuickReadingLetterToggle(std)}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ${
+                                    hasReadingFlag
+                                      ? 'bg-sky-800 text-white border-sky-800'
+                                      : 'bg-white hover:bg-sky-50 text-sky-900 border-sky-200'
+                                  }`}
+                                >
+                                  <BookOpen className="w-3 h-3" />
+                                  <span>
+                                    {hasReadingFlag
+                                      ? '৬. রিডিং/অক্ষরজ্ঞান দুর্বল ✓'
+                                      : '৬. রিডিং / অক্ষরজ্ঞান দুর্বল'}
+                                  </span>
+                                </button>
 
-                        {/* Point 4: Attended PT */}
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1">
-                          <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
-                            <UserCheck className="w-3 h-3 text-indigo-700" />
-                            <span>৪. পিটিতে (PT) উপস্থিত</span>
-                          </div>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_pt`}
-                              onClick={() => handlePtAttendanceChecklist(std, true)}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.attendedPt === true
-                                  ? 'bg-indigo-700 text-white border-indigo-700'
-                                  : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              ছিল ✓
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyStudentKey === `${std.id}_pt`}
-                              onClick={() => handlePtAttendanceChecklist(std, false)}
-                              className={`flex-1 px-2 py-1.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                                daily?.attendedPt === false
-                                  ? 'bg-rose-700 text-white border-rose-700'
-                                  : 'bg-white hover:bg-rose-50 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              নেই ✗
-                            </button>
-                          </div>
-                        </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedScaleStudentId(isScaleOpen ? null : std.id)
+                                  }
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 ml-auto ${
+                                    isScaleOpen
+                                      ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                                      : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                                  }`}
+                                >
+                                  <TrendingUp className="w-3 h-3" />
+                                  <span>স্কেলিং (১–৫)</span>
+                                </button>
+                              </div>
+
+                              {isBehaviorOpen && (
+                                <div className="rounded-lg border border-purple-200 bg-purple-50/70 p-2 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[10px] font-bold text-purple-900 mr-1">
+                                    কারণ বেছে নিন:
+                                  </span>
+                                  {[
+                                    'ধাক্কা দিয়েছে',
+                                    'গালি দিয়েছে',
+                                    'অমনোযোগী / দুষ্টুমি',
+                                    'শ্রেণি শৃঙ্খলা ভঙ্গ',
+                                  ].map((reason) => (
+                                    <button
+                                      key={reason}
+                                      type="button"
+                                      onClick={() => handleQuickBehaviorAlert(std, reason)}
+                                      className="px-2 py-1 rounded bg-white hover:bg-purple-700 hover:text-white border border-purple-200 text-[10px] font-bold text-purple-900 cursor-pointer transition"
+                                    >
+                                      {reason}
+                                    </button>
+                                  ))}
+                                  {hasBehaviorFlag && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuickBehaviorResolve(std)}
+                                      className="px-2 py-1 rounded bg-emerald-700 text-white text-[10px] font-bold cursor-pointer ml-auto"
+                                    >
+                                      স্বাভাবিক ✓
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {isScaleOpen && (
+                                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  {(
+                                    [
+                                      { key: 'handwriting', label: 'হাতের লেখার মান' },
+                                      { key: 'readingLetter', label: 'রিডিং ও অক্ষরজ্ঞান' },
+                                      { key: 'focusBehavior', label: 'শিষ্টাচার ও আচরণ' },
+                                    ] as const
+                                  ).map((item) => {
+                                    const currentVal =
+                                      stats?.scales[item.key] ?? 3;
+                                    return (
+                                      <div key={item.key} className="space-y-1">
+                                        <div className="flex items-center justify-between text-[10px] font-bold text-slate-700 tabular-nums">
+                                          <span>{item.label}</span>
+                                          <span>
+                                            {toBengaliNumber(currentVal)}/৫
+                                          </span>
+                                        </div>
+                                        <div className="grid grid-cols-5 gap-1">
+                                          {[1, 2, 3, 4, 5].map((lvl) => (
+                                            <button
+                                              key={lvl}
+                                              type="button"
+                                              disabled={
+                                                busyStudentKey === `${std.id}_scale_${item.key}`
+                                              }
+                                              onClick={() =>
+                                                handleInlineQuickScale(std, item.key, lvl)
+                                              }
+                                              className={`py-1 rounded text-[11px] font-bold border transition cursor-pointer tabular-nums ${
+                                                currentVal === lvl
+                                                  ? lvl <= 2
+                                                    ? 'bg-rose-700 text-white border-rose-700'
+                                                    : lvl === 3
+                                                    ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                                                    : 'bg-emerald-700 text-white border-emerald-700'
+                                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                              }`}
+                                            >
+                                              {toBengaliNumber(lvl)}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     ) : workMode === 'attendance_jadur' ? (
                       <>
@@ -2379,14 +2844,14 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold text-slate-900 font-serif flex items-center gap-1.5">
                     <TrendingUp className="w-4 h-4 text-[#0F1E3D]" />
-                    <span>৫-মাত্রিক দক্ষতা স্কেলিং (১ থেকে ৫)</span>
+                    <span>দক্ষতা স্কেলিং (৬টি মানদণ্ড · ১ থেকে ৫)</span>
                   </h4>
                   <span className="text-[11px] text-slate-500">গড় স্কেল নির্ধারণ করুন</span>
                 </div>
 
                 <div className="space-y-3">
                   {SCALE_AXIS_META.map((axis) => {
-                    const curVal = scaleDraft[axis.key];
+                    const curVal = scaleDraft[axis.key] ?? 3;
                     const autoJadurScale =
                       axis.key === 'jadurKagoj'
                         ? computeJadurKagojScaleFromStats({

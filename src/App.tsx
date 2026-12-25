@@ -1139,6 +1139,11 @@ function MainContent() {
       if (matched) {
         void applyStudentPassportAppIcon(matched);
       }
+    } else if (
+      (authSession && authSession.role !== 'student') ||
+      (!authSession && !urlGuardianParam && !isSavedGuardianMode)
+    ) {
+      resetStudentAppIcon();
     }
   }, [authSession, students, classes, urlGuardianParam, isSavedGuardianMode, alwaysLockDevices]);
 

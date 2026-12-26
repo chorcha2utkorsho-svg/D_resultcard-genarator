@@ -52,6 +52,9 @@ import {
   Globe,
   User,
   SlidersHorizontal,
+  Palette,
+  ClipboardCheck,
+  FileText,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolSocialLinks } from './SchoolSocialLinks';
@@ -63,6 +66,11 @@ import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSec
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
 import { ResultReviewCommentsPanel } from './ResultReviewCommentsPanel';
+import { IdCardTemplateGallery } from './IdCardTemplateGallery';
+import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
+import { TeacherTermPrepAndAttendancePanel } from './TeacherTermPrepAndAttendancePanel';
+import { TeacherMeritCommentsControlCard } from './TeacherMeritCommentsControlCard';
+import { DeveloperFamilyLinkManager } from './DeveloperFamilyLinkManager';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -217,7 +225,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isPushingSchoolPcCloud, setIsPushingSchoolPcCloud] = useState(false);
   const [isPullingCloudNow, setIsPullingCloudNow] = useState(false);
   const [adminSection, setAdminSection] = useState<
-    'overview' | 'central_control' | 'operations' | 'academics' | 'security'
+    | 'overview'
+    | 'central_control'
+    | 'operations'
+    | 'academics'
+    | 'classroom_hub'
+    | 'guardian_links'
+    | 'family_links'
+    | 'id_card_designs'
+    | 'security'
   >('overview');
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<
     'all' | 'reports' | 'management' | 'academic' | 'profile'
@@ -862,6 +878,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           },
         },
         {
+          id: 'guardian_links',
+          title: 'অভিভাবক অ্যাপ লিংক (বই উৎসব)',
+          desc: 'শ্রেণি ও শিক্ষার্থী বেছে সরাসরি অভিভাবকের জন্য WhatsApp/কপি অ্যাপ লিংক তৈরি করুন',
+          meta: 'শিক্ষার্থী · অভিভাবক',
+          icon: Link2,
+          onClick: () => {
+            setAdminSection('guardian_links');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+        },
+        {
+          id: 'family_links',
+          title: 'পরিবার ও ভাইবোন সংযুক্তি',
+          desc: 'একমাত্র ডেভেলপার নিয়ন্ত্রিত একই পরিবারের একাধিক সন্তান যুক্ত ও বিচ্ছিন্নকরণ (ভবিষ্যৎ ছাড় পলিসির ভিত্তি)',
+          meta: 'অফিসিয়াল · একাধিক সন্তান',
+          icon: Users,
+          onClick: () => {
+            setAdminSection('family_links');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+        },
+        {
           id: 'invite_links',
           title: 'রেফারেল ও সাইন-আপ লিংক',
           desc: 'নাম, রোল ও ইনডেক্স নম্বর দিয়ে নিরাপদ ব্যক্তিগত সাইন-আপ লিংক তৈরি ও শেয়ার করুন',
@@ -908,6 +946,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           meta: 'QR · প্রিন্ট রেডি',
           icon: CreditCard,
           onClick: () => onNavigate('student_id_cards'),
+        },
+        {
+          id: 'id_card_designs',
+          title: 'আইডি কার্ড ডিজাইন টেমপ্লেট',
+          desc: 'ক্যানভা-স্টাইলের ৬টি প্রিমিয়াম আইডি কার্ড ডিজাইন দেখে এক ক্লিকে অনুমোদন করুন',
+          meta: '৬টি ডিজাইন · প্রিভিউ',
+          icon: Palette,
+          onClick: () => {
+            setAdminSection('id_card_designs');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
         },
         {
           id: 'qr_scanner',
@@ -1022,6 +1071,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           meta: `${toBengaliNumber(totalQuestionPapers)}টি প্রশ্নপত্র`,
           icon: HelpCircle,
           onClick: () => onNavigate('question_papers'),
+        },
+        {
+          id: 'classroom_hub',
+          title: 'যাদুর কাগজ ও দৈনিক শ্রেণিকক্ষ',
+          desc: 'প্রথম ঘণ্টার হাজিরা, পড়া না পারা, হাতের লেখা, পিটি, আচরণ, রিডিং, ডাইরী ও স্কেলিং (১–৫)',
+          meta: 'শিক্ষক টুল · লাইভ',
+          icon: ClipboardCheck,
+          onClick: () => {
+            setAdminSection('classroom_hub');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          },
+        },
+        {
+          id: 'notes',
+          title: 'ক্লাস নোট ও লেকচার',
+          desc: 'বিষয়ভিত্তিক ক্লাস নোট, লেকচার শিট ও পড়াশোনার সহায়িকা তৈরি ও ব্যবস্থাপনা',
+          meta: 'লেকচার · নোট',
+          icon: FileText,
+          onClick: () => onNavigate('notes'),
         },
         {
           id: 'digital_library',
@@ -1227,6 +1295,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <QrCode className="w-4 h-4" />
             <span>QR গেটপাস স্ক্যানার</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminSection('guardian_links');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-700 hover:bg-sky-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <Link2 className="w-4 h-4" />
+            <span>অভিভাবক অ্যাপ লিংক</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminSection('classroom_hub');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-purple-700 hover:bg-purple-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            <span>যাদুর কাগজ ও শ্রেণিকক্ষ</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminSection('id_card_designs');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-700 hover:bg-rose-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <Palette className="w-4 h-4" />
+            <span>আইডি কার্ড ডিজাইন</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminSection('family_links');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-800 hover:bg-emerald-900 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <Users className="w-4 h-4 text-amber-300" />
+            <span>পরিবার ও ভাইবোন</span>
+          </button>
         </div>
       </div>
 
@@ -1252,6 +1364,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               count: pendingLeaveRequests.length,
             },
             { id: 'academics', label: 'মার্ক ও শ্রেণি তদারকি', icon: FileCheck2 },
+            { id: 'classroom_hub', label: 'যাদুর কাগজ ও শ্রেণিকক্ষ', icon: ClipboardCheck },
+            { id: 'guardian_links', label: 'অভিভাবক অ্যাপ লিংক', icon: Link2 },
+            { id: 'family_links', label: 'পরিবার ও ভাইবোন', icon: Users },
+            { id: 'id_card_designs', label: 'আইডি কার্ড ডিজাইন', icon: Palette },
             { id: 'security', label: 'নিরাপত্তা ও রেফারেল', icon: ShieldCheck },
           ] as const
         ).map((tab) => {
@@ -1293,6 +1409,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onNavigate={onNavigate}
           reviewerNameBn={reviewerNameBn}
         />
+      )}
+
+      {/* ================= ID CARD DESIGN GALLERY TAB ================= */}
+      {adminSection === 'id_card_designs' && (
+        <IdCardTemplateGallery onNavigate={onNavigate} />
+      )}
+
+      {/* ================= GUARDIAN APP LINK GENERATOR TAB (BOOK FESTIVAL) ================= */}
+      {adminSection === 'guardian_links' && (
+        <InviteLinkManager studentGuardianOnly />
+      )}
+
+      {/* ================= DEVELOPER-ONLY FAMILY & SIBLING LINKING TAB ================= */}
+      {adminSection === 'family_links' && (
+        <DeveloperFamilyLinkManager />
+      )}
+
+      {/* ================= DAILY CLASSROOM & JADUR KAGOJ HUB TAB ================= */}
+      {adminSection === 'classroom_hub' && (
+        <div className="space-y-6">
+          <TeacherStudentDevelopmentHub
+            teacherNameBn={reviewerNameBn || 'ডেভেলপার'}
+            isDualRole
+            readOnly={false}
+          />
+          <TeacherTermPrepAndAttendancePanel
+            assignedClassIds={[]}
+            staffDisplayName={reviewerNameBn || 'ডেভেলপার'}
+            readOnly={false}
+          />
+          <TeacherMeritCommentsControlCard
+            assignedClassIds={[]}
+            staffDisplayName={reviewerNameBn || 'ডেভেলপার'}
+            onNavigateToPrint={() => onNavigate('final_merit_slip')}
+            readOnly={false}
+          />
+        </div>
       )}
 
       {/* ================= OVERVIEW: CLEAN KPIs + CATEGORIZED CARD MENU ================= */}

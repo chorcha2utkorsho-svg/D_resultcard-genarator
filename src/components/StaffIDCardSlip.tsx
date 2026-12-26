@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Camera, Phone, ShieldCheck, User } from 'lucide-react';
-import { SchoolInfo, StaffAccount } from '../types';
+import { IdCardTemplateId, SchoolInfo, StaffAccount } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { toBengaliNumber } from '../utils/bengali';
 import { normalizeStaffDesignation, resolveStaffCategoryKey } from '../utils/staffDesignations';
 import { isValidStaffImageRef } from '../utils/staffProfile';
+import { getIdCardTemplate, getPhotoBorderRadiusCss } from '../utils/idCardTemplates';
+import { CardHeaderBottomEdge, CardHeaderSvgBackdrop, CardWatermarkSvg } from './IdCardArtwork';
 
 export interface StaffIDCardSlipProps {
   staff: StaffAccount;
@@ -14,6 +16,7 @@ export interface StaffIDCardSlipProps {
   principalSignatureUrl?: string;
   principalNameBn?: string;
   academicYear?: string;
+  templateOverride?: IdCardTemplateId;
   onQuickPhotoUpload?: (staffId: string, file: File) => void;
   onOpenProfileEditor?: (staff: StaffAccount) => void;
 }
@@ -25,6 +28,7 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
   principalSignatureUrl,
   principalNameBn = 'মিতু আক্তার',
   academicYear = '২০২৬-২০২৭',
+  templateOverride,
   onQuickPhotoUpload,
   onOpenProfileEditor,
 }) => {
@@ -37,16 +41,10 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
   }, [staff.avatarUrl]);
 
   const categoryKey = resolveStaffCategoryKey(staff, staff.designationBn);
-  const isOfficialTheme =
-    staff.role === 'official' ||
-    categoryKey === 'principal' ||
-    categoryKey === 'education_entrepreneur' ||
-    categoryKey === 'vice_principal';
-
-  const primaryColor = isOfficialTheme ? '#091e42' : '#0b3b3c';
-  const secondaryGradient = isOfficialTheme
-    ? 'linear-gradient(135deg, #091e42 0%, #102d66 100%)'
-    : 'linear-gradient(135deg, #093233 0%, #0f5253 100%)';
+  const activeTemplate = getIdCardTemplate(templateOverride || schoolInfo.approvedIdCardTemplate);
+  const primaryColor = activeTemplate.borderColor;
+  const secondaryGradient = activeTemplate.headerGradient;
+  const photoRadius = getPhotoBorderRadiusCss(activeTemplate.photoShape);
 
   const roleHeaderLabel = (() => {
     if (staff.isExpatInvestor) return 'প্রবাসী শিক্ষা উদ্যোক্তা কার্ড';
@@ -92,37 +90,42 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
   if (side === 'back') {
     return (
       <div
-        className="student-id-card id-card-portrait bg-white text-slate-900 rounded-xl flex flex-col justify-between select-none relative box-border overflow-hidden shadow-md print:shadow-none"
+        className="student-id-card id-card-portrait text-slate-900 rounded-xl flex flex-col justify-between select-none relative box-border overflow-hidden shadow-md print:shadow-none"
         style={{
           fontFamily: "'Kalpurush', 'Hind Siliguri', sans-serif",
           width: '230px',
           maxWidth: '230px',
           height: '365px',
           maxHeight: '365px',
-          border: `2px solid ${primaryColor}`,
+          border: `1.8px solid ${primaryColor}`,
           boxSizing: 'border-box',
-          backgroundColor: '#ffffff',
+          backgroundColor: activeTemplate.cardBg,
         }}
       >
+        <CardWatermarkSvg template={activeTemplate} />
         {/* Back Header */}
         <div
           style={{
             background: secondaryGradient,
             color: '#ffffff',
-            padding: '7px 8px 6px',
+            padding: '8px 8px 13px',
             textAlign: 'center',
-            borderBottom: '2px solid #d97706',
+            position: 'relative',
+            flexShrink: 0,
+            zIndex: 2,
           }}
         >
-          <div className="flex items-center justify-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+          <CardHeaderSvgBackdrop template={activeTemplate} compact />
+          <div className="relative z-10 flex items-center justify-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: activeTemplate.headerAccentSoft }} />
             <span className="text-[10px] font-bold tracking-wide">
               ব্যক্তিগত ও অফিসিয়াল তথ্য
             </span>
           </div>
-          <div className="text-[7.5px] text-amber-300 font-bold truncate">
+          <div className="relative z-10 text-[7.5px] font-bold truncate" style={{ color: activeTemplate.headerAccentSoft }}>
             {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           </div>
+          <CardHeaderBottomEdge template={activeTemplate} />
         </div>
 
         {/* Details Body */}
@@ -219,16 +222,21 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
         {/* Bottom Security Footer */}
         <div
           style={{
-            backgroundColor: primaryColor,
+            backgroundColor: activeTemplate.footerBg,
+            borderTop: `1.5px solid ${activeTemplate.footerBorderColor}`,
             color: '#ffffff',
             padding: '4px 8px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             fontSize: '7.5px',
+            position: 'relative',
+            zIndex: 2,
           }}
         >
-          <span className="text-amber-300 font-bold">মেয়াদ: {academicYear}</span>
+          <span className="font-bold" style={{ color: activeTemplate.footerTextColor }}>
+            মেয়াদ: {academicYear}
+          </span>
           <span className="font-mono text-slate-200">{staff.staffCode}</span>
         </div>
       </div>
@@ -238,50 +246,61 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
   // FRONT SIDE (এপিঠ)
   return (
     <div
-      className="student-id-card id-card-portrait bg-white text-slate-900 rounded-xl flex flex-col justify-between select-none relative box-border overflow-hidden shadow-md print:shadow-none"
+      className="student-id-card id-card-portrait text-slate-900 rounded-xl flex flex-col justify-between select-none relative box-border overflow-hidden shadow-md print:shadow-none"
       style={{
         fontFamily: "'Kalpurush', 'Hind Siliguri', sans-serif",
         width: '230px',
         maxWidth: '230px',
         height: '365px',
         maxHeight: '365px',
-        border: `2px solid ${primaryColor}`,
+        border: `1.8px solid ${primaryColor}`,
         boxSizing: 'border-box',
-        backgroundColor: '#ffffff',
+        backgroundColor: activeTemplate.cardBg,
       }}
     >
+      <CardWatermarkSvg template={activeTemplate} />
       {/* Top School Header */}
       <div
         style={{
           background: secondaryGradient,
           color: '#ffffff',
-          padding: '7px 8px 6px',
-          borderBottom: '2.5px solid #d97706',
+          padding: '8px 8px 14px',
+          position: 'relative',
+          flexShrink: 0,
+          zIndex: 2,
         }}
       >
-        <div className="flex items-center gap-2">
-          <div className="bg-white rounded-full p-0.5 shrink-0 shadow-xs">
+        <CardHeaderSvgBackdrop template={activeTemplate} />
+        <div className="relative z-10 flex items-center gap-2">
+          <div
+            className="bg-white rounded-full p-0.5 shrink-0 shadow-xs"
+            style={{ border: `1.5px solid ${activeTemplate.headerAccentColor}` }}
+          >
             <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={26} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[10.5px] font-bold text-amber-300 leading-tight truncate">
+            <div
+              className="text-[10.5px] font-bold leading-tight truncate font-serif"
+              style={{ color: '#FFFFFF' }}
+            >
               {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
             </div>
-            <div className="text-[7px] text-slate-200 truncate">
+            <div className="text-[7px] truncate" style={{ color: activeTemplate.headerAccentSoft }}>
               {schoolInfo.address || 'দক্ষিণগাঁও, সনমানিয়া, কাপাসিয়া, গাজীপুর'}
             </div>
           </div>
         </div>
         <div
-          className="mt-1 text-center text-[8px] font-bold tracking-wider uppercase rounded py-0.5"
-          style={{ backgroundColor: 'rgba(217, 119, 6, 0.22)', color: '#fde68a' }}
+          className="relative z-10 mt-1.5 text-center text-[8px] font-bold tracking-wider uppercase rounded py-0.5"
+          style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: activeTemplate.headerAccentSoft }}
         >
           {roleHeaderLabel}
         </div>
+        <CardHeaderBottomEdge template={activeTemplate} />
       </div>
 
       {/* Portrait & Identity Core */}
-      <div className="px-3 pt-2 pb-1 flex flex-col items-center flex-1 justify-between">
+      <div className="relative z-10 px-3 pt-2 pb-1 flex flex-col items-center flex-1 justify-between">
         {/* Master Portrait Photo */}
         <div
           onClick={() => {
@@ -293,39 +312,51 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
               ? 'প্রোফাইল ছবি আপলোড বা পরিবর্তন করতে ক্লিক করুন'
               : staff.nameBn
           }
-          className={`w-[84px] h-[98px] rounded-xl overflow-hidden bg-slate-100 flex items-center justify-center relative shadow-xs group ${
-            onQuickPhotoUpload || onOpenProfileEditor ? 'cursor-pointer' : ''
-          }`}
-          style={{ border: `2px solid ${primaryColor}` }}
+          className={`overflow-hidden bg-slate-100 flex items-center justify-center relative shadow-xs group ${
+            activeTemplate.photoShape === 'circle' ? 'w-[90px] h-[90px]' : 'w-[84px] h-[98px]'
+          } ${onQuickPhotoUpload || onOpenProfileEditor ? 'cursor-pointer' : ''}`}
+          style={{
+            border: `2px solid ${primaryColor}`,
+            boxShadow: `0 4px 10px -2px rgba(15, 23, 42, 0.16), 0 0 0 1.5px ${activeTemplate.photoRingColor}`,
+            borderRadius: photoRadius,
+            padding: '2px',
+            backgroundColor: '#FFFFFF',
+          }}
         >
-          {hasPhoto ? (
-            <img
-              src={staff.avatarUrl}
-              alt={staff.nameBn}
-              onError={() => setAvatarFailed(true)}
-              className="w-full h-full object-cover object-top"
-            />
-          ) : (
-            <div className="text-center text-slate-400 px-1">
-              <User className="w-8 h-8 mx-auto text-slate-300" />
-              <span className="text-[7.5px] font-bold text-slate-500 block mt-0.5">
-                প্রোফাইল ছবি নেই
-              </span>
-            </div>
-          )}
-          {onQuickPhotoUpload && (
-            <div className="no-print absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[7.5px] font-bold py-0.5 flex items-center justify-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-              <Camera className="w-2.5 h-2.5" />
-              <span>ছবি দিন</span>
-            </div>
-          )}
+          <div
+            className="w-full h-full overflow-hidden bg-slate-100 flex items-center justify-center relative"
+            style={{ borderRadius: activeTemplate.photoShape === 'circle' ? '9999px' : activeTemplate.photoShape === 'arch' ? '9999px 9999px 6px 6px' : '5px' }}
+          >
+            {hasPhoto ? (
+              <img
+                src={staff.avatarUrl}
+                alt={staff.nameBn}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className="w-full h-full object-cover object-top"
+              />
+            ) : (
+              <div className="text-center text-slate-400 px-1">
+                <User className="w-8 h-8 mx-auto text-slate-300" />
+                <span className="text-[7.5px] font-bold text-slate-500 block mt-0.5">
+                  প্রোফাইল ছবি নেই
+                </span>
+              </div>
+            )}
+            {onQuickPhotoUpload && (
+              <div className="no-print absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[7.5px] font-bold py-0.5 flex items-center justify-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                <Camera className="w-2.5 h-2.5" />
+                <span>ছবি দিন</span>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Name & Designation */}
         <div className="text-center w-full mt-1">
           <div
-            className="text-[12.5px] font-bold leading-tight truncate"
-            style={{ color: primaryColor }}
+            className="text-[12.5px] font-bold leading-tight truncate font-serif"
+            style={{ color: activeTemplate.accentColor }}
           >
             {staff.nameBn}
           </div>
@@ -334,16 +365,33 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
               {staff.nameEn}
             </div>
           )}
-          <div className="text-[9.5px] font-bold text-amber-800 mt-0.5 truncate">
+          <div
+            className="text-[9.5px] font-bold mt-0.5 truncate"
+            style={{ color: activeTemplate.accentTextColor }}
+          >
             {staff.isExpatInvestor
               ? 'প্রবাসী শিক্ষা উদ্যোক্তা'
               : normalizeStaffDesignation(staff.designationBn)}
             {staff.subjectSpecialty?.trim() ? ` · ${staff.subjectSpecialty}` : ''}
           </div>
+          <div
+            style={{
+              width: '54px',
+              height: '1.5px',
+              background: `linear-gradient(90deg, transparent, ${activeTemplate.headerAccentColor}, transparent)`,
+              margin: '3px auto 0',
+            }}
+          />
         </div>
 
         {/* Structured Key Facts */}
-        <div className="w-full border border-slate-200 rounded-lg bg-slate-50/90 px-2 py-1.5 text-[8px] space-y-0.5">
+        <div
+          className="w-full border border-slate-200 rounded-lg px-2 py-1.5 text-[8px] space-y-0.5"
+          style={{
+            backgroundColor: activeTemplate.infoCardBg,
+            borderTop: `2px solid ${activeTemplate.infoCardBorderTop}`,
+          }}
+        >
           <div className="flex justify-between gap-1">
             <span className="text-slate-500 font-semibold">আইডি কোড:</span>
             <span className="font-mono font-bold text-slate-900 tabular-nums">{staff.staffCode}</span>
@@ -379,7 +427,9 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
           <div className="text-[7px] text-slate-500 leading-tight">
             <div>ইস্যু সেশন: {academicYear}</div>
             {staff.expatCountry?.trim() && (
-              <div className="font-bold text-indigo-800">{staff.expatCountry}</div>
+              <div className="font-bold" style={{ color: activeTemplate.accentColor }}>
+                {staff.expatCountry}
+              </div>
             )}
           </div>
           <div className="text-center">
@@ -387,6 +437,7 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
               <img
                 src={activeSig}
                 alt="অধ্যক্ষের স্বাক্ষর"
+                referrerPolicy="no-referrer"
                 className="h-5 max-w-[78px] object-contain mx-auto"
               />
             ) : (
@@ -399,13 +450,25 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
         </div>
       </div>
 
-      {/* Bottom Color Accent Strip */}
+      {/* Bottom Footer Strip */}
       <div
         style={{
-          height: '5px',
-          background: 'linear-gradient(90deg, #091e42 0%, #d97706 50%, #091e42 100%)',
+          backgroundColor: activeTemplate.footerBg,
+          borderTop: `2px solid ${activeTemplate.footerBorderColor}`,
+          padding: '3.5px 8px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: '7px',
+          color: activeTemplate.footerTextColor,
+          fontWeight: 'bold',
+          position: 'relative',
+          zIndex: 2,
         }}
-      />
+      >
+        <span>শিক্ষা • মূল্যবোধ • সাফল্য</span>
+        <span className="font-mono text-white tabular-nums">{staff.staffCode}</span>
+      </div>
 
       {onQuickPhotoUpload && (
         <input

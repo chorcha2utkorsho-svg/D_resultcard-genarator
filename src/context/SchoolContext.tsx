@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import {
   SchoolInfo,
+  IdCardTemplateId,
   SchoolClass,
   Student,
   StudentExamRecord,
@@ -492,6 +493,9 @@ function getActiveActorDisplayName(): string {
 interface SchoolContextType {
   schoolInfo: SchoolInfo;
   updateSchoolInfo: (info: Partial<SchoolInfo>) => void;
+  approveIdCardTemplate: (
+    templateId: IdCardTemplateId
+  ) => Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }>;
   classes: SchoolClass[];
   updateClasses: (classes: SchoolClass[]) => void;
   updateClassSubjects: (classId: string, subjects: Subject[]) => void;
@@ -3247,6 +3251,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           activeCloudUser,
           latestStateRef.current.schoolInfo
         ).catch(() => {});
+        if (updatedStaff.email && updatedStaff.status !== 'pending') {
+          void syncAuthorizedStaffEmailsToFirestore(
+            [updatedStaff],
+            activeCloudUser,
+            latestStateRef.current.schoolInfo
+          ).catch(() => {});
+        }
       }
 
       return updatedStaff;
@@ -6014,6 +6025,82 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         message: patch.guardianRoadmapResultsEnabled
           ? `অভিভাবক রোডম্যাপে নির্বাচিত পরীক্ষার ফলাফল দৃশ্যমান করার অনুমোদন সংরক্ষিত হয়েছে (${cleanIds.length}টি পরীক্ষা)।`
           : 'অভিভাবক রোডম্যাপে সকল পরীক্ষার ফলাফল প্রদর্শন বন্ধ রাখা হয়েছে।',
+      };
+    },
+    [applySchoolInfoPatchFromServer]
+  );
+
+  const approveIdCardTemplate = useCallback(
+    async (
+      templateId: IdCardTemplateId
+    ): Promise<{ ok: boolean; message: string; schoolInfo?: SchoolInfo }> => {
+      const nowIso = new Date().toISOString();
+      const actorName = getActiveActorDisplayName();
+      const res = await safeFetchJson('/api/id-card-template/approve', {
+        method: 'POST',
+        headers: getOfficialAuthHeaders(),
+        body: JSON.stringify({
+          templateId,
+          updatedBy: actorName,
+        }),
+      });
+      if (res.reachable && !res.ok && !res.staticHostNoBackend) {
+        return {
+          ok: false,
+          message:
+            res.data?.message ||
+            'শুধুমাত্র অ্যাডমিন/ডেভেলপার আইডি কার্ড ডিজাইন অনুমোদন করতে পারবেন।',
+        };
+      }
+      const patch: Partial<SchoolInfo> =
+        res.reachable && res.ok && res.data?.schoolInfo
+          ? {
+              approvedIdCardTemplate: res.data.schoolInfo.approvedIdCardTemplate || templateId,
+              approvedIdCardTemplateUpdatedAt:
+                res.data.schoolInfo.approvedIdCardTemplateUpdatedAt || nowIso,
+              approvedIdCardTemplateUpdatedBy:
+                res.data.schoolInfo.approvedIdCardTemplateUpdatedBy || actorName,
+            }
+          : {
+              approvedIdCardTemplate: templateId,
+              approvedIdCardTemplateUpdatedAt: nowIso,
+              approvedIdCardTemplateUpdatedBy: actorName,
+            };
+
+      applySchoolInfoPatchFromServer(patch);
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dlikon_gatepass_live');
+          ch.postMessage({
+            type: 'school_info:updated',
+            schoolInfoPatch: patch,
+            serverTime: Date.now(),
+          });
+          ch.close();
+        }
+      } catch {
+        // Ignore
+      }
+
+      const nextSchoolInfo: SchoolInfo = {
+        ...latestStateRef.current.schoolInfo,
+        ...patch,
+      };
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        await upsertSchoolConfigInFirestore(
+          latestStateRef.current.classes,
+          latestExamMetaRef.current.examTerms,
+          nextSchoolInfo,
+          activeCloudUser,
+          actorName
+        ).catch(() => {});
+      }
+
+      return {
+        ok: true,
+        schoolInfo: nextSchoolInfo,
+        message: 'নতুন আইডি কার্ড ডিজাইন অনুমোদিত হয়েছে — সকল শিক্ষার্থী ও স্টাফের কার্ডে সাথে সাথেই যুক্ত হয়েছে ✓',
       };
     },
     [applySchoolInfoPatchFromServer]
@@ -13390,6 +13477,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       value={{
         schoolInfo,
         updateSchoolInfo,
+        approveIdCardTemplate,
         classes,
         updateClasses,
         updateClassSubjects,

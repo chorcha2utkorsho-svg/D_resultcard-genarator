@@ -5058,7 +5058,9 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
     ok: access.isSchoolWideReader || Boolean(examOwnerSnap || examGuardianSnap || slipOwnerSnap || slipGuardianSnap),
     accessDenied: !access.authorized,
     ...(!access.authorized
-      ? { error: `এই Google অ্যাকাউন্টটি (${user.email || ''}) অনুমোদিত স্টাফ তালিকায় নেই। মূল অ্যাডমিন (chorcho2utkosho@gmail.com) বা অনুমোদিত Gmail দিয়ে সাইন ইন করুন।` }
+      ? {
+          error: `এই Google অ্যাকাউন্টটি (${user.email || ''}) এখনো অনুমোদিত স্টাফ তালিকায় নেই। আপনার এই Gmail ঠিকানাটি অ্যাডমিনকে দিন — তিনি ‘সেন্ট্রাল কন্ট্রোল’-এ অনুমোদন করলেই আপনি নিজের Gmail দিয়েই সাইন ইন করতে পারবেন।`,
+        }
       : {}),
     config,
     students,

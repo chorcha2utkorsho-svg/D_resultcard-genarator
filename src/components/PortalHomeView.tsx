@@ -17,6 +17,10 @@ import {
   EyeOff,
   Building2,
   Award,
+  HelpCircle,
+  MessageCircle,
+  Phone,
+  X,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession, PortalRole, Student } from '../types';
@@ -51,6 +55,7 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
   const [selectedPortal, setSelectedPortal] = useState<PortalRole>(initialPortal);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [showPassword, setShowPassword] = useState(false);
+  const [showForgotModal, setShowForgotModal] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'error' | 'success';
@@ -766,9 +771,19 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-stone-700 mb-1.5">
-                        পাসওয়ার্ড / গোপন পিন
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label className="block text-xs font-semibold text-stone-700">
+                          পাসওয়ার্ড / গোপন পিন
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowForgotModal(true)}
+                          className="text-xs font-semibold text-[#0F1E3D] hover:text-indigo-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <HelpCircle className="w-3.5 h-3.5" />
+                          <span>পাসওয়ার্ড ভুলে গেছেন?</span>
+                        </button>
+                      </div>
                       <div className="relative">
                         <input
                           type={showPassword ? 'text' : 'password'}
@@ -1121,6 +1136,129 @@ export const PortalHomeView: React.FC<PortalHomeViewProps> = ({
           </>
         )}
       </main>
+
+      {/* Forgot Password / Login Help Modal */}
+      {showForgotModal && (() => {
+        const rawPhone = String(schoolInfo.phone || '').trim();
+        const asciiDigits = normalizeBengaliDigits(rawPhone).replace(/\D/g, '');
+        const localPhone =
+          asciiDigits.startsWith('880') && asciiDigits.length === 13
+            ? `0${asciiDigits.slice(3)}`
+            : asciiDigits;
+        const waDigits =
+          localPhone.startsWith('0') && localPhone.length === 11
+            ? `88${localPhone}`
+            : asciiDigits.length >= 11
+            ? asciiDigits
+            : '';
+        const portalTitleBn =
+          selectedPortal === 'student'
+            ? 'শিক্ষার্থী ও অভিভাবক পোর্টাল'
+            : selectedPortal === 'employee'
+            ? 'এমপ্লয়ী ও শিক্ষক পোর্টাল'
+            : 'অফিসিয়াল পোর্টাল';
+        const typedIdText = identifier.trim() ? ` (আইডি/নাম: ${identifier.trim()})` : '';
+        const waMessage = encodeURIComponent(
+          `আসসালামু আলাইকুম, আমি ${portalTitleBn}-এ প্রবেশ করতে পারছি না / পাসওয়ার্ড ভুলে গেছি${typedIdText}। অনুগ্রহ করে নতুন পাসওয়ার্ড বা লগইন লিংক দিয়ে সাহায্য করুন।`
+        );
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forgot-password-modal-title"
+            className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4"
+            onClick={() => setShowForgotModal(false)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#0F1E3D] text-white px-5 py-4 flex items-start justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <h2 id="forgot-password-modal-title" className="text-base font-serif font-bold">
+                    পাসওয়ার্ড ভুলে গেছেন বা ঢুকতে পারছেন না?
+                  </h2>
+                  <p className="text-xs text-indigo-200">{portalTitleBn}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(false)}
+                  aria-label="বন্ধ করুন"
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs sm:text-sm text-stone-700">
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-1.5 text-amber-950">
+                  <div className="font-bold text-xs flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>আগে এই ৩টি বিষয় মিলিয়ে নিন:</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed text-amber-900">
+                    <li>উপরের সঠিক পোর্টাল ট্যাবে আছেন কিনা (শিক্ষার্থী, শিক্ষক নাকি অফিসিয়াল)।</li>
+                    <li>পাসওয়ার্ডের আগে বা পরে বাড়তি স্পেস পড়েছে কিনা।</li>
+                    <li>
+                      {selectedPortal === 'student'
+                        ? 'সঠিক শ্রেণি নির্বাচন করুন অথবা সরাসরি শিক্ষার্থীর ইউনিক আইডি (যেমন: DL-C4-01) দিন।'
+                        : 'সরাসরি আপনার অফিসিয়াল আইডি (যেমন: DL-TCH-01 বা DL-PRN-01) দিয়ে চেষ্টা করুন।'}
+                    </li>
+                  </ul>
+                </div>
+
+                <p className="text-xs sm:text-sm leading-relaxed text-stone-600">
+                  নিরাপত্তার কারণে পাসওয়ার্ড রিসেট শুধুমাত্র বিদ্যালয়ের অফিস / ডেভেলপার অ্যাডমিন থেকে করা হয়। নিচের মাধ্যমে যোগাযোগ করলে দ্রুত নতুন পাসওয়ার্ড অথবা সরাসরি প্রবেশের ব্যক্তিগত লিংক পাঠানো হবে।
+                </p>
+
+                {localPhone ? (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-stone-500 font-medium">অফিস যোগাযোগ নম্বর:</span>
+                      <span className="font-bold text-stone-900 tabular-nums text-sm">
+                        {toBengaliNumber(localPhone)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <a
+                        href={`tel:${localPhone}`}
+                        className="px-3.5 py-2.5 rounded-xl bg-[#0F1E3D] hover:bg-[#193870] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>অফিসে কল করুন</span>
+                      </a>
+                      {waDigits && (
+                        <a
+                          href={`https://wa.me/${waDigits}?text=${waMessage}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>WhatsApp-এ জানান</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs text-stone-700">
+                    অনুগ্রহ করে সরাসরি বিদ্যালয়ের অফিসে যোগাযোগ করে নতুন পাসওয়ার্ড / পিন অথবা ব্যক্তিগত লগইন লিংক সংগ্রহ করুন।
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(false)}
+                  className="w-full py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-xs font-bold cursor-pointer transition"
+                >
+                  বুঝেছি, বন্ধ করুন
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

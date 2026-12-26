@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import QRCode from 'qrcode';
-import { SchoolInfo, Student } from '../types';
+import { IdCardTemplateId, SchoolInfo, Student } from '../types';
 import { getStudentPortalId, toBengaliRoll, toBengaliNumber } from '../utils/bengali';
 import { buildIdCardQrPayload, evaluateStudentIdCardValidity } from '../utils/idCardValidity';
+import { getIdCardTemplate, getPhotoBorderRadiusCss } from '../utils/idCardTemplates';
+import { CardHeaderBottomEdge, CardHeaderSvgBackdrop, CardWatermarkSvg } from './IdCardArtwork';
 import { SchoolLogo } from './SchoolLogo';
 import { User, ShieldCheck, Phone, Camera, Edit3, Users, MapPin } from 'lucide-react';
 
@@ -17,6 +19,7 @@ export interface StudentIDCardSlipProps {
   customLogoUrl?: string;
   principalSignatureUrl?: string;
   academicYear?: string;
+  templateOverride?: IdCardTemplateId;
   onPhotoUpload?: (studentId: string, role: StudentIDCardPhotoRole, base64: string) => void;
   onEditDetails?: (student: Student) => void;
 }
@@ -73,35 +76,6 @@ function resolveBackCardFamilyAddress(student: Student) {
   };
 }
 
-/** Subtle institutional crest SVG watermark for Canva-grade card depth */
-const CardCrestWatermark: React.FC = () => (
-  <svg
-    viewBox="0 0 120 120"
-    aria-hidden="true"
-    style={{
-      position: 'absolute',
-      left: '50%',
-      top: '56%',
-      transform: 'translate(-50%, -50%)',
-      width: '108px',
-      height: '108px',
-      opacity: 0.045,
-      pointerEvents: 'none',
-      zIndex: 0,
-    }}
-  >
-    <circle cx="60" cy="60" r="54" fill="none" stroke="#0B1F44" strokeWidth="2.5" strokeDasharray="4 3" />
-    <circle cx="60" cy="60" r="44" fill="none" stroke="#B45309" strokeWidth="1.5" />
-    <path
-      d="M60 22 L84 32 V58 C84 76 72 89 60 96 C48 89 36 76 36 58 V32 Z"
-      fill="none"
-      stroke="#0B1F44"
-      strokeWidth="2.5"
-    />
-    <path d="M48 56 L57 65 L74 47" fill="none" stroke="#B45309" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
 export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
   student,
   classNameBn,
@@ -111,12 +85,22 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
   customLogoUrl,
   principalSignatureUrl,
   academicYear = '২০২৬',
+  templateOverride,
   onPhotoUpload,
   onEditDetails,
 }) => {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const studentFileRef = useRef<HTMLInputElement>(null);
   const parentsCoupleFileRef = useRef<HTMLInputElement>(null);
+
+  const activeTemplate = getIdCardTemplate(templateOverride || schoolInfo.approvedIdCardTemplate);
+  const photoRadius = getPhotoBorderRadiusCss(activeTemplate.photoShape);
+  const innerPhotoRadius =
+    activeTemplate.photoShape === 'circle'
+      ? '9999px'
+      : activeTemplate.photoShape === 'arch'
+      ? '9999px 9999px 6px 6px'
+      : '5px';
 
   const activeLogo = customLogoUrl || schoolInfo.logoUrl;
   const activePrincipalSig = principalSignatureUrl || schoolInfo.principalSignatureUrl;
@@ -179,8 +163,8 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
       maxHeight: '80mm',
       minHeight: '80mm',
       boxSizing: 'border-box',
-      backgroundColor: '#FDFCF9',
-      border: '1.5px solid #0B1F44',
+      backgroundColor: activeTemplate.cardBg,
+      border: `1.5px solid ${activeTemplate.borderColor}`,
       borderRadius: '10px',
       position: 'relative',
       overflow: 'hidden',
@@ -198,45 +182,32 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           className="student-id-card id-card-portrait text-slate-900 select-none shadow-md print:shadow-none"
           style={portraitCardStyle}
         >
-          <CardCrestWatermark />
+          <CardWatermarkSvg template={activeTemplate} />
 
           {/* Canva Curved Institutional Header */}
           <div
             style={{
-              background: 'linear-gradient(135deg, #081736 0%, #0F2B61 58%, #1A438E 100%)',
+              background: activeTemplate.headerGradient,
               color: '#ffffff',
-              padding: '5px 7px 9px',
+              padding: '5px 7px 11px',
               position: 'relative',
               textAlign: 'center',
               flexShrink: 0,
               zIndex: 2,
             }}
           >
-            {/* Subtle Golden Corner Ray Accent */}
-            <svg
-              viewBox="0 0 100 40"
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: 0,
-                width: '72px',
-                height: '32px',
-                opacity: 0.16,
-                pointerEvents: 'none',
-              }}
-            >
-              <circle cx="92" cy="4" r="34" fill="none" stroke="#FBBF24" strokeWidth="1.5" />
-              <circle cx="92" cy="4" r="22" fill="none" stroke="#FDE68A" strokeWidth="1" />
-            </svg>
+            <CardHeaderSvgBackdrop template={activeTemplate} compact />
 
             <div className="relative z-10 flex items-center justify-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-amber-400 shrink-0" />
+              <ShieldCheck className="w-3 h-3 shrink-0" style={{ color: activeTemplate.headerAccentSoft }} />
               <span className="text-[8.2px] font-bold text-white tracking-wide truncate">
                 অভিভাবক ও পারিবারিক পরিচয়
               </span>
             </div>
-            <div className="relative z-10 text-[6px] text-amber-300 font-semibold tracking-wider truncate mt-[1px]">
+            <div
+              className="relative z-10 text-[6px] font-semibold tracking-wider truncate mt-[1px]"
+              style={{ color: activeTemplate.headerAccentSoft }}
+            >
               {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
             </div>
 
@@ -252,23 +223,7 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
               </button>
             )}
 
-            {/* Gold-lined Curved Wave Separator */}
-            <svg
-              viewBox="0 0 189 10"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                left: 0,
-                bottom: '-1px',
-                width: '100%',
-                height: '8px',
-                display: 'block',
-              }}
-            >
-              <path d="M0,2 Q94.5,11 189,2 L189,10 L0,10 Z" fill="#FDFCF9" />
-              <path d="M0,2 Q94.5,11 189,2" fill="none" stroke="#D97706" strokeWidth="1.6" />
-            </svg>
+            <CardHeaderBottomEdge template={activeTemplate} />
           </div>
 
           {/* Body: Hero Joint Parents Photo Above + Structured Family & Address Below */}
@@ -436,8 +391,8 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           {/* Bottom Security Footer Strip */}
           <div
             style={{
-              backgroundColor: '#0B1F44',
-              borderTop: '1.5px solid #D97706',
+              backgroundColor: activeTemplate.footerBg,
+              borderTop: `1.5px solid ${activeTemplate.footerBorderColor}`,
               color: '#ffffff',
               padding: '2.5px 7px',
               display: 'flex',
@@ -451,7 +406,7 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             <span className="text-slate-200 truncate max-w-[115px]">
               কার্ডটি পাওয়া গেলে বিদ্যালয়ে জমা দিন
             </span>
-            <span className="font-mono font-bold text-amber-300 tabular-nums">
+            <span className="font-mono font-bold tabular-nums" style={{ color: activeTemplate.footerTextColor }}>
               ID: {student.id.slice(-6).toUpperCase()}
             </span>
           </div>
@@ -477,40 +432,24 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
         className="student-id-card id-card-portrait text-slate-900 select-none shadow-md print:shadow-none"
         style={portraitCardStyle}
       >
-        <CardCrestWatermark />
+        <CardWatermarkSvg template={activeTemplate} />
 
         {/* Canva Curved Institutional Header */}
         <div
           style={{
-            background: 'linear-gradient(135deg, #081736 0%, #0F2B61 55%, #1A438E 100%)',
+            background: activeTemplate.headerGradient,
             color: '#ffffff',
-            padding: '5px 7px 10px',
+            padding: '5px 7px 12px',
             position: 'relative',
             flexShrink: 0,
             zIndex: 2,
           }}
         >
-          {/* Decorative Canva Gold Concentric Accent */}
-          <svg
-            viewBox="0 0 100 50"
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              top: 0,
-              right: 0,
-              width: '78px',
-              height: '38px',
-              opacity: 0.16,
-              pointerEvents: 'none',
-            }}
-          >
-            <circle cx="94" cy="4" r="38" fill="none" stroke="#FBBF24" strokeWidth="1.5" />
-            <circle cx="94" cy="4" r="26" fill="none" stroke="#FDE68A" strokeWidth="1" />
-          </svg>
+          <CardHeaderSvgBackdrop template={activeTemplate} />
 
           <div className="relative z-10 flex items-center gap-1.5">
             <div
-              style={{ border: '1.2px solid #FBBF24' }}
+              style={{ border: `1.3px solid ${activeTemplate.headerAccentColor}` }}
               className="w-[23px] h-[23px] rounded-full bg-white p-[1.5px] flex items-center justify-center shrink-0 shadow-xs"
             >
               {activeLogo ? (
@@ -523,52 +462,43 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
               <h2 className="text-[9.2px] font-black text-white truncate tracking-wide font-serif leading-tight">
                 {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
               </h2>
-              <div className="text-[6px] font-bold text-amber-300 font-sans tracking-wider uppercase truncate">
+              <div
+                className="text-[6px] font-bold font-sans tracking-wider uppercase truncate"
+                style={{ color: activeTemplate.headerAccentSoft }}
+              >
                 D-Likon Model Academy
               </div>
-              <div className="text-[5.2px] text-slate-300 truncate leading-tight">
+              <div className="text-[5.2px] text-slate-200/90 truncate leading-tight">
                 {schoolInfo.address || 'দক্ষিণগাঁও, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
               </div>
             </div>
           </div>
 
-          {/* Gold-stroked Smooth Wave Bottom Edge */}
-          <svg
-            viewBox="0 0 189 10"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              left: 0,
-              bottom: '-1px',
-              width: '100%',
-              height: '9px',
-              display: 'block',
-            }}
-          >
-            <path d="M0,2 Q94.5,11 189,2 L189,10 L0,10 Z" fill="#FDFCF9" />
-            <path d="M0,2 Q94.5,11 189,2" fill="none" stroke="#D97706" strokeWidth="1.7" />
-          </svg>
+          <CardHeaderBottomEdge template={activeTemplate} />
         </div>
 
         {/* Center Identity Content */}
         <div className="relative z-10 px-[7px] py-[2px] flex-1 flex flex-col items-center justify-between min-h-0">
-          {/* Student Portrait Frame with Double Gold-Navy Mat */}
+          {/* Student Portrait Frame with Template Shape & Double Ring */}
           <div className="flex flex-col items-center shrink-0">
             <div
               onClick={() => onPhotoUpload && studentFileRef.current?.click()}
               title={onPhotoUpload ? 'শিক্ষার্থীর ছবি পরিবর্তন করতে ক্লিক করুন' : undefined}
               style={{
-                border: '1.5px solid #0B1F44',
-                boxShadow: '0 2px 6px rgba(11, 31, 68, 0.14), 0 0 0 1px rgba(217, 119, 6, 0.6)',
+                border: `1.5px solid ${activeTemplate.borderColor}`,
+                boxShadow: `0 2px 6px rgba(15, 23, 42, 0.14), 0 0 0 1.2px ${activeTemplate.photoRingColor}`,
+                borderRadius: photoRadius,
                 padding: '1.5px',
                 backgroundColor: '#ffffff',
               }}
-              className={`w-[58px] h-[68px] rounded-[7px] overflow-hidden relative group ${
-                onPhotoUpload ? 'cursor-pointer' : ''
-              }`}
+              className={`${
+                activeTemplate.photoShape === 'circle' ? 'w-[64px] h-[64px]' : 'w-[58px] h-[68px]'
+              } overflow-hidden relative group ${onPhotoUpload ? 'cursor-pointer' : ''}`}
             >
-              <div className="w-full h-full rounded-[5px] overflow-hidden bg-slate-100 flex items-center justify-center relative">
+              <div
+                className="w-full h-full overflow-hidden bg-slate-100 flex items-center justify-center relative"
+                style={{ borderRadius: innerPhotoRadius }}
+              >
                 {student.avatarUrl ? (
                   <img
                     src={student.avatarUrl}
@@ -615,19 +545,25 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             </div>
           </div>
 
-          {/* Student Name Typography + Gold Divider */}
+          {/* Student Name Typography + Template Accent Divider */}
           <div className="text-center w-full px-0.5 shrink-0">
-            <h3 className="font-extrabold text-[#0B1F44] text-[10.5px] truncate leading-tight font-serif">
+            <h3
+              className="font-extrabold text-[10.5px] truncate leading-tight font-serif"
+              style={{ color: activeTemplate.accentColor }}
+            >
               {student.nameBn}
             </h3>
-            <div className="text-amber-700 text-[6.4px] font-sans font-semibold tracking-wide uppercase truncate">
+            <div
+              className="text-[6.4px] font-sans font-semibold tracking-wide uppercase truncate"
+              style={{ color: activeTemplate.accentTextColor }}
+            >
               {student.nameEn || 'Student'}
             </div>
             <div
               style={{
-                width: '44px',
-                height: '1.5px',
-                background: 'linear-gradient(90deg, transparent, #D97706, transparent)',
+                width: '46px',
+                height: '1.6px',
+                background: `linear-gradient(90deg, transparent, ${activeTemplate.headerAccentColor}, transparent)`,
                 margin: '2px auto 0',
               }}
             />
@@ -635,8 +571,11 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
 
           {/* Editorial Academic Information Card */}
           <div
-            style={{ borderTop: '1.5px solid #0B1F44' }}
-            className="w-full bg-white/95 border border-slate-200 rounded-[7px] px-[7px] py-[4px] space-y-[2.5px] text-[7.1px] shadow-2xs shrink-0"
+            style={{
+              backgroundColor: activeTemplate.infoCardBg,
+              borderTop: `1.8px solid ${activeTemplate.infoCardBorderTop}`,
+            }}
+            className="w-full border border-slate-200 rounded-[7px] px-[7px] py-[4px] space-y-[2.5px] text-[7.1px] shadow-2xs shrink-0"
           >
             <div className="flex items-center justify-between">
               <div className="truncate">
@@ -710,17 +649,17 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           </div>
         </div>
 
-        {/* Bottom Navy Gold-Ruled Footer */}
+        {/* Bottom Template Footer */}
         <div
           style={{
-            backgroundColor: '#0B1F44',
-            borderTop: '1.5px solid #D97706',
+            backgroundColor: activeTemplate.footerBg,
+            borderTop: `1.5px solid ${activeTemplate.footerBorderColor}`,
             padding: '2.5px 7px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             fontSize: '5.8px',
-            color: '#FDE68A',
+            color: activeTemplate.footerTextColor,
             fontWeight: 'bold',
             flexShrink: 0,
             zIndex: 2,
@@ -763,8 +702,8 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
     maxHeight: '50mm',
     minHeight: '50mm',
     boxSizing: 'border-box',
-    backgroundColor: '#FDFCF9',
-    border: '1.5px solid #0B1F44',
+    backgroundColor: activeTemplate.cardBg,
+    border: `1.5px solid ${activeTemplate.borderColor}`,
     borderRadius: '10px',
     position: 'relative',
     overflow: 'hidden',
@@ -782,25 +721,26 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
         className="student-id-card id-card-landscape text-slate-900 select-none shadow-md print:shadow-none"
         style={landscapeCardStyle}
       >
-        <CardCrestWatermark />
+        <CardWatermarkSvg template={activeTemplate} />
 
         {/* Canva Header Banner */}
         <div
           style={{
-            background: 'linear-gradient(135deg, #081736 0%, #0F2B61 58%, #1A438E 100%)',
+            background: activeTemplate.headerGradient,
             color: '#ffffff',
             padding: '4px 8px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: '1.5px solid #D97706',
+            borderBottom: `1.8px solid ${activeTemplate.headerAccentColor}`,
             position: 'relative',
             flexShrink: 0,
             zIndex: 2,
           }}
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <ShieldCheck className="w-3 h-3 text-amber-400 shrink-0" />
+          <CardHeaderSvgBackdrop template={activeTemplate} compact />
+          <div className="relative z-10 flex items-center gap-1.5 min-w-0">
+            <ShieldCheck className="w-3 h-3 shrink-0" style={{ color: activeTemplate.headerAccentSoft }} />
             <span className="text-[8.5px] font-bold text-white truncate">
               বাবা-মায়ের ছবিসহ পারিবারিক পরিচয়
             </span>
@@ -966,8 +906,8 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
         {/* Bottom Security Strip */}
         <div
           style={{
-            backgroundColor: '#0B1F44',
-            borderTop: '1.5px solid #D97706',
+            backgroundColor: activeTemplate.footerBg,
+            borderTop: `1.5px solid ${activeTemplate.footerBorderColor}`,
             padding: '2.5px 8px',
             display: 'flex',
             alignItems: 'center',
@@ -979,10 +919,10 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           }}
         >
           <span className="font-mono tabular-nums flex items-center gap-1">
-            <Phone className="w-2 h-2 text-amber-300 shrink-0" />
+            <Phone className="w-2 h-2 shrink-0" style={{ color: activeTemplate.footerTextColor }} />
             <span>জরুরি: {toBengaliNumber(familyInfo.emergencyPhone || schoolInfo.phone || '01313-159459')}</span>
           </span>
-          <span className="font-mono font-bold text-amber-300 tabular-nums">
+          <span className="font-mono font-bold tabular-nums" style={{ color: activeTemplate.footerTextColor }}>
             ID: {student.id.slice(-6).toUpperCase()}
           </span>
         </div>
@@ -1008,42 +948,27 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
       className="student-id-card id-card-landscape text-slate-900 select-none shadow-md print:shadow-none"
       style={landscapeCardStyle}
     >
-      <CardCrestWatermark />
+      <CardWatermarkSvg template={activeTemplate} />
 
       {/* Canva Institutional Header */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #081736 0%, #0F2B61 55%, #1A438E 100%)',
+          background: activeTemplate.headerGradient,
           color: '#ffffff',
           padding: '4px 8px',
           display: 'flex',
           alignItems: 'center',
           gap: '6px',
-          borderBottom: '1.5px solid #D97706',
+          borderBottom: `1.8px solid ${activeTemplate.headerAccentColor}`,
           position: 'relative',
           flexShrink: 0,
           zIndex: 2,
         }}
       >
-        {/* Subtle Gold Wave Ribbon Corner */}
-        <svg
-          viewBox="0 0 120 36"
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            top: 0,
-            right: 0,
-            width: '105px',
-            height: '32px',
-            opacity: 0.16,
-            pointerEvents: 'none',
-          }}
-        >
-          <path d="M120,0 L40,0 Q75,26 120,34 Z" fill="#FBBF24" />
-        </svg>
+        <CardHeaderSvgBackdrop template={activeTemplate} compact />
 
         <div
-          style={{ border: '1.2px solid #FBBF24' }}
+          style={{ border: `1.3px solid ${activeTemplate.headerAccentColor}` }}
           className="w-[24px] h-[24px] rounded-full bg-white p-[1.5px] flex items-center justify-center shrink-0 relative z-10"
         >
           {activeLogo ? (
@@ -1056,13 +981,18 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           <h2 className="text-[9.8px] font-black text-white truncate font-serif">
             {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           </h2>
-          <div className="text-[6.2px] font-bold text-amber-300 font-sans tracking-wider uppercase truncate">
+          <div
+            className="text-[6.2px] font-bold font-sans tracking-wider uppercase truncate"
+            style={{ color: activeTemplate.headerAccentSoft }}
+          >
             D-Likon Model Academy
           </div>
         </div>
         <div className="relative z-10 text-right shrink-0">
-          <div className="text-[6px] font-bold text-amber-200 tracking-wide">শিক্ষার্থী পরিচয়পত্র</div>
-          <div className="text-[5.2px] text-slate-300 truncate max-w-[92px]">
+          <div className="text-[6px] font-bold tracking-wide" style={{ color: activeTemplate.headerAccentSoft }}>
+            শিক্ষার্থী পরিচয়পত্র
+          </div>
+          <div className="text-[5.2px] text-slate-200 truncate max-w-[92px]">
             {schoolInfo.address || 'কাপাসিয়া, গাজীপুর'}
           </div>
         </div>
@@ -1076,16 +1006,20 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             onClick={() => onPhotoUpload && studentFileRef.current?.click()}
             title={onPhotoUpload ? 'শিক্ষার্থীর ছবি পরিবর্তন করতে ক্লিক করুন' : undefined}
             style={{
-              border: '1.5px solid #0B1F44',
-              boxShadow: '0 2px 5px rgba(11, 31, 68, 0.14), 0 0 0 1px rgba(217, 119, 6, 0.55)',
+              border: `1.5px solid ${activeTemplate.borderColor}`,
+              boxShadow: `0 2px 5px rgba(15, 23, 42, 0.14), 0 0 0 1.2px ${activeTemplate.photoRingColor}`,
+              borderRadius: photoRadius,
               padding: '1.5px',
               backgroundColor: '#ffffff',
             }}
-            className={`w-[56px] h-[70px] rounded-[7px] overflow-hidden relative group ${
-              onPhotoUpload ? 'cursor-pointer' : ''
-            }`}
+            className={`${
+              activeTemplate.photoShape === 'circle' ? 'w-[60px] h-[60px]' : 'w-[56px] h-[70px]'
+            } overflow-hidden relative group ${onPhotoUpload ? 'cursor-pointer' : ''}`}
           >
-            <div className="w-full h-full rounded-[5px] overflow-hidden bg-slate-100 flex items-center justify-center relative">
+            <div
+              className="w-full h-full overflow-hidden bg-slate-100 flex items-center justify-center relative"
+              style={{ borderRadius: innerPhotoRadius }}
+            >
               {student.avatarUrl ? (
                 <img
                   src={student.avatarUrl}
@@ -1132,22 +1066,34 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
         {/* Center Identity Details */}
         <div className="flex-1 min-w-0 flex flex-col justify-center space-y-[3px]">
           <div>
-            <div className="font-extrabold text-[#0B1F44] text-[10.5px] leading-tight truncate font-serif">
+            <div
+              className="font-extrabold text-[10.5px] leading-tight truncate font-serif"
+              style={{ color: activeTemplate.accentColor }}
+            >
               {student.nameBn}
             </div>
-            <div className="text-amber-700 text-[6.4px] font-sans font-semibold uppercase tracking-wide truncate">
+            <div
+              className="text-[6.4px] font-sans font-semibold uppercase tracking-wide truncate"
+              style={{ color: activeTemplate.accentTextColor }}
+            >
               {student.nameEn || 'Student'}
             </div>
             <div
               style={{
-                height: '1.2px',
-                background: 'linear-gradient(90deg, #D97706, transparent)',
+                height: '1.3px',
+                background: `linear-gradient(90deg, ${activeTemplate.headerAccentColor}, transparent)`,
                 marginTop: '2px',
               }}
             />
           </div>
 
-          <div className="bg-white/90 border border-slate-200 rounded-[6px] px-[6px] py-[4px] space-y-[2px] text-[7px]">
+          <div
+            className="border border-slate-200 rounded-[6px] px-[6px] py-[4px] space-y-[2px] text-[7px]"
+            style={{
+              backgroundColor: activeTemplate.infoCardBg,
+              borderTop: `1.6px solid ${activeTemplate.infoCardBorderTop}`,
+            }}
+          >
             <div className="grid grid-cols-2 gap-1">
               <div className="truncate">
                 <span className="text-slate-500">শ্রেণি: </span>
@@ -1210,17 +1156,17 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
         </div>
       </div>
 
-      {/* Bottom Navy Gold-Ruled Footer */}
+      {/* Bottom Template Footer */}
       <div
         style={{
-          backgroundColor: '#0B1F44',
-          borderTop: '1.5px solid #D97706',
+          backgroundColor: activeTemplate.footerBg,
+          borderTop: `1.5px solid ${activeTemplate.footerBorderColor}`,
           padding: '2.5px 8px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           fontSize: '6px',
-          color: '#FDE68A',
+          color: activeTemplate.footerTextColor,
           fontWeight: 'bold',
           flexShrink: 0,
           zIndex: 2,

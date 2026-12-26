@@ -1391,11 +1391,12 @@ export const CentralControlPanel: React.FC<CentralControlPanelProps> = ({
               </label>
 
               <label className="space-y-1 text-xs font-semibold text-slate-700 sm:col-span-2">
-                <span>ই-মেইল (ঐচ্ছিক)</span>
+                <span>অনুমোদিত Gmail / ই-মেইল (শিক্ষকের নিজস্ব Google লগইন ও ক্লাউড সিঙ্কের জন্য)</span>
                 <input
                   type="email"
                   value={staffForm.email}
                   onChange={(e) => setStaffForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="যেমন: teacher@gmail.com"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900"
                 />
               </label>

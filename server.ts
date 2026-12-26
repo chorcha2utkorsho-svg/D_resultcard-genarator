@@ -7296,6 +7296,64 @@ async function startServer() {
     }
   });
 
+  // POST Approved ID Card Design Template (accessible to Officials/Developer even during Read-Only Lock)
+  const ALLOWED_ID_CARD_TEMPLATES = new Set([
+    'royal_gold',
+    'emerald_heritage',
+    'crimson_scholar',
+    'modern_azure',
+    'obsidian_executive',
+    'sunrise_academic',
+  ]);
+  app.post('/api/id-card-template/approve', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const accounts = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyOfficialSessionToken(req, accounts);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, message: authCheck.message });
+      }
+      const rawTemplateId = String(req.body?.templateId || '').trim();
+      if (!ALLOWED_ID_CARD_TEMPLATES.has(rawTemplateId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'অবৈধ আইডি কার্ড ডিজাইন টেমপ্লেট।',
+        });
+      }
+      const caller = accounts.find((a: any) => a && a.id === authCheck.accountId);
+      const nowIso = new Date().toISOString();
+      const byName = String(caller?.nameBn || req.body?.updatedBy || 'ডেভেলপার').trim();
+      const nextSchoolInfo = {
+        ...(memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {}),
+        approvedIdCardTemplate: rawTemplateId,
+        approvedIdCardTemplateUpdatedAt: nowIso,
+        approvedIdCardTemplateUpdatedBy: byName,
+      };
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        schoolInfo: nextSchoolInfo,
+        _lastUpdated: nowIso,
+      });
+      const patch = {
+        approvedIdCardTemplate: rawTemplateId,
+        approvedIdCardTemplateUpdatedAt: nowIso,
+        approvedIdCardTemplateUpdatedBy: byName,
+      };
+      broadcastSchoolInfoUpdatedEvent(patch);
+      return res.json({
+        success: true,
+        schoolInfo: nextSchoolInfo,
+        patch,
+        serverTime: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'ID card template approval error',
+      });
+    }
+  });
+
   // GET & POST Honor Crest Award Notice Board for Common Dashboard (accessible to Officials even during Read-Only Lock)
   app.get('/api/notice-board/honor-crest', (_req, res) => {
     try {

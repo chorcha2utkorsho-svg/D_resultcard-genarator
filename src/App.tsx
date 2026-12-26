@@ -38,15 +38,9 @@ import { InviteLinkManager } from './components/InviteLinkManager';
 import { ExpatEntrepreneurView } from './components/ExpatEntrepreneurView';
 import { OfficialExecutiveDashboard } from './components/OfficialExecutiveDashboard';
 import { StaffProfileDirectoryView } from './components/StaffProfileDirectoryView';
-import { AddSiblingModal } from './components/AddSiblingModal';
 import { LinkedChildSummary, PortalAuthSession, Student } from './types';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber } from './utils/bengali';
 import { resolveLinkedChildrenForAccount } from './utils/linkedChildren';
-import {
-  addExtraLinkedChild,
-  loadExtraLinkedChildren,
-  removeExtraLinkedChild,
-} from './utils/extraLinkedChildren';
 import {
   clearExplicitUnlockFlag,
   getLockedDeviceSnapshotSync,
@@ -92,7 +86,7 @@ import {
 } from './utils/inviteToken';
 import { upsertDevicePresenceInFirestore } from './services/firestoreSyncService';
 import { isFirestoreWriteQuotaExhausted } from './firebase';
-import { BellRing, Eye, Lock, ShieldCheck, UserPlus, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { BellRing, Eye, Lock, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
 
@@ -545,18 +539,7 @@ function MainContent() {
         )
       : undefined;
 
-  const [extraChildrenVersion, setExtraChildrenVersion] = useState(0);
-  const [showAddSiblingModal, setShowAddSiblingModal] = useState(false);
-  const [pendingRemoveChildId, setPendingRemoveChildId] = useState<string | null>(null);
-  const [siblingNotice, setSiblingNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!siblingNotice) return;
-    const timer = setTimeout(() => setSiblingNotice(null), 4500);
-    return () => clearTimeout(timer);
-  }, [siblingNotice]);
-
-  const baseLinkedChildren = React.useMemo(() => {
+  const effectiveLinkedChildren = React.useMemo<LinkedChildSummary[]>(() => {
     if (!effectiveSession) return [];
     const resolved =
       effectiveSession.role === 'student'
@@ -574,55 +557,6 @@ function MainContent() {
     return Array.isArray(effectiveSession.linkedChildren) ? effectiveSession.linkedChildren : [];
   }, [effectiveSession, students, classes, signedInStudentObj, signedInStaffObj]);
 
-  const extraLinkedChildren = React.useMemo(() => {
-    if (!effectiveSession?.accountId) return [];
-    return loadExtraLinkedChildren(effectiveSession.accountId);
-  }, [effectiveSession?.accountId, extraChildrenVersion]);
-
-  const baseLinkedIdSet = React.useMemo(() => {
-    const set = new Set<string>(baseLinkedChildren.map((c) => c.studentId));
-    if (effectiveSession?.role === 'student' && effectiveSession.accountId) {
-      set.add(effectiveSession.accountId);
-    }
-    return set;
-  }, [baseLinkedChildren, effectiveSession?.role, effectiveSession?.accountId]);
-
-  const extraChildIdSet = React.useMemo(() => {
-    const set = new Set<string>();
-    for (const child of extraLinkedChildren) {
-      if (!baseLinkedIdSet.has(child.studentId)) {
-        set.add(child.studentId);
-      }
-    }
-    return set;
-  }, [extraLinkedChildren, baseLinkedIdSet]);
-
-  const effectiveLinkedChildren = React.useMemo(() => {
-    if (!effectiveSession) return [];
-    const mergedMap = new Map<string, LinkedChildSummary>();
-    for (const child of baseLinkedChildren) {
-      mergedMap.set(child.studentId, child);
-    }
-    for (const extra of extraLinkedChildren) {
-      if (mergedMap.has(extra.studentId)) continue;
-      const liveStd = students.find((s) => s.id === extra.studentId);
-      if (liveStd) {
-        const cls = classes.find((c) => c.id === liveStd.classId);
-        mergedMap.set(extra.studentId, {
-          studentId: liveStd.id,
-          nameBn: liveStd.nameBn,
-          classId: liveStd.classId,
-          classNameBn: cls?.nameBn || extra.classNameBn || liveStd.classId,
-          roll: Number(liveStd.roll) || extra.roll || 0,
-          portalCode: getStudentPortalId(liveStd),
-        });
-      } else {
-        mergedMap.set(extra.studentId, extra);
-      }
-    }
-    return Array.from(mergedMap.values());
-  }, [effectiveSession, baseLinkedChildren, extraLinkedChildren, students, classes]);
-
   const effectiveLinkedIds = React.useMemo(() => {
     const ids = effectiveLinkedChildren.map((c) => c.studentId);
     if (
@@ -634,35 +568,6 @@ function MainContent() {
     }
     return ids;
   }, [effectiveLinkedChildren, effectiveSession?.role, effectiveSession?.accountId]);
-
-  const handleAddSiblingVerified = (child: LinkedChildSummary) => {
-    if (!effectiveSession?.accountId) return;
-    addExtraLinkedChild(effectiveSession.accountId, child);
-    setExtraChildrenVersion((v) => v + 1);
-    setActiveChildId(child.studentId);
-    setPendingRemoveChildId(null);
-    setSiblingNotice(
-      `${child.nameBn} (${child.classNameBn || 'শিক্ষার্থী'}) সফলভাবে এই অ্যাপে যুক্ত হয়েছে।`
-    );
-  };
-
-  const handleConfirmRemoveExtraChild = (studentId: string) => {
-    if (!effectiveSession?.accountId) return;
-    const removed = extraLinkedChildren.find((c) => c.studentId === studentId);
-    removeExtraLinkedChild(effectiveSession.accountId, studentId);
-    setExtraChildrenVersion((v) => v + 1);
-    setPendingRemoveChildId(null);
-    if (activeChildId === studentId) {
-      setActiveChildId(
-        effectiveSession.role === 'student'
-          ? effectiveSession.accountId
-          : baseLinkedChildren[0]?.studentId || ''
-      );
-    }
-    if (removed) {
-      setSiblingNotice(`${removed.nameBn}-কে এই ডিভাইস তালিকা থেকে সরানো হয়েছে।`);
-    }
-  };
 
   const [activeChildId, setActiveChildId] = useState<string>(() => {
     if (authSession?.role === 'student') return authSession.accountId;
@@ -1730,105 +1635,41 @@ function MainContent() {
         {/* ================= 1. STUDENT & GUARDIAN WORKSPACE ================= */}
         {effectiveSession.role === 'student' && (
           <>
-            <div className="mb-4 space-y-2">
-              <div className="bg-white rounded-2xl border border-emerald-200 p-3 sm:p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-950">
-                  <Users className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>
-                    {effectiveLinkedChildren.length > 1
-                      ? `অভিভাবক পোর্টাল — আপনার সংযুক্ত সন্তান (${toBengaliNumber(effectiveLinkedChildren.length)} জন)`
-                      : 'অভিভাবক পোর্টাল — একই অ্যাপে আরও সন্তান যুক্ত করতে পারবেন'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {effectiveLinkedChildren.length > 1 &&
-                    effectiveLinkedChildren.map((child, idx) => {
+            {effectiveLinkedChildren.length > 1 && (
+              <div className="mb-4">
+                <div className="bg-white rounded-2xl border border-emerald-200 p-3 sm:p-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-950">
+                    <Users className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>
+                      অভিভাবক পোর্টাল — সংযুক্ত সন্তান ({toBengaliNumber(effectiveLinkedChildren.length)} জন)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {effectiveLinkedChildren.map((child, idx) => {
                       const isSelected = (activeChildId || effectiveSession.accountId) === child.studentId;
-                      const isRemovable = extraChildIdSet.has(child.studentId);
-                      const isConfirming = pendingRemoveChildId === child.studentId;
                       return (
-                        <div
+                        <button
                           key={child.studentId}
-                          className={`inline-flex items-center rounded-xl border transition overflow-hidden ${
+                          type="button"
+                          onClick={() => setActiveChildId(child.studentId)}
+                          className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition cursor-pointer flex items-center gap-1.5 ${
                             isSelected
                               ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
                               : 'bg-emerald-50/70 text-emerald-950 border-emerald-200 hover:bg-emerald-100'
                           }`}
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveChildId(child.studentId);
-                              setPendingRemoveChildId(null);
-                            }}
-                            className="px-3 py-1.5 text-xs font-bold cursor-pointer flex items-center gap-1.5"
-                          >
-                            <span className="opacity-75">{toBengaliNumber(idx + 1)}.</span>
-                            <span>{child.nameBn}</span>
-                            <span className={`text-[10px] font-normal ${isSelected ? 'text-emerald-200' : 'text-emerald-700'}`}>
-                              ({child.classNameBn} · রোল {toBengaliNumber(child.roll)})
-                            </span>
-                          </button>
-                          {isRemovable && !isConfirming && (
-                            <button
-                              type="button"
-                              onClick={() => setPendingRemoveChildId(child.studentId)}
-                              title="এই ডিভাইস তালিকা থেকে সরান"
-                              aria-label={`${child.nameBn}-কে সরান`}
-                              className={`pr-2 pl-1 py-1.5 cursor-pointer transition ${
-                                isSelected
-                                  ? 'text-emerald-200 hover:text-white'
-                                  : 'text-emerald-700/70 hover:text-rose-700'
-                              }`}
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {isRemovable && isConfirming && (
-                            <div className="flex items-center gap-1 pr-2 pl-1 py-1 bg-rose-50 text-rose-900 border-l border-rose-200">
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmRemoveExtraChild(child.studentId)}
-                                className="px-1.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                সরান
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPendingRemoveChildId(null)}
-                                className="px-1.5 py-0.5 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold cursor-pointer"
-                              >
-                                না
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                          <span className="opacity-75">{toBengaliNumber(idx + 1)}.</span>
+                          <span>{child.nameBn}</span>
+                          <span className={`text-[10px] font-normal ${isSelected ? 'text-emerald-200' : 'text-emerald-700'}`}>
+                            ({child.classNameBn} · রোল {toBengaliNumber(child.roll)})
+                          </span>
+                        </button>
                       );
                     })}
-                  <button
-                    type="button"
-                    onClick={() => setShowAddSiblingModal(true)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed border-emerald-500 bg-white text-emerald-800 hover:bg-emerald-50 transition cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                    <span>+ আরেক সন্তান যুক্ত করুন</span>
-                  </button>
+                  </div>
                 </div>
               </div>
-              {siblingNotice && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
-                  <span>{siblingNotice}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSiblingNotice(null)}
-                    aria-label="বার্তা বন্ধ করুন"
-                    className="p-0.5 text-emerald-700 hover:text-emerald-950 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
+            )}
             {currentTab === 'calendar' ? (
               <AcademicCalendarView />
             ) : currentTab === 'notice_board' ? (
@@ -2092,14 +1933,6 @@ function MainContent() {
                         </button>
                       );
                     })}
-                    <button
-                      type="button"
-                      onClick={() => setShowAddSiblingModal(true)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed border-teal-500 bg-white text-teal-800 hover:bg-teal-50 transition cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>+ আরেক সন্তান যুক্ত করুন</span>
-                    </button>
                   </div>
                 </div>
                 <DigitalSecurityGatepassView
@@ -2204,14 +2037,6 @@ function MainContent() {
                         </button>
                       );
                     })}
-                    <button
-                      type="button"
-                      onClick={() => setShowAddSiblingModal(true)}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed border-indigo-500 bg-white text-indigo-800 hover:bg-indigo-50 transition cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>+ আরেক সন্তান যুক্ত করুন</span>
-                    </button>
                   </div>
                 </div>
                 <DigitalSecurityGatepassView
@@ -2402,16 +2227,6 @@ function MainContent() {
           isDeveloper={isDeveloperOfficial}
         />
       )}
-
-      {/* Add Sibling Modal (Verified by credentials or invite link without unlocking device) */}
-      <AddSiblingModal
-        isOpen={showAddSiblingModal}
-        onClose={() => setShowAddSiblingModal(false)}
-        existingStudentIds={effectiveLinkedIds}
-        students={students}
-        classes={classes}
-        onChildVerified={handleAddSiblingVerified}
-      />
 
       {/* Responsive Footer */}
       <footer className="no-print bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500">

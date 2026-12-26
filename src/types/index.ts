@@ -39,7 +39,18 @@ export interface SchoolInfo {
   activeAcademicYear?: string;
   academicSessionTransition?: AcademicSessionTransitionRecord | null;
   bookDistributionState?: Record<string, BookDistributionYearState>;
+  approvedIdCardTemplate?: IdCardTemplateId;
+  approvedIdCardTemplateUpdatedAt?: string;
+  approvedIdCardTemplateUpdatedBy?: string;
 }
+
+export type IdCardTemplateId =
+  | 'royal_gold'
+  | 'emerald_heritage'
+  | 'crimson_scholar'
+  | 'modern_azure'
+  | 'obsidian_executive'
+  | 'sunrise_academic';
 
 export interface AcademicSessionPromotionItem {
   studentId: string;

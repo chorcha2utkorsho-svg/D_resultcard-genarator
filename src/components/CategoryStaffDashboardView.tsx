@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Cloud,
+  CloudOff,
   CreditCard,
   FileBadge,
   FileCheck2,
@@ -24,6 +26,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Mail,
   MessageSquare,
   Moon,
   Plus,
@@ -495,8 +498,16 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
     examRecords,
     markEntrySubmissions,
     selectedYear,
+    cloudUser,
+    cloudSyncError,
+    cloudPushAuthorized,
+    cloudStaffAccess,
+    connectCloudSync,
+    disconnectCloudSync,
   } = useSchool();
 
+  const [isConnectingGmail, setIsConnectingGmail] = useState(false);
+  const [gmailNotice, setGmailNotice] = useState<string | null>(null);
   const [showMyProfileModal, setShowMyProfileModal] = useState(false);
   const [showMyIdCardModal, setShowMyIdCardModal] = useState(false);
   const [showMyCertPortal, setShowMyCertPortal] = useState(false);
@@ -1257,6 +1268,160 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
           className="mt-5 pt-4 border-t border-white/15"
         />
       </section>
+
+      {/* Personal Gmail Sign-In & Cloud Sync Card (always visible on mobile & desktop) */}
+      {(() => {
+        const registeredEmail = String(staffProfile.email || '').trim().toLowerCase();
+        const activeGmail = String(cloudUser?.email || '').trim().toLowerCase();
+        const isGmailConnected = Boolean(cloudUser);
+        const isGmailAuthorized = Boolean(cloudUser && (cloudStaffAccess.authorized || cloudPushAuthorized));
+        const isGmailMismatch =
+          Boolean(isGmailConnected && registeredEmail && activeGmail && activeGmail !== registeredEmail);
+
+        const handleTeacherGmailConnect = async () => {
+          setIsConnectingGmail(true);
+          setGmailNotice(null);
+          try {
+            const ok = await connectCloudSync();
+            if (ok) {
+              setGmailNotice('Gmail সংযোগ সফল হয়েছে — এখন ক্লাউড সিঙ্ক যাচাই করা হচ্ছে।');
+            }
+          } finally {
+            setIsConnectingGmail(false);
+          }
+        };
+
+        const handleTeacherGmailSwitch = async () => {
+          setIsConnectingGmail(true);
+          setGmailNotice(null);
+          try {
+            await disconnectCloudSync();
+            const ok = await connectCloudSync();
+            if (ok) {
+              setGmailNotice('নতুন Gmail অ্যাকাউন্টে সাইন-ইন সম্পন্ন হয়েছে।');
+            }
+          } finally {
+            setIsConnectingGmail(false);
+          }
+        };
+
+        return (
+          <section
+            aria-label="নিজস্ব Gmail লগইন ও ক্লাউড সিঙ্ক"
+            className={`rounded-2xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+              isGmailConnected && isGmailAuthorized
+                ? 'bg-emerald-50/70 border-emerald-200'
+                : isGmailConnected && cloudPushAuthorized === false
+                ? 'bg-amber-50/80 border-amber-300'
+                : 'bg-white border-sky-200'
+            }`}
+          >
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  isGmailConnected && isGmailAuthorized
+                    ? 'bg-emerald-600/15 text-emerald-800'
+                    : isGmailConnected && cloudPushAuthorized === false
+                    ? 'bg-amber-500/20 text-amber-800'
+                    : 'bg-sky-100 text-sky-800'
+                }`}
+              >
+                {isGmailConnected && isGmailAuthorized ? (
+                  <Cloud className="w-5 h-5" />
+                ) : isGmailConnected ? (
+                  <ShieldAlert className="w-5 h-5" />
+                ) : (
+                  <Mail className="w-5 h-5" />
+                )}
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2 className="text-sm font-bold text-slate-900">
+                  {isGmailConnected && isGmailAuthorized
+                    ? 'আপনার নিজস্ব Gmail সংযুক্ত ও অনুমোদিত'
+                    : isGmailConnected && cloudPushAuthorized === false
+                    ? 'Gmail সংযুক্ত হয়েছে, কিন্তু এখনো অনুমোদিত নয়'
+                    : 'নিজস্ব Gmail দিয়ে লগইন করুন (লাইভ সিঙ্ক)'}
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {isGmailConnected && isGmailAuthorized ? (
+                    <>
+                      সংযুক্ত Gmail: <strong className="text-emerald-900">{cloudUser?.email}</strong> — আপনার শ্রেণিকক্ষের হাজিরা, পড়া, হাতের লেখা ও যাদুর কাগজের তথ্য সরাসরি ক্লাউডে সংরক্ষিত হবে।
+                    </>
+                  ) : isGmailConnected && cloudPushAuthorized === false ? (
+                    <>
+                      সংযুক্ত Gmail: <strong className="text-amber-950">{cloudUser?.email}</strong>। এই Gmail-টি অনুমোদিত স্টাফ তালিকায় নেই — অ্যাডমিন/ডেভেলপারকে <strong>‘সেন্ট্রাল কন্ট্রোল’</strong>-এ আপনার প্রোফাইলে এই Gmail-টি যুক্ত করে একবার সিঙ্ক করতে বলুন।
+                    </>
+                  ) : (
+                    <>
+                      অফিস পিসি ও সকল ফোনে তথ্য একসাথে দেখতে এবং প্রতিদিনের শ্রেণিকক্ষের তথ্য পাঠাতে আপনার নিজের Gmail দিয়ে একবার সাইন-ইন করুন।
+                      {registeredEmail ? (
+                        <>
+                          {' '}
+                          নিবন্ধিত Gmail: <strong className="text-slate-900">{staffProfile.email}</strong>
+                        </>
+                      ) : (
+                        <> আপনার প্রোফাইলে এখনো কোনো Gmail যোগ করা হয়নি (অ্যাডমিনকে যুক্ত করতে বলুন)।</>
+                      )}
+                    </>
+                  )}
+                </p>
+                {isGmailMismatch && (
+                  <p className="text-[11px] font-semibold text-amber-800">
+                    সতর্কতা: নিবন্ধিত Gmail ({staffProfile.email}) ও বর্তমানে সংযুক্ত Gmail ({cloudUser?.email}) এক নয়।
+                  </p>
+                )}
+                {(cloudSyncError || gmailNotice) && (
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      cloudSyncError ? 'text-rose-700' : 'text-emerald-800'
+                    }`}
+                  >
+                    {cloudSyncError || gmailNotice}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isGmailConnected ? (
+                <button
+                  type="button"
+                  disabled={isConnectingGmail}
+                  onClick={handleTeacherGmailConnect}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0F4347] hover:bg-[#0A2E31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition whitespace-nowrap"
+                >
+                  <CloudOff className="w-4 h-4 text-amber-300" />
+                  <span>{isConnectingGmail ? 'খুলছে...' : 'Gmail দিয়ে সাইন ইন করুন'}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isConnectingGmail}
+                    onClick={handleTeacherGmailSwitch}
+                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap disabled:opacity-60"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>অন্য Gmail</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isConnectingGmail}
+                    onClick={async () => {
+                      await disconnectCloudSync();
+                      setGmailNotice('Gmail লগআউট সম্পন্ন হয়েছে।');
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap disabled:opacity-60"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Gmail লগআউট</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Clean 4-Tab Switcher for Teachers */}
       {isTeacherView && (

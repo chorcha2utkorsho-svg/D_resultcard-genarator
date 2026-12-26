@@ -13072,6 +13072,28 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             snap.schoolInfo
           ).catch(() => {});
         }
+        if (access.isAdmin) {
+          for (const st of staffAccountsRef.current || []) {
+            if (!st?.id || isFirestoreWriteQuotaExhausted()) continue;
+            await syncStaffAccountToFirestore(st, activeUser, snap.schoolInfo).catch(() => {});
+          }
+        }
+      }
+      if (access.isSchoolWideReader) {
+        const cloudStaff = await pullStaffAccountsFromFirestore(activeUser).catch(() => []);
+        if (cloudStaff.length > 0) {
+          const staffById = new Map<string, StaffAccount>(
+            staffAccountsRef.current.map((s) => [s.id, s])
+          );
+          for (const cs of cloudStaff) {
+            if (!cs?.id) continue;
+            const ex = staffById.get(cs.id);
+            staffById.set(cs.id, ex ? { ...ex, ...cs, password: ex.password } : cs);
+          }
+          const mergedStaff = mergeCanonicalStaffRoster(Array.from(staffById.values()));
+          saveLocalStaffAccounts(mergedStaff);
+          setStaffAccounts(mergedStaff);
+        }
       }
       await syncAcademicMarksFromServer();
       const sess = getActivePortalSession();

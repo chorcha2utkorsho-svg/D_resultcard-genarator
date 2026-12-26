@@ -1048,6 +1048,21 @@ service cloud.firestore {
               'qualification', 'subjectSpecialty', 'experienceYears', 'joiningDate',
               'bankAccountInfo', 'bioNote', 'profileUpdatedAt', 'updatedAt'
             ])
+          ) || (
+            isAuthorizedStaff() &&
+            callerEmailLower() != '' &&
+            'email' in existing() &&
+            existing().email is string &&
+            existing().email.lower() == callerEmailLower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nameEn', 'avatarUrl', 'signatureUrl',
+              'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+              'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+              'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+              'qualification', 'subjectSpecialty', 'experienceYears', 'joiningDate',
+              'bankAccountInfo', 'bioNote', 'profileUpdatedAt', 'staffUid', 'updatedAt'
+            ]) &&
+            (!('staffUid' in incoming()) || incoming().staffUid == request.auth.uid)
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(staffId);
       }

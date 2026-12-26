@@ -2261,6 +2261,44 @@ export async function syncStaffAccountToFirestore(
     }
 
     if (existingSnap.exists() && existingData) {
+      const access = await checkCloudStaffAccess(user);
+      const userEmailLower = String(user.email || '').trim().toLowerCase();
+      const docEmailLower = String(existingData.email || '').trim().toLowerCase();
+      const isSelfOnlyStaffEditor =
+        !access.canApproveOrWrite &&
+        Boolean(userEmailLower) &&
+        (docEmailLower === userEmailLower || existingData.staffUid === safeId(user.uid));
+
+      if (isSelfOnlyStaffEditor) {
+        const selfPatch: Record<string, any> = {
+          staffUid: safeId(user.uid),
+          updatedAt: serverTimestamp(),
+        };
+        const selfAllowedStringKeys = [
+          'nameEn', 'avatarUrl', 'signatureUrl',
+          'fatherOrHusbandName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup',
+          'nidNumber', 'passportNumber', 'nationality', 'expatCountry',
+          'presentAddress', 'permanentAddress', 'emergencyContactName', 'emergencyPhone',
+          'qualification', 'subjectSpecialty', 'joiningDate', 'bankAccountInfo', 'bioNote', 'profileUpdatedAt',
+        ];
+        for (const k of selfAllowedStringKeys) {
+          if (payload[k] !== undefined && String(existingData[k] || '') !== String(payload[k] || '')) {
+            selfPatch[k] = payload[k];
+          }
+        }
+        if (
+          payload.experienceYears !== undefined &&
+          (typeof existingData.experienceYears === 'number' ? existingData.experienceYears : null) !== payload.experienceYears
+        ) {
+          selfPatch.experienceYears = payload.experienceYears;
+        }
+        const onlyMetaChanged =
+          Object.keys(selfPatch).every((k) => k === 'updatedAt' || (k === 'staffUid' && existingData.staffUid === safeId(user.uid)));
+        if (onlyMetaChanged) return;
+        await updateDoc(ref, selfPatch);
+        return;
+      }
+
       const compareStringKeys = [
         'staffCode', 'indexNo', 'role', 'nameBn', 'nameEn', 'designationBn',
         'categoryKey', 'phone', 'email', 'status', 'avatarUrl', 'signatureUrl',

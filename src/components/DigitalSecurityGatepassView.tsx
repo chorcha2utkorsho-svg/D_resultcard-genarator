@@ -79,6 +79,7 @@ import {
   buildIdCardQrPayload,
   buildRenewedStudentIdCardFields,
   computeIdCardExpiryIso,
+  DEFAULT_ID_CARD_VALID_UNTIL_ISO,
   evaluateStudentIdCardValidity,
   EXPIRED_ID_CARD_CONTACT_NOTICE_BN,
   formatIdCardExpiryDateBn,
@@ -2786,9 +2787,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   const [idCardClassFilter, setIdCardClassFilter] = useState<string>(selectedClassId || 'all');
   const [idCardSideView, setIdCardSideView] = useState<'both' | 'front' | 'back'>('both');
   const [idCardOrientation, setIdCardOrientation] = useState<'portrait' | 'landscape'>('portrait');
-  const [idCardIssueYear, setIdCardIssueYear] = useState<string>(
-    () => selectedYear || toBengaliNumber(getSchoolCurrentYearNumber())
-  );
+  const [idCardIssueYear, setIdCardIssueYear] = useState<string>('২০২৭');
   const [isRenewingClassCards, setIsRenewingClassCards] = useState<boolean>(false);
   const [cardRenewalNotice, setCardRenewalNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [selectedStudentForIdCard, setSelectedStudentForIdCard] = useState<Student | null>(null);
@@ -2810,7 +2809,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     let activeCount = 0;
     let expiredCount = 0;
     for (const s of idCardFilteredStudents) {
-      const ev = evaluateStudentIdCardValidity(s);
+      const effectiveValidUntilIso =
+        s.idCardValidUntil && s.idCardValidUntil > DEFAULT_ID_CARD_VALID_UNTIL_ISO
+          ? s.idCardValidUntil
+          : DEFAULT_ID_CARD_VALID_UNTIL_ISO;
+      const ev = evaluateStudentIdCardValidity(s, { overrideValidUntilIso: effectiveValidUntilIso });
       if (ev.isExpired) expiredCount++;
       else activeCount++;
     }
@@ -5734,7 +5737,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                     schoolInfo={schoolInfo}
                                     side="front"
                                     orientation={idCardOrientation}
-                                    academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                                    academicYear={idCardIssueYear || '২০২৭'}
                                   />
                                 </div>
                                 <div className="w-0 self-stretch border-r-2 border-dashed border-slate-400 z-10 mx-0 my-1 pointer-events-none" />
@@ -5745,7 +5748,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                     schoolInfo={schoolInfo}
                                     side="back"
                                     orientation={idCardOrientation}
-                                    academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                                    academicYear={idCardIssueYear || '২০২৭'}
                                   />
                                 </div>
                               </div>
@@ -5779,7 +5782,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                                 schoolInfo={schoolInfo}
                                 side={slot.side}
                                 orientation={idCardOrientation}
-                                academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                                academicYear={idCardIssueYear || '২০২৭'}
                                 onPhotoUpload={handleIdCardPhotoUpload}
                                 onEditDetails={(target) => setQuickEditStudent(target)}
                               />
@@ -5806,9 +5809,14 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               {idCardFilteredStudents.map((std) => {
                 const cls = classes.find((c) => c.id === std.classId);
                 const classNameBn = cls?.nameBn || 'শ্রেণি';
+                const effectiveValidUntilIso =
+                  std.idCardValidUntil && std.idCardValidUntil > DEFAULT_ID_CARD_VALID_UNTIL_ISO
+                    ? std.idCardValidUntil
+                    : DEFAULT_ID_CARD_VALID_UNTIL_ISO;
                 const stdCardValidity = evaluateStudentIdCardValidity(std, {
                   overrideCardAcademicYear:
                     std.idCardValidUntil || std.idCardIssuedYear ? undefined : idCardIssueYear,
+                  overrideValidUntilIso: effectiveValidUntilIso,
                 });
 
                 return (
@@ -5891,7 +5899,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                               schoolInfo={schoolInfo}
                               side="front"
                               orientation={idCardOrientation}
-                              academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                              academicYear={idCardIssueYear || '২০২৭'}
                               onPhotoUpload={handleIdCardPhotoUpload}
                               onEditDetails={(target) => setQuickEditStudent(target)}
                             />
@@ -5911,7 +5919,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                               schoolInfo={schoolInfo}
                               side="back"
                               orientation={idCardOrientation}
-                              academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                              academicYear={idCardIssueYear || '২০২৭'}
                               onPhotoUpload={handleIdCardPhotoUpload}
                               onEditDetails={(target) => setQuickEditStudent(target)}
                             />
@@ -5930,7 +5938,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side={idCardSideView}
                             orientation={idCardOrientation}
-                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || '২০২৭'}
                             onPhotoUpload={handleIdCardPhotoUpload}
                             onEditDetails={(target) => setQuickEditStudent(target)}
                           />
@@ -5977,7 +5985,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side="front"
                             orientation={idCardOrientation}
-                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || '২০২৭'}
                           />
                         </div>
                         <div className="id-card-fold-center-line"></div>
@@ -5988,7 +5996,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side="back"
                             orientation={idCardOrientation}
-                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || '২০২৭'}
                           />
                         </div>
                       </div>
@@ -6018,7 +6026,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             schoolInfo={schoolInfo}
                             side={slot.side}
                             orientation={idCardOrientation}
-                            academicYear={idCardIssueYear || selectedYear || '২০২৬'}
+                            academicYear={idCardIssueYear || '২০২৭'}
                           />
                         </div>
                       </div>

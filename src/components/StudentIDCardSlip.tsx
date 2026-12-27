@@ -2,7 +2,11 @@ import React, { useEffect, useState, useRef } from 'react';
 import QRCode from 'qrcode';
 import { IdCardTemplateId, SchoolInfo, Student } from '../types';
 import { getStudentPortalId, toBengaliRoll, toBengaliNumber } from '../utils/bengali';
-import { buildIdCardQrPayload, evaluateStudentIdCardValidity } from '../utils/idCardValidity';
+import {
+  buildIdCardQrPayload,
+  DEFAULT_ID_CARD_VALID_UNTIL_ISO,
+  evaluateStudentIdCardValidity,
+} from '../utils/idCardValidity';
 import { getIdCardTemplate, getPhotoBorderRadiusCss } from '../utils/idCardTemplates';
 import { CardHeaderBottomEdge, CardHeaderSvgBackdrop, CardWatermarkSvg } from './IdCardArtwork';
 import { SchoolLogo } from './SchoolLogo';
@@ -84,7 +88,7 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
   orientation = 'portrait',
   customLogoUrl,
   principalSignatureUrl,
-  academicYear = '২০২৬',
+  academicYear = '২০২৭',
   templateOverride,
   onPhotoUpload,
   onEditDetails,
@@ -104,11 +108,17 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
 
   const activeLogo = customLogoUrl || schoolInfo.logoUrl;
   const activePrincipalSig = principalSignatureUrl || schoolInfo.principalSignatureUrl;
-  const qrPayload = buildIdCardQrPayload(student, academicYear);
+  const effectiveValidUntilIso =
+    student.idCardValidUntil && student.idCardValidUntil > DEFAULT_ID_CARD_VALID_UNTIL_ISO
+      ? student.idCardValidUntil
+      : DEFAULT_ID_CARD_VALID_UNTIL_ISO;
+  const qrPayload = buildIdCardQrPayload(student, academicYear, effectiveValidUntilIso);
   const cardValidity = evaluateStudentIdCardValidity(student, {
     overrideCardAcademicYear:
       student.idCardValidUntil || student.idCardIssuedYear ? undefined : academicYear,
+    overrideValidUntilIso: effectiveValidUntilIso,
   });
+  const displayExpiryBn = cardValidity.expiryDateBn.replace(',', '');
 
   useEffect(() => {
     let isMounted = true;
@@ -672,8 +682,8 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
             }`}
           >
             {cardValidity.isExpired
-              ? `মেয়াদ শেষ: ${cardValidity.expiryCompactBn}`
-              : `মেয়াদ: ${cardValidity.expiryCompactBn}`}
+              ? `মেয়াদ শেষ: ${displayExpiryBn}`
+              : `মেয়াদ: ${displayExpiryBn}`}
           </span>
         </div>
 
@@ -1179,8 +1189,8 @@ export const StudentIDCardSlip: React.FC<StudentIDCardSlipProps> = ({
           }`}
         >
           {cardValidity.isExpired
-            ? `মেয়াদোত্তীর্ণ (${cardValidity.expiryCompactBn})`
-            : `মেয়াদ: ${cardValidity.expiryCompactBn} পর্যন্ত`}
+            ? `মেয়াদোত্তীর্ণ (${displayExpiryBn})`
+            : `মেয়াদ: ${displayExpiryBn}`}
         </span>
       </div>
 

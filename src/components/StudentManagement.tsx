@@ -73,6 +73,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     students,
     classes,
     addStudent,
+    addStudentWithCloudConfirm,
     updateStudent,
     deleteStudent,
     bulkImportStudents,
@@ -194,8 +195,8 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
 
     // ডিজিটাল সিকিউরিটি
     securityQrCode: '',
-    idCardIssuedYear: '২০২৬',
-    idCardValidUntil: '2026-12-31',
+    idCardIssuedYear: '২০২৭',
+    idCardValidUntil: '2027-12-31',
     retiredSecurityQrCodes: [] as string[],
     dreamGallery: [] as DreamGalleryPhoto[],
   };
@@ -280,7 +281,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
   // Filter students based on classFilter
   const filtered = students.filter((s) => {
     const matchClass = classFilter === 'all' ? true : s.classId === classFilter;
-    const matchSection = !selectedSection || s.section === selectedSection;
+    const matchSection = !selectedSection || !s.section || s.section === selectedSection;
     const matchSearch =
       !searchTerm ||
       s.nameBn.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -502,10 +503,34 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
           return;
         }
       } else {
-        addStudent(payload);
+        const res = await addStudentWithCloudConfirm(payload);
+        if (!res.ok) {
+          const errMsg = `⚠ "${formData.nameBn}"-এর ভর্তি স্থায়ীভাবে সংরক্ষণ হয়নি! ${res.error || 'অনুগ্রহ করে পুনরায় চেষ্টা করুন।'}`;
+          setPhotoSyncBannerOk(false);
+          setPhotoSyncBanner(errMsg);
+          setModalSaveError(errMsg);
+          return;
+        }
+        if (res.cloudSaved) {
+          setPhotoSyncBannerOk(true);
+          setPhotoSyncBanner(
+            `✓ "${formData.nameBn}" (রোল ${toBengaliNumber(formData.roll)}) সফলভাবে ভর্তি হয়েছে ও ফায়ারবেজ ক্লাউডে স্থায়ীভাবে সংরক্ষিত হয়েছে।`
+          );
+          setTimeout(() => setPhotoSyncBanner(null), 6000);
+        } else if (res.serverSaved) {
+          setPhotoSyncBannerOk(true);
+          setPhotoSyncBanner(
+            `✓ "${formData.nameBn}" (রোল ${toBengaliNumber(formData.roll)}) সার্ভারে সংরক্ষিত হয়েছে।`
+          );
+          setTimeout(() => setPhotoSyncBanner(null), 5000);
+        } else if (res.error) {
+          setPhotoSyncBannerOk(false);
+          setPhotoSyncBanner(`⚠ "${formData.nameBn}" — ${res.error}`);
+          setTimeout(() => setPhotoSyncBanner(null), 8000);
+        }
       }
 
-      if (photosChanged) {
+      if (editingStudent && photosChanged) {
         setPhotoSyncBannerOk(true);
         setPhotoSyncBanner(
           cloudUser

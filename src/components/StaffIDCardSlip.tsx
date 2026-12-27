@@ -7,6 +7,7 @@ import { toBengaliNumber } from '../utils/bengali';
 import { normalizeStaffDesignation, resolveStaffCategoryKey } from '../utils/staffDesignations';
 import { isValidStaffImageRef } from '../utils/staffProfile';
 import { getIdCardTemplate, getPhotoBorderRadiusCss } from '../utils/idCardTemplates';
+import { DEFAULT_ID_CARD_VALID_UNTIL_BN } from '../utils/idCardValidity';
 import { CardHeaderBottomEdge, CardHeaderSvgBackdrop, CardWatermarkSvg } from './IdCardArtwork';
 
 export interface StaffIDCardSlipProps {
@@ -16,6 +17,7 @@ export interface StaffIDCardSlipProps {
   principalSignatureUrl?: string;
   principalNameBn?: string;
   academicYear?: string;
+  validUntilBn?: string;
   templateOverride?: IdCardTemplateId;
   onQuickPhotoUpload?: (staffId: string, file: File) => void;
   onOpenProfileEditor?: (staff: StaffAccount) => void;
@@ -28,6 +30,7 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
   principalSignatureUrl,
   principalNameBn = 'মিতু আক্তার',
   academicYear = '২০২৬-২০২৭',
+  validUntilBn = DEFAULT_ID_CARD_VALID_UNTIL_BN,
   templateOverride,
   onQuickPhotoUpload,
   onOpenProfileEditor,
@@ -235,7 +238,7 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
           }}
         >
           <span className="font-bold" style={{ color: activeTemplate.footerTextColor }}>
-            মেয়াদ: {academicYear}
+            মেয়াদ: {validUntilBn}
           </span>
           <span className="font-mono text-slate-200">{staff.staffCode}</span>
         </div>
@@ -424,8 +427,9 @@ export const StaffIDCardSlip: React.FC<StaffIDCardSlipProps> = ({
 
         {/* Principal Signature Footer inside Front */}
         <div className="w-full flex items-end justify-between pt-1 border-t border-slate-200">
-          <div className="text-[7px] text-slate-500 leading-tight">
-            <div>ইস্যু সেশন: {academicYear}</div>
+          <div className="text-[7px] text-slate-600 leading-tight">
+            <div className="text-[6.2px] text-slate-500">ইস্যু সেশন: {academicYear}</div>
+            <div className="font-bold text-slate-900">মেয়াদ: {validUntilBn}</div>
             {staff.expatCountry?.trim() && (
               <div className="font-bold" style={{ color: activeTemplate.accentColor }}>
                 {staff.expatCountry}

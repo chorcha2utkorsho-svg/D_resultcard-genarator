@@ -4,6 +4,10 @@ import { normalizeBengaliDigits, toBengaliNumber } from './bengali';
 export const EXPIRED_ID_CARD_CONTACT_NOTICE_BN =
   'নতুন কার্ড নিতে এখুনি ডি-লিকন মডেল একাডেমীর অফিস কক্ষে যোগাযোগ করুন।';
 
+export const DEFAULT_ID_CARD_VALID_UNTIL_ISO = '2027-12-31';
+export const DEFAULT_ID_CARD_VALID_UNTIL_BN = '৩১ ডিসেম্বর ২০২৭';
+export const DEFAULT_ID_CARD_VALID_UNTIL_COMPACT_BN = '৩১ ডিসে, ২০২৭';
+
 const BENGALI_MONTHS_SHORT = [
   'জানু',
   'ফেব্রু',
@@ -156,11 +160,14 @@ export function getStudentBaseSecurityToken(
  */
 export function buildIdCardQrPayload(
   student: Pick<Student, 'id' | 'classId' | 'roll' | 'securityQrCode' | 'academicYear' | 'idCardIssuedYear' | 'idCardValidUntil'>,
-  overrideAcademicYear?: string | null
+  overrideAcademicYear?: string | null,
+  overrideValidUntilIso?: string | null
 ): string {
   const baseToken = getStudentBaseSecurityToken(student);
   const hasExplicitStudentValidity = Boolean(student.idCardValidUntil || student.idCardIssuedYear);
-  const expiryIso = hasExplicitStudentValidity
+  const expiryIso = overrideValidUntilIso
+    ? computeIdCardExpiryIso(overrideAcademicYear || student.academicYear, overrideValidUntilIso)
+    : hasExplicitStudentValidity
     ? computeIdCardExpiryIso(student.idCardIssuedYear || student.academicYear, student.idCardValidUntil)
     : computeIdCardExpiryIso(overrideAcademicYear || student.academicYear, undefined);
   return `${baseToken}|EXP:${expiryIso}`;
@@ -204,6 +211,7 @@ export function evaluateStudentIdCardValidity(
     isExamAttendanceQr?: boolean;
     referenceDate?: Date;
     overrideCardAcademicYear?: string | null;
+    overrideValidUntilIso?: string | null;
   }
 ): IdCardValidityEvaluation {
   const todayIso = getSchoolTodayIsoDate(options?.referenceDate);
@@ -212,7 +220,11 @@ export function evaluateStudentIdCardValidity(
   // Student record's active card expiry
   const studentExpiryIso = computeIdCardExpiryIso(
     options?.overrideCardAcademicYear || student.idCardIssuedYear || student.academicYear,
-    options?.overrideCardAcademicYear ? undefined : student.idCardValidUntil
+    options?.overrideValidUntilIso
+      ? options.overrideValidUntilIso
+      : options?.overrideCardAcademicYear
+      ? undefined
+      : student.idCardValidUntil
   );
 
   // If the scanned QR carries an explicit |EXP:YYYY-MM-DD, enforce that card's own expiry

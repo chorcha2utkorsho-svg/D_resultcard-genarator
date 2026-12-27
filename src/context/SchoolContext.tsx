@@ -509,6 +509,13 @@ interface SchoolContextType {
   examTerms: ExamTerm[];
   students: Student[];
   addStudent: (student: Omit<Student, 'id'>) => Student;
+  addStudentWithCloudConfirm: (student: Omit<Student, 'id'>) => Promise<{
+    ok: boolean;
+    student?: Student;
+    cloudSaved: boolean;
+    serverSaved: boolean;
+    error?: string;
+  }>;
   updateStudent: (student: Student, options?: { explicitPhotoClear?: ExplicitPhotoClearFlags }) => Promise<boolean>;
   updateStudentPhoto: (
     studentId: string,
@@ -1770,6 +1777,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     >
   >(new Map());
+  const recentLocalStudentAddsRef = useRef<
+    Map<
+      string,
+      {
+        student: Student;
+        updatedAtMs: number;
+        cloudConfirmed: boolean;
+        serverConfirmed: boolean;
+      }
+    >
+  >(new Map());
   const inFlightPhotoSyncCountRef = useRef<number>(0);
   const lastLocalPhotoMutationTimeRef = useRef<number>(0);
   const studentPhotoMapRef = useRef<Record<string, StudentPhotoRegistryEntry>>({});
@@ -1866,6 +1884,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (['std_4_01', 'std_4_02', 'std_4_03', 'std_4_04', 'std_4_05'].includes(cr.id)) continue;
       if (cr.classId === 'class_kg') continue;
       if (recentlyDeletedStudentIdsRef.current.has(cr.id)) continue;
+      const pendingAdd = recentLocalStudentAddsRef.current.get(cr.id);
+      if (pendingAdd) {
+        pendingAdd.cloudConfirmed = true;
+        if (pendingAdd.serverConfirmed || Date.now() - pendingAdd.updatedAtMs > 120_000) {
+          recentLocalStudentAddsRef.current.delete(cr.id);
+        }
+      }
       cloudMap.set(cr.id, cr);
     }
 
@@ -8488,9 +8513,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     return resultStd;
                   });
 
-                  // Preserve recently protected local students that server doesn't have yet
+                  // Preserve recently protected local students (with OR without photos) that server doesn't have yet
                   for (const p of prev) {
-                    if (p && p.id && !seenServerIds.has(p.id) && recentLocalPhotoUploadsRef.current.has(p.id)) {
+                    if (!p || !p.id || seenServerIds.has(p.id)) continue;
+                    if (recentlyDeletedStudentIdsRef.current.has(p.id)) continue;
+                    const hasPhotoGuard = recentLocalPhotoUploadsRef.current.has(p.id);
+                    const pendingAdd = recentLocalStudentAddsRef.current.get(p.id);
+                    const hasAddGuard = Boolean(
+                      pendingAdd && (!pendingAdd.serverConfirmed || nowMs - pendingAdd.updatedAtMs < 120_000)
+                    );
+                    if (hasPhotoGuard || hasAddGuard) {
                       mergedStudents.push(p);
                       missingList.push(p);
                     }
@@ -9549,22 +9581,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
-  const addStudent = (studentData: Omit<Student, 'id'>): Student => {
+  const prepareNewStudentRecord = (studentData: Omit<Student, 'id'>): Student => {
     const newId = `std_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
-      return {
-        ...studentData,
-        id: newId,
-      };
-    }
-    const qrCode = studentData.securityQrCode || `DLIKON-SEC-${(studentData.classId || 'CLS').toUpperCase()}-${studentData.roll}-${newId.slice(-4).toUpperCase()}`;
+    const qrCode =
+      studentData.securityQrCode ||
+      `DLIKON-SEC-${(studentData.classId || 'CLS').toUpperCase()}-${studentData.roll}-${newId.slice(-4).toUpperCase()}`;
     const hasAnyPhoto = Boolean(
       studentData.avatarUrl ||
         studentData.fatherAvatarUrl ||
         studentData.motherAvatarUrl ||
         studentData.parentsCoupleAvatarUrl
     );
-    const stampedTime = hasAnyPhoto ? (studentData.photoUpdatedAt || new Date().toISOString()) : undefined;
+    const stampedTime = hasAnyPhoto ? studentData.photoUpdatedAt || new Date().toISOString() : undefined;
     const usedPins = new Set<string>(
       latestStateRef.current.students.map((s) => String(s.guardianPin || '').trim()).filter(Boolean)
     );
@@ -9573,89 +9601,219 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cleanPin && !isWeakOrDefaultPin(cleanPin)
         ? cleanPin
         : generateUniquePin6(usedPins, `${newId}-${studentData.classId}-${studentData.roll}-${studentData.nameBn}`);
+    const normalizedSection =
+      typeof studentData.section === 'string' && studentData.section.trim() ? studentData.section.trim() : 'ক';
     const draftStudent: Student = {
       ...studentData,
       id: newId,
+      section: normalizedSection,
       guardianPin: assignedPin,
       unlockEpoch: studentData.unlockEpoch ?? 0,
       securityQrCode: qrCode,
       ...(stampedTime ? { photoUpdatedAt: stampedTime } : {}),
     };
-    const newStudent: Student = {
+    return {
       ...draftStudent,
       portalUserId: studentData.portalUserId || getStudentPortalId(draftStudent),
     };
+  };
 
-    if (hasAnyPhoto && stampedTime) {
+  const persistNewStudentRecord = async (
+    newStudent: Student
+  ): Promise<{ ok: boolean; student: Student; cloudSaved: boolean; serverSaved: boolean; error?: string }> => {
+    const newId = newStudent.id;
+    const hasAnyPhoto = Boolean(
+      newStudent.avatarUrl ||
+        newStudent.fatherAvatarUrl ||
+        newStudent.motherAvatarUrl ||
+        newStudent.parentsCoupleAvatarUrl
+    );
+
+    if (hasAnyPhoto && newStudent.photoUpdatedAt) {
       lastLocalPhotoMutationTimeRef.current = Date.now();
       recentLocalPhotoUploadsRef.current.set(newId, {
         avatarUrl: newStudent.avatarUrl || '',
         fatherAvatarUrl: newStudent.fatherAvatarUrl || '',
         motherAvatarUrl: newStudent.motherAvatarUrl || '',
         parentsCoupleAvatarUrl: newStudent.parentsCoupleAvatarUrl || '',
-        photoUpdatedAt: stampedTime,
+        photoUpdatedAt: newStudent.photoUpdatedAt,
         updatedAtMs: Date.now(),
       });
     }
 
-    const compressAndSyncNewStudent = async () => {
-      inFlightPhotoSyncCountRef.current++;
+    recentLocalStudentAddsRef.current.set(newId, {
+      student: newStudent,
+      updatedAtMs: Date.now(),
+      cloudConfirmed: false,
+      serverConfirmed: false,
+    });
+
+    setStudents((prev) => {
+      const next = prev.some((s) => s.id === newId)
+        ? prev.map((s) => (s.id === newId ? newStudent : s))
+        : [...prev, newStudent];
+      idbSet(`${STORAGE_KEY}_students`, next);
+      if (hasAnyPhoto) persistStudentPhotoMapToIdb(next);
+      return next;
+    });
+
+    inFlightPhotoSyncCountRef.current++;
+    let serverSaved = false;
+    let cloudSaved = false;
+    let cloudError: string | undefined;
+    let finalized: Student = newStudent;
+
+    try {
+      const updates: Partial<Student> = {};
+      if (newStudent.avatarUrl && newStudent.avatarUrl.length > 18000) {
+        updates.avatarUrl = await compressImageBase64(newStudent.avatarUrl);
+      }
+      if (newStudent.fatherAvatarUrl && newStudent.fatherAvatarUrl.length > 18000) {
+        updates.fatherAvatarUrl = await compressImageBase64(newStudent.fatherAvatarUrl);
+      }
+      if (newStudent.motherAvatarUrl && newStudent.motherAvatarUrl.length > 18000) {
+        updates.motherAvatarUrl = await compressImageBase64(newStudent.motherAvatarUrl);
+      }
+      if (newStudent.parentsCoupleAvatarUrl && newStudent.parentsCoupleAvatarUrl.length > 18000) {
+        updates.parentsCoupleAvatarUrl = await compressImageBase64(
+          newStudent.parentsCoupleAvatarUrl,
+          440,
+          320,
+          0.78
+        );
+      }
+      finalized = Object.keys(updates).length > 0 ? { ...newStudent, ...updates } : newStudent;
+      if (Object.keys(updates).length > 0) {
+        setStudents((prev) => {
+          const next = prev.map((s) => (s.id === newId ? finalized : s));
+          idbSet(`${STORAGE_KEY}_students`, next);
+          if (hasAnyPhoto) persistStudentPhotoMapToIdb(next);
+          return next;
+        });
+      }
+      const pendingEntry = recentLocalStudentAddsRef.current.get(newId);
+      if (pendingEntry) {
+        pendingEntry.student = finalized;
+        pendingEntry.updatedAtMs = Date.now();
+      }
+      if (hasAnyPhoto) {
+        recentLocalPhotoUploadsRef.current.set(newId, {
+          avatarUrl: finalized.avatarUrl || '',
+          fatherAvatarUrl: finalized.fatherAvatarUrl || '',
+          motherAvatarUrl: finalized.motherAvatarUrl || '',
+          parentsCoupleAvatarUrl: finalized.parentsCoupleAvatarUrl || '',
+          photoUpdatedAt: finalized.photoUpdatedAt || new Date().toISOString(),
+          updatedAtMs: Date.now(),
+        });
+      }
+
       try {
-        const updates: Partial<Student> = {};
-        if (studentData.avatarUrl && studentData.avatarUrl.length > 18000) {
-          updates.avatarUrl = await compressImageBase64(studentData.avatarUrl);
-        }
-        if (studentData.fatherAvatarUrl && studentData.fatherAvatarUrl.length > 18000) {
-          updates.fatherAvatarUrl = await compressImageBase64(studentData.fatherAvatarUrl);
-        }
-        if (studentData.motherAvatarUrl && studentData.motherAvatarUrl.length > 18000) {
-          updates.motherAvatarUrl = await compressImageBase64(studentData.motherAvatarUrl);
-        }
-        if (studentData.parentsCoupleAvatarUrl && studentData.parentsCoupleAvatarUrl.length > 18000) {
-          updates.parentsCoupleAvatarUrl = await compressImageBase64(
-            studentData.parentsCoupleAvatarUrl,
-            440,
-            320,
-            0.78
-          );
-        }
-        const finalized = { ...newStudent, ...updates };
-        if (Object.keys(updates).length > 0) {
-          setStudents((prev) => prev.map((s) => (s.id === newId ? finalized : s)));
-        }
-        if (hasAnyPhoto) {
-          recentLocalPhotoUploadsRef.current.set(newId, {
-            avatarUrl: finalized.avatarUrl || '',
-            fatherAvatarUrl: finalized.fatherAvatarUrl || '',
-            motherAvatarUrl: finalized.motherAvatarUrl || '',
-            parentsCoupleAvatarUrl: finalized.parentsCoupleAvatarUrl || '',
-            photoUpdatedAt: finalized.photoUpdatedAt || new Date().toISOString(),
-            updatedAtMs: Date.now(),
-          });
-        }
-        try {
-          const res = await fetch('/api/student/profile-update', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ studentId: finalized.id, updates: finalized }),
-          });
-          if (res.ok && hasAnyPhoto) {
+        const res = await fetch('/api/student/profile-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentId: finalized.id, updates: finalized }),
+        });
+        if (res.ok) {
+          serverSaved = true;
+          const entry = recentLocalStudentAddsRef.current.get(newId);
+          if (entry) entry.serverConfirmed = true;
+          if (hasAnyPhoto) {
             syncedServerPhotoSigRef.current.set(finalized.id, getStudentPhotoSig(finalized));
           }
-        } catch {
-          // Auto-sync handles retry
         }
-        if (cloudUser && cloudUser.emailVerified) {
-          syncStudentRecordToFirestore(finalized, cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
-        }
-      } finally {
-        inFlightPhotoSyncCountRef.current = Math.max(0, inFlightPhotoSyncCountRef.current - 1);
+      } catch {
+        // Running on static host (e.g., Vercel) or offline; rely on Firestore cloud save below
       }
-    };
-    compressAndSyncNewStudent();
 
-    setStudents((prev) => [...prev, newStudent]);
+      const activeCloudUser = cloudUserRef.current;
+      if (activeCloudUser && activeCloudUser.emailVerified) {
+        if (isFirestoreWriteQuotaExhausted()) {
+          cloudError = 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে — লোকাল ব্রাউজারে সংরক্ষিত হয়েছে, আগামীকাল ক্লাউডে সিঙ্ক হবে।';
+        } else {
+          try {
+            await syncStudentRecordToFirestore(finalized, activeCloudUser, latestStateRef.current.schoolInfo);
+            cloudSaved = true;
+            const entry = recentLocalStudentAddsRef.current.get(newId);
+            if (entry) entry.cloudConfirmed = true;
+          } catch (err: any) {
+            if (isQuotaExhaustedError(err)) {
+              markFirestoreWriteQuotaExhausted(err);
+              cloudError = 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে — লোকাল ব্রাউজারে সংরক্ষিত হয়েছে।';
+            } else {
+              const rawMsg = String(err?.message || '');
+              cloudError = rawMsg.includes('permission-denied')
+                ? 'ক্লাউডে নতুন ভর্তি সংরক্ষণের অনুমতি পাওয়া যায়নি (ডেটা লক চালু থাকতে পারে বা অনুমোদিত অ্যাডমিন Gmail দিয়ে সাইন ইন করা নেই)।'
+                : 'ফায়ারবেজ ক্লাউডে শিক্ষার্থী সংরক্ষণ করা যায়নি — ইন্টারনেট যাচাই করে পুনরায় সিঙ্ক করুন।';
+            }
+          }
+        }
+      }
+
+      // If Firestore succeeded or local server succeeded, the record is safely persisted.
+      // If an authenticated cloud user got a real Firestore error AND server also didn't save, surface ok: false!
+      if (!cloudSaved && !serverSaved && cloudError) {
+        return {
+          ok: false,
+          student: finalized,
+          cloudSaved: false,
+          serverSaved: false,
+          error: cloudError,
+        };
+      }
+
+      return {
+        ok: true,
+        student: finalized,
+        cloudSaved,
+        serverSaved,
+        ...(!cloudSaved && !serverSaved
+          ? {
+              error:
+                'শুধু এই ডিভাইসে সংরক্ষিত হয়েছে — স্থায়ীভাবে ক্লাউডে সংরক্ষণ করতে অনুমোদিত Gmail দিয়ে Google ক্লাউড সংযুক্ত করে সিঙ্ক করুন।',
+            }
+          : {}),
+      };
+    } finally {
+      inFlightPhotoSyncCountRef.current = Math.max(0, inFlightPhotoSyncCountRef.current - 1);
+    }
+  };
+
+  const addStudent = (studentData: Omit<Student, 'id'>): Student => {
+    const newStudent = prepareNewStudentRecord(studentData);
+    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return newStudent;
+    }
+    void persistNewStudentRecord(newStudent);
     return newStudent;
+  };
+
+  const addStudentWithCloudConfirm = async (
+    studentData: Omit<Student, 'id'>
+  ): Promise<{
+    ok: boolean;
+    student?: Student;
+    cloudSaved: boolean;
+    serverSaved: boolean;
+    error?: string;
+  }> => {
+    if (isActiveSessionTeacherReadOnly()) {
+      return {
+        ok: false,
+        cloudSaved: false,
+        serverSaved: false,
+        error: 'শিক্ষক অ্যাকাউন্টে নতুন ভর্তি এন্ট্রি করার অনুমতি নেই — অ্যাডমিন বা প্রিন্সিপাল অ্যাকাউন্ট ব্যবহার করুন।',
+      };
+    }
+    if (isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) {
+      return {
+        ok: false,
+        cloudSaved: false,
+        serverSaved: false,
+        error: 'মূল ডেটা বর্তমানে ডেভেলপার লক দ্বারা সুরক্ষিত। নতুন শিক্ষার্থী ভর্তি করতে ডেভেলপার অ্যাকাউন্ট দিয়ে লক খুলে এন্ট্রি করুন।',
+      };
+    }
+    const newStudent = prepareNewStudentRecord(studentData);
+    return persistNewStudentRecord(newStudent);
   };
 
   const pushSingleStudentWithRetry = useCallback(
@@ -10080,13 +10238,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteStudent = (studentId: string) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     recentlyDeletedStudentIdsRef.current.add(studentId);
-    setStudents((prev) => prev.filter((s) => s.id !== studentId));
+    recentLocalStudentAddsRef.current.delete(studentId);
+    setStudents((prev) => {
+      const next = prev.filter((s) => s.id !== studentId);
+      idbSet(`${STORAGE_KEY}_students`, next);
+      return next;
+    });
+    const activeCloudUser = cloudUserRef.current;
     if (
-      cloudUser?.emailVerified &&
+      activeCloudUser?.emailVerified &&
       cloudStaffAccessRef.current.canApproveOrWrite &&
       !isFirestoreWriteQuotaExhausted()
     ) {
-      void deleteStudentsFromFirestore([studentId], cloudUser).catch(() => {});
+      void deleteStudentsFromFirestore([studentId], activeCloudUser).catch(() => {});
     }
   };
 
@@ -10353,6 +10517,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const merged = ensureUniqueStudentCredentials([...baseList, ...toAdd]);
         idbSet(`${STORAGE_KEY}_students`, merged);
         persistStudentPhotoMapToIdb(merged);
+        const nowMs = Date.now();
+        for (const s of toAdd) {
+          recentLocalStudentAddsRef.current.set(s.id, {
+            student: s,
+            updatedAtMs: nowMs,
+            cloudConfirmed: false,
+            serverConfirmed: false,
+          });
+        }
+        const activeCloudUser = cloudUserRef.current;
+        if (toAdd.length > 0 && activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+          void batchPushStudentsToFirestore(toAdd, activeCloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+        }
         return merged;
       }
 
@@ -10369,6 +10546,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const next = ensureUniqueStudentCredentials([...baseList, ...created]);
       idbSet(`${STORAGE_KEY}_students`, next);
       persistStudentPhotoMapToIdb(next);
+      const nowMs = Date.now();
+      for (const s of created) {
+        recentLocalStudentAddsRef.current.set(s.id, {
+          student: s,
+          updatedAtMs: nowMs,
+          cloudConfirmed: false,
+          serverConfirmed: false,
+        });
+      }
+      const activeCloudUser = cloudUserRef.current;
+      if (created.length > 0 && activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
+        void batchPushStudentsToFirestore(created, activeCloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+      }
       return next;
     });
 
@@ -13513,6 +13703,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         examTerms,
         students,
         addStudent,
+        addStudentWithCloudConfirm,
         updateStudent,
         updateStudentPhoto,
         batchUpdateStudentPhotos,

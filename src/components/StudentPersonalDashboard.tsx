@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { isFirestoreWriteQuotaExhausted } from '../firebase';
+import { subscribeStudentDreamGallery } from '../services/firestoreSyncService';
 import {
   Activity,
   AlertTriangle,
@@ -64,6 +65,7 @@ import { useSchool } from '../context/SchoolContext';
 import { SchoolSocialLinks } from './SchoolSocialLinks';
 import {
   CalculatedStudentResult,
+  DreamGalleryPhoto,
   ExamAttendanceScanDetails,
   SecurityGatepassLog,
   Student,
@@ -262,6 +264,48 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   const [cloudConnecting, setCloudConnecting] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
+  const [cloudDreamGallery, setCloudDreamGallery] = useState<DreamGalleryPhoto[] | null>(null);
+  const [heroAvatarFailed, setHeroAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setHeroAvatarFailed(false);
+  }, [student?.avatarUrl, student?.id]);
+
+  useEffect(() => {
+    setCloudDreamGallery(null);
+    if (!cloudUser?.emailVerified || !student?.id) return;
+    const unsub = subscribeStudentDreamGallery(
+      student.id,
+      cloudUser,
+      (photos) => {
+        setCloudDreamGallery(photos);
+      },
+      () => {
+        // Non-fatal: keep local dreamGallery if cloud read is unavailable
+      }
+    );
+    return () => {
+      try {
+        unsub();
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+  }, [cloudUser?.uid, cloudUser?.emailVerified, student?.id]);
+
+  const studentWithCloudDream = useMemo<Student>(() => {
+    if (!cloudDreamGallery) return student;
+    const mergedMap = new Map<string, DreamGalleryPhoto>();
+    for (const item of [...cloudDreamGallery, ...(student.dreamGallery || [])]) {
+      if (item?.id && item?.imageUrl && !mergedMap.has(item.id)) {
+        mergedMap.set(item.id, item);
+      }
+    }
+    const mergedList = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+    return { ...student, dreamGallery: mergedList };
+  }, [student, cloudDreamGallery]);
 
   useEffect(() => {
     if (cloudUser?.emailVerified && student?.id) {
@@ -1005,10 +1049,11 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
             <div className="flex items-start gap-3.5 shrink-0">
               {/* Student Official Passport-Size Photo (Managed Exclusively by School Office / Developer Station) */}
               <div className="w-28 h-34 sm:w-32 sm:h-38 rounded-xl border-2 border-amber-400/90 bg-slate-900 overflow-hidden shadow-md flex items-center justify-center shrink-0">
-                {student.avatarUrl ? (
+                {student.avatarUrl && !heroAvatarFailed ? (
                   <img
                     src={student.avatarUrl}
                     alt={`${student.nameBn}-এর ছবি`}
+                    onError={() => setHeroAvatarFailed(true)}
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                   />
@@ -3807,7 +3852,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
       {/* =================================================================== */}
       {dashboardSection === 'icche_dana' && (
         <EcheDanaGallery
-          student={student}
+          student={studentWithCloudDream}
           classNameBn={classNameBn}
           schoolName={schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
           dreamCareer={existingPlan.dreamCareer}

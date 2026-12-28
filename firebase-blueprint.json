@@ -150,6 +150,44 @@
           "type": "string",
           "maxLength": 64
         },
+        "metaUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "dob": { "type": "string", "maxLength": 32 },
+        "birthRegNo": { "type": "string", "maxLength": 40 },
+        "gender": { "type": "string", "maxLength": 24 },
+        "bloodGroup": { "type": "string", "maxLength": 16 },
+        "religion": { "type": "string", "maxLength": 40 },
+        "fatherNameEn": { "type": "string", "maxLength": 160 },
+        "fatherDob": { "type": "string", "maxLength": 32 },
+        "fatherBirthRegNo": { "type": "string", "maxLength": 40 },
+        "fatherNid": { "type": "string", "maxLength": 40 },
+        "fatherPhone": { "type": "string", "maxLength": 32 },
+        "fatherOccupation": { "type": "string", "maxLength": 100 },
+        "motherNameEn": { "type": "string", "maxLength": 160 },
+        "motherDob": { "type": "string", "maxLength": 32 },
+        "motherBirthRegNo": { "type": "string", "maxLength": 40 },
+        "motherNid": { "type": "string", "maxLength": 40 },
+        "motherPhone": { "type": "string", "maxLength": 32 },
+        "motherOccupation": { "type": "string", "maxLength": 100 },
+        "familyNameBn": { "type": "string", "maxLength": 160 },
+        "houseNameBn": { "type": "string", "maxLength": 120 },
+        "paraNameBn": { "type": "string", "maxLength": 120 },
+        "villageNameBn": { "type": "string", "maxLength": 120 },
+        "wardNoBn": { "type": "string", "maxLength": 32 },
+        "unionNameBn": { "type": "string", "maxLength": 120 },
+        "upazilaNameBn": { "type": "string", "maxLength": 120 },
+        "districtNameBn": { "type": "string", "maxLength": 120 },
+        "guardianRelation": { "type": "string", "maxLength": 40 },
+        "guardianNid": { "type": "string", "maxLength": 40 },
+        "emergencyPhone": { "type": "string", "maxLength": 32 },
+        "permanentAddress": { "type": "string", "maxLength": 300 },
+        "indexNo": { "type": "string", "maxLength": 64 },
+        "securityQrCode": { "type": "string", "maxLength": 160 },
+        "idCardIssuedYear": { "type": "string", "maxLength": 24 },
+        "idCardValidUntil": { "type": "string", "maxLength": 32 },
         "ownerUid": {
           "type": "string",
           "maxLength": 128,
@@ -173,6 +211,60 @@
         }
       },
       "required": ["id", "nameBn", "roll", "classId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "DreamGalleryPhoto": {
+      "title": "DreamGalleryPhoto",
+      "description": "Student motivational AI dream portrait stored in a per-student subcollection to keep main student records compact.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "careerTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "titleBn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "captionBn": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 180000
+        },
+        "isAiGenerated": {
+          "type": "boolean"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "studentId", "careerTag", "titleBn", "imageUrl", "ownerUid", "createdAt", "updatedAt"]
     },
     "SecurityGatepassLog": {
       "title": "SecurityGatepassLog",
@@ -1724,6 +1816,10 @@
     "/schools/{schoolId}/students/{studentId}": {
       "schema": { "$ref": "#/entities/StudentRecord" },
       "description": "Stores synchronized student profiles and guardian UID bindings."
+    },
+    "/schools/{schoolId}/students/{studentId}/dreamGallery/{photoId}": {
+      "schema": { "$ref": "#/entities/DreamGalleryPhoto" },
+      "description": "Stores compressed motivational AI dream portraits for a student so they sync across devices without bloating the main student document."
     },
     "/schools/{schoolId}/securityLogs/{logId}": {
       "schema": { "$ref": "#/entities/SecurityGatepassLog" },

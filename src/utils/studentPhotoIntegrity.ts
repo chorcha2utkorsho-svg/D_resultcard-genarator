@@ -151,12 +151,16 @@ export function reconcileStudentPhotoReferences(
   const nextMother = resolveField('motherAvatarUrl');
   const nextCouple = resolveField('parentsCoupleAvatarUrl');
 
-  const mergedDreamGallery =
-    Array.isArray(incoming.dreamGallery) && incoming.dreamGallery.length > 0
+  const explicitDreamClear = Boolean((incoming as Record<string, unknown>)?._explicitDreamGalleryClear);
+  const mergedDreamGallery = explicitDreamClear
+    ? Array.isArray(incoming.dreamGallery)
       ? incoming.dreamGallery
-      : Array.isArray(existing?.dreamGallery) && existing.dreamGallery.length > 0
-      ? existing.dreamGallery
-      : incoming.dreamGallery || existing?.dreamGallery;
+      : []
+    : Array.isArray(incoming.dreamGallery) && incoming.dreamGallery.length > 0
+    ? incoming.dreamGallery
+    : Array.isArray(existing?.dreamGallery) && existing.dreamGallery.length > 0
+    ? existing.dreamGallery
+    : incoming.dreamGallery || existing?.dreamGallery;
 
   const nextPhotoUpdatedAt =
     incTime >= extTime

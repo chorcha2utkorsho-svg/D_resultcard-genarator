@@ -62,6 +62,7 @@ import {
   StudyNote,
   QuestionPaper,
   StudentHandwritingAssessment,
+  DreamGalleryPhoto,
 } from '../types';
 import { normalizeBengaliDigits } from '../utils/bengali';
 import { normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
@@ -79,7 +80,9 @@ const clampStr = (val: unknown, max: number): string => {
 
 const safePhotoStr = (val: unknown): string => {
   if (typeof val !== 'string') return '';
-  return val.length <= MAX_FIRESTORE_PHOTO_LEN ? val : '';
+  if (val.length <= MAX_FIRESTORE_PHOTO_LEN) return val;
+  console.warn('[FirestoreSync] Oversized photo skipped:', val.length);
+  return '';
 };
 
 const safeId = (val: string): string => {
@@ -1254,12 +1257,46 @@ function buildStudentFirestorePayload(
   if (student.section) payload.section = clampStr(student.section, 32);
   if (student.academicYear) payload.academicYear = clampStr(student.academicYear, 24);
   if (student.portalUserId) payload.portalUserId = clampStr(student.portalUserId, 64);
+  if (student.indexNo) payload.indexNo = clampStr(student.indexNo, 64);
+  if (student.nameEn) payload.nameEn = clampStr(student.nameEn, 160);
+  if (student.dob) payload.dob = clampStr(student.dob, 32);
+  if (student.birthRegNo) payload.birthRegNo = clampStr(student.birthRegNo, 40);
+  if (student.gender) payload.gender = clampStr(student.gender, 24);
+  if (student.bloodGroup) payload.bloodGroup = clampStr(student.bloodGroup, 16);
+  if (student.religion) payload.religion = clampStr(student.religion, 40);
   if (student.guardianPhone) payload.guardianPhone = clampStr(student.guardianPhone, 32);
   if (student.guardianName) payload.guardianNameBn = clampStr(student.guardianName, 160);
+  if (student.guardianRelation) payload.guardianRelation = clampStr(student.guardianRelation, 40);
+  if (student.guardianNid) payload.guardianNid = clampStr(student.guardianNid, 40);
+  if (student.emergencyPhone) payload.emergencyPhone = clampStr(student.emergencyPhone, 32);
   if (student.guardianPin) payload.guardianPin = clampStr(student.guardianPin, 32);
   if (student.fatherNameBn) payload.fatherNameBn = clampStr(student.fatherNameBn, 160);
+  if (student.fatherNameEn) payload.fatherNameEn = clampStr(student.fatherNameEn, 160);
+  if (student.fatherDob) payload.fatherDob = clampStr(student.fatherDob, 32);
+  if (student.fatherBirthRegNo) payload.fatherBirthRegNo = clampStr(student.fatherBirthRegNo, 40);
+  if (student.fatherNid) payload.fatherNid = clampStr(student.fatherNid, 40);
+  if (student.fatherPhone) payload.fatherPhone = clampStr(student.fatherPhone, 32);
+  if (student.fatherOccupation) payload.fatherOccupation = clampStr(student.fatherOccupation, 100);
   if (student.motherNameBn) payload.motherNameBn = clampStr(student.motherNameBn, 160);
+  if (student.motherNameEn) payload.motherNameEn = clampStr(student.motherNameEn, 160);
+  if (student.motherDob) payload.motherDob = clampStr(student.motherDob, 32);
+  if (student.motherBirthRegNo) payload.motherBirthRegNo = clampStr(student.motherBirthRegNo, 40);
+  if (student.motherNid) payload.motherNid = clampStr(student.motherNid, 40);
+  if (student.motherPhone) payload.motherPhone = clampStr(student.motherPhone, 32);
+  if (student.motherOccupation) payload.motherOccupation = clampStr(student.motherOccupation, 100);
+  if (student.familyNameBn) payload.familyNameBn = clampStr(student.familyNameBn, 160);
+  if (student.houseNameBn) payload.houseNameBn = clampStr(student.houseNameBn, 120);
+  if (student.paraNameBn) payload.paraNameBn = clampStr(student.paraNameBn, 120);
+  if (student.villageNameBn) payload.villageNameBn = clampStr(student.villageNameBn, 120);
+  if (student.wardNoBn) payload.wardNoBn = clampStr(student.wardNoBn, 32);
+  if (student.unionNameBn) payload.unionNameBn = clampStr(student.unionNameBn, 120);
+  if (student.upazilaNameBn) payload.upazilaNameBn = clampStr(student.upazilaNameBn, 120);
+  if (student.districtNameBn) payload.districtNameBn = clampStr(student.districtNameBn, 120);
   if (student.presentAddress) payload.presentAddress = clampStr(student.presentAddress, 300);
+  if (student.permanentAddress) payload.permanentAddress = clampStr(student.permanentAddress, 300);
+  if (student.securityQrCode) payload.securityQrCode = clampStr(student.securityQrCode, 160);
+  if (student.idCardIssuedYear) payload.idCardIssuedYear = clampStr(student.idCardIssuedYear, 24);
+  if (student.idCardValidUntil) payload.idCardValidUntil = clampStr(student.idCardValidUntil, 32);
   payload.unlockEpoch =
     typeof student.unlockEpoch === 'number' && Number.isFinite(student.unlockEpoch)
       ? Math.max(0, Math.floor(student.unlockEpoch))
@@ -1317,6 +1354,9 @@ function buildStudentFirestorePayload(
   const photoTimestamp = student.photoUpdatedAt || existingData?.photoUpdatedAt;
   if (photoTimestamp) payload.photoUpdatedAt = clampStr(photoTimestamp, 64);
 
+  const metaTimestamp = student.metaUpdatedAt || existingData?.metaUpdatedAt;
+  if (metaTimestamp) payload.metaUpdatedAt = clampStr(metaTimestamp, 64);
+
   return payload;
 }
 
@@ -1335,26 +1375,23 @@ function hasStudentRecordChangedInFirestore(
   payload: Record<string, any>
 ): boolean {
   if (!existingData) return true;
-  if (String(existingData.nameBn || '') !== String(payload.nameBn || '')) return true;
+  const keysToCompare = [
+    'nameBn', 'nameEn', 'classId', 'section', 'academicYear', 'portalUserId', 'indexNo',
+    'dob', 'birthRegNo', 'gender', 'bloodGroup', 'religion',
+    'guardianPhone', 'guardianNameBn', 'guardianRelation', 'guardianNid', 'emergencyPhone', 'guardianPin',
+    'fatherNameBn', 'fatherNameEn', 'fatherDob', 'fatherBirthRegNo', 'fatherNid', 'fatherPhone', 'fatherOccupation',
+    'motherNameBn', 'motherNameEn', 'motherDob', 'motherBirthRegNo', 'motherNid', 'motherPhone', 'motherOccupation',
+    'familyNameBn', 'houseNameBn', 'paraNameBn', 'villageNameBn', 'wardNoBn', 'unionNameBn', 'upazilaNameBn', 'districtNameBn',
+    'presentAddress', 'permanentAddress', 'securityQrCode', 'idCardIssuedYear', 'idCardValidUntil',
+    'guardianUid', 'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl',
+    'photoUpdatedAt', 'metaUpdatedAt',
+  ];
+  for (const k of keysToCompare) {
+    if (String(existingData[k] || '') !== String(payload[k] || '')) return true;
+  }
   if ((Number(existingData.roll) || 0) !== (Number(payload.roll) || 0)) return true;
-  if (String(existingData.classId || '') !== String(payload.classId || '')) return true;
-  if (String(existingData.section || '') !== String(payload.section || '')) return true;
-  if (String(existingData.academicYear || '') !== String(payload.academicYear || '')) return true;
-  if (String(existingData.portalUserId || '') !== String(payload.portalUserId || '')) return true;
-  if (String(existingData.guardianPhone || '') !== String(payload.guardianPhone || '')) return true;
-  if (String(existingData.guardianNameBn || '') !== String(payload.guardianNameBn || '')) return true;
-  if (String(existingData.guardianPin || '') !== String(payload.guardianPin || '')) return true;
-  if (String(existingData.fatherNameBn || '') !== String(payload.fatherNameBn || '')) return true;
-  if (String(existingData.motherNameBn || '') !== String(payload.motherNameBn || '')) return true;
-  if (String(existingData.presentAddress || '') !== String(payload.presentAddress || '')) return true;
   if ((Number(existingData.unlockEpoch) || 0) !== (Number(payload.unlockEpoch) || 0)) return true;
-  if (String(existingData.guardianUid || '') !== String(payload.guardianUid || '')) return true;
   if (!areStringArraysEqual(existingData.guardianUids, payload.guardianUids)) return true;
-  if (String(existingData.avatarUrl || '') !== String(payload.avatarUrl || '')) return true;
-  if (String(existingData.fatherAvatarUrl || '') !== String(payload.fatherAvatarUrl || '')) return true;
-  if (String(existingData.motherAvatarUrl || '') !== String(payload.motherAvatarUrl || '')) return true;
-  if (String(existingData.parentsCoupleAvatarUrl || '') !== String(payload.parentsCoupleAvatarUrl || '')) return true;
-  if (String(existingData.photoUpdatedAt || '') !== String(payload.photoUpdatedAt || '')) return true;
   return false;
 }
 
@@ -1552,9 +1589,43 @@ function mapStudentDocFromFirestore(d: { id: string; data: () => Record<string, 
     guardianPhone: data.guardianPhone,
     guardianName: data.guardianNameBn,
     guardianPin: data.guardianPin,
+    ...(typeof data.nameEn === 'string' && data.nameEn ? { nameEn: data.nameEn } : {}),
+    ...(typeof data.indexNo === 'string' && data.indexNo ? { indexNo: data.indexNo } : {}),
+    ...(typeof data.dob === 'string' && data.dob ? { dob: data.dob } : {}),
+    ...(typeof data.birthRegNo === 'string' && data.birthRegNo ? { birthRegNo: data.birthRegNo } : {}),
+    ...(typeof data.gender === 'string' && data.gender ? { gender: data.gender as Student['gender'] } : {}),
+    ...(typeof data.bloodGroup === 'string' && data.bloodGroup ? { bloodGroup: data.bloodGroup } : {}),
+    ...(typeof data.religion === 'string' && data.religion ? { religion: data.religion } : {}),
+    ...(typeof data.guardianRelation === 'string' && data.guardianRelation ? { guardianRelation: data.guardianRelation as Student['guardianRelation'] } : {}),
+    ...(typeof data.guardianNid === 'string' && data.guardianNid ? { guardianNid: data.guardianNid } : {}),
+    ...(typeof data.emergencyPhone === 'string' && data.emergencyPhone ? { emergencyPhone: data.emergencyPhone } : {}),
     ...(typeof data.fatherNameBn === 'string' && data.fatherNameBn ? { fatherNameBn: data.fatherNameBn } : {}),
+    ...(typeof data.fatherNameEn === 'string' && data.fatherNameEn ? { fatherNameEn: data.fatherNameEn } : {}),
+    ...(typeof data.fatherDob === 'string' && data.fatherDob ? { fatherDob: data.fatherDob } : {}),
+    ...(typeof data.fatherBirthRegNo === 'string' && data.fatherBirthRegNo ? { fatherBirthRegNo: data.fatherBirthRegNo } : {}),
+    ...(typeof data.fatherNid === 'string' && data.fatherNid ? { fatherNid: data.fatherNid } : {}),
+    ...(typeof data.fatherPhone === 'string' && data.fatherPhone ? { fatherPhone: data.fatherPhone } : {}),
+    ...(typeof data.fatherOccupation === 'string' && data.fatherOccupation ? { fatherOccupation: data.fatherOccupation } : {}),
     ...(typeof data.motherNameBn === 'string' && data.motherNameBn ? { motherNameBn: data.motherNameBn } : {}),
+    ...(typeof data.motherNameEn === 'string' && data.motherNameEn ? { motherNameEn: data.motherNameEn } : {}),
+    ...(typeof data.motherDob === 'string' && data.motherDob ? { motherDob: data.motherDob } : {}),
+    ...(typeof data.motherBirthRegNo === 'string' && data.motherBirthRegNo ? { motherBirthRegNo: data.motherBirthRegNo } : {}),
+    ...(typeof data.motherNid === 'string' && data.motherNid ? { motherNid: data.motherNid } : {}),
+    ...(typeof data.motherPhone === 'string' && data.motherPhone ? { motherPhone: data.motherPhone } : {}),
+    ...(typeof data.motherOccupation === 'string' && data.motherOccupation ? { motherOccupation: data.motherOccupation } : {}),
+    ...(typeof data.familyNameBn === 'string' && data.familyNameBn ? { familyNameBn: data.familyNameBn } : {}),
+    ...(typeof data.houseNameBn === 'string' && data.houseNameBn ? { houseNameBn: data.houseNameBn } : {}),
+    ...(typeof data.paraNameBn === 'string' && data.paraNameBn ? { paraNameBn: data.paraNameBn } : {}),
+    ...(typeof data.villageNameBn === 'string' && data.villageNameBn ? { villageNameBn: data.villageNameBn } : {}),
+    ...(typeof data.wardNoBn === 'string' && data.wardNoBn ? { wardNoBn: data.wardNoBn } : {}),
+    ...(typeof data.unionNameBn === 'string' && data.unionNameBn ? { unionNameBn: data.unionNameBn } : {}),
+    ...(typeof data.upazilaNameBn === 'string' && data.upazilaNameBn ? { upazilaNameBn: data.upazilaNameBn } : {}),
+    ...(typeof data.districtNameBn === 'string' && data.districtNameBn ? { districtNameBn: data.districtNameBn } : {}),
     ...(typeof data.presentAddress === 'string' && data.presentAddress ? { presentAddress: data.presentAddress } : {}),
+    ...(typeof data.permanentAddress === 'string' && data.permanentAddress ? { permanentAddress: data.permanentAddress } : {}),
+    ...(typeof data.securityQrCode === 'string' && data.securityQrCode ? { securityQrCode: data.securityQrCode } : {}),
+    ...(typeof data.idCardIssuedYear === 'string' && data.idCardIssuedYear ? { idCardIssuedYear: data.idCardIssuedYear } : {}),
+    ...(typeof data.idCardValidUntil === 'string' && data.idCardValidUntil ? { idCardValidUntil: data.idCardValidUntil } : {}),
     unlockEpoch: typeof data.unlockEpoch === 'number' ? data.unlockEpoch : 0,
     ...(typeof data.guardianUid === 'string' && data.guardianUid ? { guardianUid: data.guardianUid } : {}),
     ...(Array.isArray(data.guardianUids) ? { guardianUids: data.guardianUids } : {}),
@@ -1564,6 +1635,7 @@ function mapStudentDocFromFirestore(d: { id: string; data: () => Record<string, 
     parentsCoupleAvatarUrl:
       typeof data.parentsCoupleAvatarUrl === 'string' ? data.parentsCoupleAvatarUrl : undefined,
     photoUpdatedAt: typeof data.photoUpdatedAt === 'string' ? data.photoUpdatedAt : undefined,
+    metaUpdatedAt: typeof data.metaUpdatedAt === 'string' ? data.metaUpdatedAt : undefined,
   };
 }
 
@@ -1574,21 +1646,57 @@ export async function pullStudentsFromFirestore(
   const path = `schools/${DEFAULT_SCHOOL_ID}/students`;
   const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students');
   const access = await checkCloudStaffAccess(user);
-  const q = access.isSchoolWideReader
-    ? query(colRef, limit(ACADEMIC_QUERY_LIMIT))
-    : query(colRef, where('ownerUid', '==', safeId(user.uid)), limit(500));
 
-  try {
-    let snap;
+  const runServerFirst = async (q: ReturnType<typeof query>) => {
     try {
-      snap = await getDocsFromServer(q);
+      return await getDocsFromServer(q);
     } catch {
-      snap = await getDocs(q);
+      return await getDocs(q);
     }
-    return snap.docs.map(mapStudentDocFromFirestore);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+  };
+
+  if (access.isSchoolWideReader) {
+    const q = query(colRef, limit(ACADEMIC_QUERY_LIMIT));
+    try {
+      const snap = await runServerFirst(q);
+      return snap.docs.map((d) =>
+        mapStudentDocFromFirestore({ id: d.id, data: () => d.data() as Record<string, any> })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
   }
+
+  const uid = safeId(user.uid);
+  const queries = [
+    query(colRef, where('ownerUid', '==', uid), limit(250)),
+    query(colRef, where('guardianUid', '==', uid), limit(100)),
+    query(colRef, where('guardianUids', 'array-contains', uid), limit(100)),
+  ];
+  const results = await Promise.allSettled(queries.map((q) => runServerFirst(q)));
+  const merged = new Map<string, Partial<Student>>();
+  let anySucceeded = false;
+  let firstError: unknown = null;
+
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      anySucceeded = true;
+      for (const d of res.value.docs) {
+        const mapped = mapStudentDocFromFirestore({
+          id: d.id,
+          data: () => d.data() as Record<string, any>,
+        });
+        if (mapped.id) merged.set(mapped.id, mapped);
+      }
+    } else if (!firstError) {
+      firstError = res.reason;
+    }
+  }
+
+  if (!anySucceeded && firstError) {
+    handleFirestoreError(firstError, OperationType.LIST, path);
+  }
+  return Array.from(merged.values());
 }
 
 export function subscribeCloudStudents(
@@ -1600,7 +1708,7 @@ export function subscribeCloudStudents(
   const path = `schools/${DEFAULT_SCHOOL_ID}/students`;
   const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students');
   let cancelled = false;
-  let innerUnsub: Unsubscribe = () => {};
+  let innerUnsubs: Unsubscribe[] = [];
 
   const reportSnapshotError = (error: unknown) => {
     try {
@@ -1613,26 +1721,272 @@ export function subscribeCloudStudents(
   checkCloudStaffAccess(user)
     .then((access) => {
       if (cancelled) return;
-      const q = access.isSchoolWideReader
-        ? query(colRef, limit(ACADEMIC_QUERY_LIMIT))
-        : query(colRef, where('ownerUid', '==', safeId(user.uid)), limit(500));
+      if (access.isSchoolWideReader) {
+        const q = query(colRef, limit(ACADEMIC_QUERY_LIMIT));
+        let isFirst = true;
+        innerUnsubs = [
+          onSnapshot(
+            q,
+            (snapshot) => {
+              if (cancelled) return;
+              onStudents(snapshot.docs.map(mapStudentDocFromFirestore), isFirst);
+              isFirst = false;
+            },
+            reportSnapshotError
+          ),
+        ];
+        return;
+      }
+
+      const uid = safeId(user.uid);
+      const ownerMap = new Map<string, Partial<Student>>();
+      const guardianMap = new Map<string, Partial<Student>>();
+      const guardianArrayMap = new Map<string, Partial<Student>>();
+      const erroredStreams = new Set<string>();
       let isFirst = true;
-      innerUnsub = onSnapshot(
-        q,
-        (snapshot) => {
-          if (cancelled) return;
-          onStudents(snapshot.docs.map(mapStudentDocFromFirestore), isFirst);
-          isFirst = false;
-        },
-        reportSnapshotError
-      );
+
+      const emitMerged = (streamKey: string) => {
+        if (cancelled) return;
+        erroredStreams.delete(streamKey);
+        const combined = new Map<string, Partial<Student>>();
+        for (const map of [ownerMap, guardianMap, guardianArrayMap]) {
+          for (const [id, stu] of map.entries()) {
+            combined.set(id, stu);
+          }
+        }
+        onStudents(Array.from(combined.values()), isFirst);
+        isFirst = false;
+      };
+
+      const handleStreamErr = (streamKey: string, err: unknown) => {
+        if (cancelled) return;
+        if (isQuotaExhaustedError(err)) {
+          reportSnapshotError(err);
+          return;
+        }
+        erroredStreams.add(streamKey);
+        if (erroredStreams.size >= 3) {
+          reportSnapshotError(err);
+        }
+      };
+
+      innerUnsubs = [
+        onSnapshot(
+          query(colRef, where('ownerUid', '==', uid), limit(250)),
+          (snapshot) => {
+            ownerMap.clear();
+            for (const d of snapshot.docs) {
+              const stu = mapStudentDocFromFirestore(d);
+              if (stu.id) ownerMap.set(stu.id, stu);
+            }
+            emitMerged('owner');
+          },
+          (err) => handleStreamErr('owner', err)
+        ),
+        onSnapshot(
+          query(colRef, where('guardianUid', '==', uid), limit(100)),
+          (snapshot) => {
+            guardianMap.clear();
+            for (const d of snapshot.docs) {
+              const stu = mapStudentDocFromFirestore(d);
+              if (stu.id) guardianMap.set(stu.id, stu);
+            }
+            emitMerged('guardian');
+          },
+          (err) => handleStreamErr('guardian', err)
+        ),
+        onSnapshot(
+          query(colRef, where('guardianUids', 'array-contains', uid), limit(100)),
+          (snapshot) => {
+            guardianArrayMap.clear();
+            for (const d of snapshot.docs) {
+              const stu = mapStudentDocFromFirestore(d);
+              if (stu.id) guardianArrayMap.set(stu.id, stu);
+            }
+            emitMerged('guardianArr');
+          },
+          (err) => handleStreamErr('guardianArr', err)
+        ),
+      ];
     })
     .catch(() => {});
 
   return () => {
     cancelled = true;
-    innerUnsub();
+    for (const u of innerUnsubs) {
+      try {
+        u();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   };
+}
+
+function mapDreamGalleryPhotoDoc(d: { id: string; data: () => Record<string, any> }): DreamGalleryPhoto | null {
+  const data = d.data();
+  if (typeof data.imageUrl !== 'string' || !data.imageUrl.trim()) return null;
+  return {
+    id: typeof data.id === 'string' && data.id ? data.id : d.id,
+    careerTag: typeof data.careerTag === 'string' && data.careerTag ? data.careerTag : 'অন্যান্য বিশেষ স্বপ্ন',
+    titleBn: typeof data.titleBn === 'string' && data.titleBn ? data.titleBn : 'AI স্বপ্ন-ছবি',
+    ...(typeof data.captionBn === 'string' ? { captionBn: data.captionBn } : {}),
+    imageUrl: data.imageUrl,
+    isAiGenerated: typeof data.isAiGenerated === 'boolean' ? data.isAiGenerated : true,
+    createdAt: typeof data.createdAtIso === 'string' && data.createdAtIso ? data.createdAtIso : new Date().toISOString(),
+  };
+}
+
+export async function syncStudentDreamGalleryToFirestore(
+  studentId: string,
+  photos: DreamGalleryPhoto[],
+  user: User,
+  schoolInfo?: SchoolInfo
+): Promise<{ syncedCount: number; deletedCount: number; skippedOversized: number }> {
+  if (!user?.emailVerified || !studentId || isFirestoreWriteQuotaExhausted()) {
+    return { syncedCount: 0, deletedCount: 0, skippedOversized: 0 };
+  }
+  if (schoolInfo) {
+    await ensureSchoolDocument(user, schoolInfo);
+  }
+
+  const cleanStudentId = safeId(studentId);
+  const colPath = `schools/${DEFAULT_SCHOOL_ID}/students/${cleanStudentId}/dreamGallery`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId, 'dreamGallery');
+
+  try {
+    const existingSnap = await getDocs(query(colRef, limit(50)));
+    const existingMap = new Map<string, Record<string, any>>();
+    existingSnap.docs.forEach((d) => existingMap.set(d.id, d.data()));
+
+    const incomingPhotos = Array.isArray(photos) ? photos.slice(0, 30) : [];
+    const desiredIds = new Set<string>();
+    let syncedCount = 0;
+    let deletedCount = 0;
+    let skippedOversized = 0;
+
+    for (const item of incomingPhotos) {
+      if (!item || typeof item.imageUrl !== 'string' || !item.imageUrl.trim()) continue;
+      if (item.imageUrl.length > MAX_FIRESTORE_PHOTO_LEN) {
+        skippedOversized++;
+        console.warn('[FirestoreSync] Dream gallery photo too large after compression:', item.id, item.imageUrl.length);
+        continue;
+      }
+
+      const cleanPhotoId = safeId(item.id || `dream_${Date.now()}`);
+      desiredIds.add(cleanPhotoId);
+      const existingData = existingMap.get(cleanPhotoId);
+
+      const careerTag = clampStr(item.careerTag || 'অন্যান্য বিশেষ স্বপ্ন', 80);
+      const titleBn = clampStr(item.titleBn || 'AI স্বপ্ন-ছবি', 160);
+      const captionBn = item.captionBn ? clampStr(item.captionBn, 400) : '';
+      const imageUrl = item.imageUrl;
+      const isAiGenerated = item.isAiGenerated !== false;
+      const createdAtIso = clampStr(item.createdAt || new Date().toISOString(), 64);
+
+      if (
+        existingData &&
+        String(existingData.careerTag || '') === careerTag &&
+        String(existingData.titleBn || '') === titleBn &&
+        String(existingData.captionBn || '') === captionBn &&
+        String(existingData.imageUrl || '') === imageUrl &&
+        Boolean(existingData.isAiGenerated) === isAiGenerated
+      ) {
+        continue;
+      }
+
+      const payload: Record<string, any> = {
+        id: cleanPhotoId,
+        studentId: cleanStudentId,
+        careerTag,
+        titleBn,
+        ...(captionBn ? { captionBn } : {}),
+        imageUrl,
+        isAiGenerated,
+        createdAtIso,
+        ownerUid: existingData?.ownerUid ? safeId(existingData.ownerUid) : safeId(user.uid),
+        createdAt: existingData?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      const photoRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId, 'dreamGallery', cleanPhotoId);
+      if (existingData) {
+        await updateDoc(photoRef, stripImmutableForUpdate(payload, ['studentId']));
+      } else {
+        await setDoc(photoRef, payload);
+      }
+      syncedCount++;
+    }
+
+    for (const existingId of existingMap.keys()) {
+      if (!desiredIds.has(existingId)) {
+        const photoRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId, 'dreamGallery', existingId);
+        await deleteDoc(photoRef);
+        deletedCount++;
+      }
+    }
+
+    return { syncedCount, deletedCount, skippedOversized };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, colPath);
+  }
+}
+
+export async function pullStudentDreamGalleryFromFirestore(
+  studentId: string,
+  user: User
+): Promise<DreamGalleryPhoto[]> {
+  if (!user?.emailVerified || !studentId) return [];
+  const cleanStudentId = safeId(studentId);
+  const colPath = `schools/${DEFAULT_SCHOOL_ID}/students/${cleanStudentId}/dreamGallery`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId, 'dreamGallery');
+  const q = query(colRef, limit(30));
+
+  try {
+    let snap;
+    try {
+      snap = await getDocsFromServer(q);
+    } catch {
+      snap = await getDocs(q);
+    }
+    return snap.docs
+      .map(mapDreamGalleryPhotoDoc)
+      .filter((p): p is DreamGalleryPhoto => Boolean(p))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, colPath);
+  }
+}
+
+export function subscribeStudentDreamGallery(
+  studentId: string,
+  user: User,
+  onPhotos: (photos: DreamGalleryPhoto[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!user?.emailVerified || !studentId) return () => {};
+  const cleanStudentId = safeId(studentId);
+  const colPath = `schools/${DEFAULT_SCHOOL_ID}/students/${cleanStudentId}/dreamGallery`;
+  const colRef = collection(db, 'schools', DEFAULT_SCHOOL_ID, 'students', cleanStudentId, 'dreamGallery');
+  const q = query(colRef, limit(30));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const photos = snapshot.docs
+        .map(mapDreamGalleryPhotoDoc)
+        .filter((p): p is DreamGalleryPhoto => Boolean(p))
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      onPhotos(photos);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, colPath);
+      } catch (wrappedErr: any) {
+        onError?.(wrappedErr instanceof Error ? wrappedErr : new Error(String(error)));
+      }
+    }
+  );
 }
 
 export async function deleteStudentsFromFirestore(

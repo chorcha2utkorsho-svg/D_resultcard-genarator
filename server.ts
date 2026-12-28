@@ -599,16 +599,21 @@ function reconcileStudentWithRegistry(
       ? incStd.photoUpdatedAt
       : srvStd?.photoUpdatedAt || regEntry?.photoUpdatedAt || incStd.photoUpdatedAt;
 
-  const mergedDreamGallery =
-    Array.isArray(incStd.dreamGallery) && incStd.dreamGallery.length > 0
+  const explicitDreamClear = Boolean(incStd._explicitDreamGalleryClear);
+  const mergedDreamGallery = explicitDreamClear
+    ? Array.isArray(incStd.dreamGallery)
       ? incStd.dreamGallery
-      : Array.isArray(srvStd?.dreamGallery) && srvStd.dreamGallery.length > 0
-      ? srvStd.dreamGallery
-      : incStd.dreamGallery || srvStd?.dreamGallery;
+      : []
+    : Array.isArray(incStd.dreamGallery) && incStd.dreamGallery.length > 0
+    ? incStd.dreamGallery
+    : Array.isArray(srvStd?.dreamGallery) && srvStd.dreamGallery.length > 0
+    ? srvStd.dreamGallery
+    : incStd.dreamGallery || srvStd?.dreamGallery;
 
   const clean = { ...(srvStd || {}), ...incStd };
   delete clean._photosStripped;
   delete clean._explicitPhotoClear;
+  delete clean._explicitDreamGalleryClear;
 
   const finalStd = {
     ...clean,
@@ -1659,10 +1664,23 @@ async function startServer() {
             }
           }
         }
+        const deletedIdSet = new Set<string>(
+          Array.isArray(incoming.deletedStudentIds)
+            ? incoming.deletedStudentIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+            : []
+        );
+        const incomingSeenIds = new Set<string>();
         studentsToSave = studentsToSave.map((incStd: any) => {
           if (!incStd || !incStd.id) return incStd;
+          incomingSeenIds.add(incStd.id);
           const rk = buildRelationKey(incStd);
           const srvStd = serverStdMap.get(incStd.id) || (rk ? serverRelMap.get(rk) : undefined);
+
+          const incMetaMs = Date.parse(incStd.metaUpdatedAt || incStd.photoUpdatedAt || '') || 0;
+          const srvMetaMs = Date.parse(srvStd?.metaUpdatedAt || srvStd?.photoUpdatedAt || '') || 0;
+          const serverHasNewerMeta = Boolean(srvStd && srvMetaMs > incMetaMs && incMetaMs > 0);
+          // Protect fresh server edits if an older browser tab pushes a stale snapshot
+          const baseIncoming = serverHasNewerMeta ? { ...incStd, ...srvStd, id: incStd.id } : incStd;
 
           const mergedFuturePlan =
             incStd.futurePlan && srvStd?.futurePlan
@@ -1696,14 +1714,18 @@ async function startServer() {
               : incStd.academicRoadmap || srvStd?.academicRoadmap;
 
           const { student: reconciled } = reconcileStudentWithRegistry(
-            incStd,
+            baseIncoming,
             srvStd,
             existingRegistry,
             registryRelationMap
           );
 
+          const bestMetaUpdatedAt =
+            srvMetaMs > incMetaMs ? srvStd?.metaUpdatedAt : incStd.metaUpdatedAt || srvStd?.metaUpdatedAt;
+
           return {
             ...reconciled,
+            ...(bestMetaUpdatedAt ? { metaUpdatedAt: bestMetaUpdatedAt } : {}),
             futurePlan: mergedFuturePlan,
             achievements: mergedAchievements,
             monerBari: mergedMonerBari,
@@ -1711,6 +1733,15 @@ async function startServer() {
             academicRoadmap: mergedAcademicRoadmap,
           };
         });
+
+        // Preserve recently added server students (e.g., from another device) that an older tab did not know about
+        for (const srvStd of memoryDb.students) {
+          if (!srvStd || !srvStd.id || incomingSeenIds.has(srvStd.id) || deletedIdSet.has(srvStd.id)) continue;
+          const srvMetaMs = Date.parse(srvStd.metaUpdatedAt || srvStd.photoUpdatedAt || '') || 0;
+          if (srvMetaMs > 0 && Date.now() - srvMetaMs < 7 * 24 * 60 * 60 * 1000) {
+            studentsToSave.push(srvStd);
+          }
+        }
       }
 
       // Smart merge securityLogs so guardian responses and new scans from other devices are never lost
@@ -2331,9 +2362,12 @@ async function startServer() {
         Object.prototype.hasOwnProperty.call(updates, 'parentsCoupleAvatarUrl');
 
       const effectiveExplicitClear = explicitPhotoClear ?? updates._explicitPhotoClear;
-      const stampedUpdates: Record<string, any> = hasPhotoUpdate
-        ? { ...updates, photoUpdatedAt: updates.photoUpdatedAt || new Date().toISOString() }
-        : { ...updates };
+      const nowIsoStamp = new Date().toISOString();
+      const stampedUpdates: Record<string, any> = {
+        ...updates,
+        metaUpdatedAt: updates.metaUpdatedAt || nowIsoStamp,
+        ...(hasPhotoUpdate ? { photoUpdatedAt: updates.photoUpdatedAt || nowIsoStamp } : {}),
+      };
       delete stampedUpdates._photosStripped;
       delete stampedUpdates._explicitPhotoClear;
 

@@ -102,6 +102,7 @@ export interface Student {
   academicYear: string;
   avatarUrl?: string; // ছবি
   photoUpdatedAt?: string; // ছবি আপডেটের সময় (ISO)
+  metaUpdatedAt?: string; // যেকোনো শিক্ষার্থী তথ্য আপডেটের সময় (ISO) — পুরোনো ডেটা দিয়ে ওভাররাইট রোধ করতে
   dob?: string; // জন্ম তারিখ (YYYY-MM-DD)
   birthRegNo?: string; // জন্ম নিবন্ধন নম্বর (১৭ ডিজিট)
   gender?: 'ছাত্র' | 'ছাত্রী';

@@ -104,31 +104,72 @@ service cloud.firestore {
     function isValidStudentRecord(data) {
       return data.keys().hasAll(['id', 'nameBn', 'roll', 'classId', 'ownerUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'nameBn', 'roll', 'classId', 'section', 'academicYear', 'portalUserId',
-          'guardianPhone', 'guardianNameBn', 'guardianPin', 'unlockEpoch',
-          'fatherNameBn', 'motherNameBn', 'presentAddress',
-          'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt',
+          'id', 'nameBn', 'nameEn', 'roll', 'classId', 'section', 'academicYear', 'portalUserId', 'indexNo',
+          'dob', 'birthRegNo', 'gender', 'bloodGroup', 'religion',
+          'guardianPhone', 'guardianNameBn', 'guardianRelation', 'guardianNid', 'emergencyPhone',
+          'guardianPin', 'unlockEpoch',
+          'fatherNameBn', 'fatherNameEn', 'fatherDob', 'fatherBirthRegNo', 'fatherNid', 'fatherPhone', 'fatherOccupation',
+          'motherNameBn', 'motherNameEn', 'motherDob', 'motherBirthRegNo', 'motherNid', 'motherPhone', 'motherOccupation',
+          'familyNameBn', 'houseNameBn', 'paraNameBn', 'villageNameBn', 'wardNoBn', 'unionNameBn', 'upazilaNameBn', 'districtNameBn',
+          'presentAddress', 'permanentAddress',
+          'securityQrCode', 'idCardIssuedYear', 'idCardValidUntil',
+          'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt', 'metaUpdatedAt',
           'ownerUid', 'guardianUid', 'guardianUids', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 160 &&
+        (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 160)) &&
         data.roll is number && data.roll >= 0 && data.roll <= 9999 &&
         data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64 &&
         (!('section' in data) || (data.section is string && data.section.size() <= 32)) &&
         (!('academicYear' in data) || (data.academicYear is string && data.academicYear.size() <= 24)) &&
         (!('portalUserId' in data) || (data.portalUserId is string && data.portalUserId.size() <= 64)) &&
+        (!('indexNo' in data) || (data.indexNo is string && data.indexNo.size() <= 64)) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 32)) &&
+        (!('birthRegNo' in data) || (data.birthRegNo is string && data.birthRegNo.size() <= 40)) &&
+        (!('gender' in data) || (data.gender is string && data.gender.size() <= 24)) &&
+        (!('bloodGroup' in data) || (data.bloodGroup is string && data.bloodGroup.size() <= 16)) &&
+        (!('religion' in data) || (data.religion is string && data.religion.size() <= 40)) &&
         (!('guardianPhone' in data) || (data.guardianPhone is string && data.guardianPhone.size() <= 32)) &&
         (!('guardianNameBn' in data) || (data.guardianNameBn is string && data.guardianNameBn.size() <= 160)) &&
+        (!('guardianRelation' in data) || (data.guardianRelation is string && data.guardianRelation.size() <= 40)) &&
+        (!('guardianNid' in data) || (data.guardianNid is string && data.guardianNid.size() <= 40)) &&
+        (!('emergencyPhone' in data) || (data.emergencyPhone is string && data.emergencyPhone.size() <= 32)) &&
         (!('guardianPin' in data) || (data.guardianPin is string && data.guardianPin.size() <= 32)) &&
         (!('unlockEpoch' in data) || (data.unlockEpoch is number && data.unlockEpoch >= 0 && data.unlockEpoch <= 1000000)) &&
         (!('fatherNameBn' in data) || (data.fatherNameBn is string && data.fatherNameBn.size() <= 160)) &&
+        (!('fatherNameEn' in data) || (data.fatherNameEn is string && data.fatherNameEn.size() <= 160)) &&
+        (!('fatherDob' in data) || (data.fatherDob is string && data.fatherDob.size() <= 32)) &&
+        (!('fatherBirthRegNo' in data) || (data.fatherBirthRegNo is string && data.fatherBirthRegNo.size() <= 40)) &&
+        (!('fatherNid' in data) || (data.fatherNid is string && data.fatherNid.size() <= 40)) &&
+        (!('fatherPhone' in data) || (data.fatherPhone is string && data.fatherPhone.size() <= 32)) &&
+        (!('fatherOccupation' in data) || (data.fatherOccupation is string && data.fatherOccupation.size() <= 100)) &&
         (!('motherNameBn' in data) || (data.motherNameBn is string && data.motherNameBn.size() <= 160)) &&
+        (!('motherNameEn' in data) || (data.motherNameEn is string && data.motherNameEn.size() <= 160)) &&
+        (!('motherDob' in data) || (data.motherDob is string && data.motherDob.size() <= 32)) &&
+        (!('motherBirthRegNo' in data) || (data.motherBirthRegNo is string && data.motherBirthRegNo.size() <= 40)) &&
+        (!('motherNid' in data) || (data.motherNid is string && data.motherNid.size() <= 40)) &&
+        (!('motherPhone' in data) || (data.motherPhone is string && data.motherPhone.size() <= 32)) &&
+        (!('motherOccupation' in data) || (data.motherOccupation is string && data.motherOccupation.size() <= 100)) &&
+        (!('familyNameBn' in data) || (data.familyNameBn is string && data.familyNameBn.size() <= 160)) &&
+        (!('houseNameBn' in data) || (data.houseNameBn is string && data.houseNameBn.size() <= 120)) &&
+        (!('paraNameBn' in data) || (data.paraNameBn is string && data.paraNameBn.size() <= 120)) &&
+        (!('villageNameBn' in data) || (data.villageNameBn is string && data.villageNameBn.size() <= 120)) &&
+        (!('wardNoBn' in data) || (data.wardNoBn is string && data.wardNoBn.size() <= 32)) &&
+        (!('unionNameBn' in data) || (data.unionNameBn is string && data.unionNameBn.size() <= 120)) &&
+        (!('upazilaNameBn' in data) || (data.upazilaNameBn is string && data.upazilaNameBn.size() <= 120)) &&
+        (!('districtNameBn' in data) || (data.districtNameBn is string && data.districtNameBn.size() <= 120)) &&
         (!('presentAddress' in data) || (data.presentAddress is string && data.presentAddress.size() <= 300)) &&
+        (!('permanentAddress' in data) || (data.permanentAddress is string && data.permanentAddress.size() <= 300)) &&
+        (!('securityQrCode' in data) || (data.securityQrCode is string && data.securityQrCode.size() <= 160)) &&
+        (!('idCardIssuedYear' in data) || (data.idCardIssuedYear is string && data.idCardIssuedYear.size() <= 24)) &&
+        (!('idCardValidUntil' in data) || (data.idCardValidUntil is string && data.idCardValidUntil.size() <= 32)) &&
         (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 180000)) &&
         (!('fatherAvatarUrl' in data) || (data.fatherAvatarUrl is string && data.fatherAvatarUrl.size() <= 180000)) &&
         (!('motherAvatarUrl' in data) || (data.motherAvatarUrl is string && data.motherAvatarUrl.size() <= 180000)) &&
         (!('parentsCoupleAvatarUrl' in data) || (data.parentsCoupleAvatarUrl is string && data.parentsCoupleAvatarUrl.size() <= 180000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 64)) &&
+        (!('metaUpdatedAt' in data) || (data.metaUpdatedAt is string && data.metaUpdatedAt.size() <= 64)) &&
         isValidId(data.ownerUid) &&
         (!('guardianUid' in data) || (data.guardianUid is string && data.guardianUid.size() <= 128)) &&
         (!('guardianUids' in data) || (
@@ -136,6 +177,27 @@ service cloud.firestore {
           data.guardianUids.size() <= 10 &&
           (data.guardianUids.size() == 0 || (data.guardianUids[0] is string && data.guardianUids[0].size() <= 128))
         )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDreamGalleryPhoto(data) {
+      return data.keys().hasAll([
+          'id', 'studentId', 'careerTag', 'titleBn', 'imageUrl', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'careerTag', 'titleBn', 'captionBn', 'imageUrl',
+          'isAiGenerated', 'createdAtIso', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        data.careerTag is string && data.careerTag.size() >= 1 && data.careerTag.size() <= 80 &&
+        data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 160 &&
+        (!('captionBn' in data) || (data.captionBn is string && data.captionBn.size() <= 400)) &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 180000 &&
+        (!('isAiGenerated' in data) || data.isAiGenerated is bool) &&
+        (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64)) &&
+        isValidId(data.ownerUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -841,10 +903,16 @@ service cloud.firestore {
               isPrincipalOrOfficialStaff() || (
                 existing().ownerUid == request.auth.uid &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
-                  'nameBn', 'roll', 'classId', 'section', 'academicYear', 'portalUserId',
-                  'guardianPhone', 'guardianNameBn', 'guardianPin', 'unlockEpoch',
-                  'fatherNameBn', 'motherNameBn', 'presentAddress',
-                  'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt',
+                  'nameBn', 'nameEn', 'roll', 'classId', 'section', 'academicYear', 'portalUserId', 'indexNo',
+                  'dob', 'birthRegNo', 'gender', 'bloodGroup', 'religion',
+                  'guardianPhone', 'guardianNameBn', 'guardianRelation', 'guardianNid', 'emergencyPhone',
+                  'guardianPin', 'unlockEpoch',
+                  'fatherNameBn', 'fatherNameEn', 'fatherDob', 'fatherBirthRegNo', 'fatherNid', 'fatherPhone', 'fatherOccupation',
+                  'motherNameBn', 'motherNameEn', 'motherDob', 'motherBirthRegNo', 'motherNid', 'motherPhone', 'motherOccupation',
+                  'familyNameBn', 'houseNameBn', 'paraNameBn', 'villageNameBn', 'wardNoBn', 'unionNameBn', 'upazilaNameBn', 'districtNameBn',
+                  'presentAddress', 'permanentAddress',
+                  'securityQrCode', 'idCardIssuedYear', 'idCardValidUntil',
+                  'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt', 'metaUpdatedAt',
                   'guardianUid', 'guardianUids', 'updatedAt'
                 ])
               )
@@ -852,6 +920,68 @@ service cloud.firestore {
           ));
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) &&
           (isAdmin() || (!isSchoolCoreLocked(schoolId) && (isPrincipalOrOfficialStaff() || existing().ownerUid == request.auth.uid)));
+
+        match /dreamGallery/{photoId} {
+          allow get: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) && isValidId(photoId) &&
+            (isAuthorizedStaff() || (
+              exists(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)) && (
+                get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.ownerUid == request.auth.uid ||
+                get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.guardianUid == request.auth.uid ||
+                ('guardianUids' in get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data &&
+                  get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.guardianUids is list &&
+                  request.auth.uid in get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.guardianUids)
+              )
+            ));
+          allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
+            (isSignedIn() && (
+              resource.data.ownerUid == request.auth.uid ||
+              (isValidId(schoolId) && isValidId(studentId) &&
+                exists(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)) && (
+                  get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.ownerUid == request.auth.uid ||
+                  get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.guardianUid == request.auth.uid ||
+                  ('guardianUids' in get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data &&
+                    get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.guardianUids is list &&
+                    request.auth.uid in get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.guardianUids)
+                ))
+            ));
+          allow create: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) && isValidId(photoId) &&
+            isValidDreamGalleryPhoto(incoming()) &&
+            incoming().id == photoId &&
+            incoming().studentId == studentId &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            exists(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)) &&
+            (isAdmin() || (
+              !isSchoolCoreLocked(schoolId) && (
+                isPrincipalOrOfficialStaff() ||
+                get(/databases/$(database)/documents/schools/$(schoolId)/students/$(studentId)).data.ownerUid == request.auth.uid
+              )
+            ));
+          allow update: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) && isValidId(photoId) &&
+            isValidDreamGalleryPhoto(incoming()) &&
+            incoming().id == existing().id &&
+            incoming().studentId == existing().studentId &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            (isAdmin() || (
+              !isSchoolCoreLocked(schoolId) && (
+                isPrincipalOrOfficialStaff() ||
+                existing().ownerUid == request.auth.uid
+              )
+            )) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'careerTag', 'titleBn', 'captionBn', 'imageUrl', 'isAiGenerated', 'createdAtIso', 'updatedAt'
+            ]);
+          allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(studentId) && isValidId(photoId) &&
+            (isAdmin() || (
+              !isSchoolCoreLocked(schoolId) && (
+                isPrincipalOrOfficialStaff() ||
+                existing().ownerUid == request.auth.uid
+              )
+            ));
+        }
       }
 
       match /guardianSubscribers/{bindingId} {

@@ -78,6 +78,8 @@ export function mergeStudentRecordsPreserveWinner(
   const preferLoserMeta = Boolean(options?.preferLoserMeta);
   const winnerTime = new Date(winner.photoUpdatedAt || 0).getTime() || 0;
   const loserTime = new Date(loser.photoUpdatedAt || 0).getTime() || 0;
+  const winnerMetaTime = Math.max(new Date(winner.metaUpdatedAt || 0).getTime() || 0, winnerTime);
+  const loserMetaTime = Math.max(new Date(loser.metaUpdatedAt || 0).getTime() || 0, loserTime);
 
   const pickPhoto = (wVal?: string, lVal?: string): string => {
     const wValid = isValidImgRef(wVal) ? wVal!.trim() : '';
@@ -92,8 +94,8 @@ export function mergeStudentRecordsPreserveWinner(
     const lStr = typeof lVal === 'string' ? lVal.trim() : '';
     if (!lStr) return wVal;
     if (!wStr) return lVal;
-    if (preferLoserMeta && loserTime >= winnerTime) return lVal;
-    if (loserTime > winnerTime) return lVal;
+    if (preferLoserMeta && loserMetaTime >= winnerMetaTime) return lVal;
+    if (loserMetaTime > winnerMetaTime) return lVal;
     return wVal;
   };
 

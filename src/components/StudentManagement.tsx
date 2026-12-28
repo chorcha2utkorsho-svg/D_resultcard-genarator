@@ -53,7 +53,8 @@ import {
 import { generateUniquePin6, isWeakOrDefaultPin } from '../utils/credentialGenerator';
 import { SchoolLogo } from './SchoolLogo';
 import { BulkStudentRegistration } from './BulkStudentRegistration';
-import { compressImageBase64 } from '../utils/imageCompressor';
+import { compressImageBase64, compressPhotoForCloud } from '../utils/imageCompressor';
+import { pullStudentDreamGalleryFromFirestore } from '../services/firestoreSyncService';
 import {
   downloadStudentCSVTemplate,
   downloadStudentExcelTemplate,
@@ -100,11 +101,14 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     toggleGlobalDeviceLock,
     remoteUnlockAccount,
     regenerateStudentPins,
+    pendingStudentSyncCount,
+    flushPendingStudentMutations,
   } = useSchool();
 
   const [photoSyncBanner, setPhotoSyncBanner] = useState<string | null>(null);
   const [photoSyncBannerOk, setPhotoSyncBannerOk] = useState<boolean>(true);
   const [isSavingStudent, setIsSavingStudent] = useState<boolean>(false);
+  const [isFlushingPending, setIsFlushingPending] = useState<boolean>(false);
   const [modalSaveError, setModalSaveError] = useState<string | null>(null);
   const [explicitPhotoClears, setExplicitPhotoClears] = useState<ExplicitPhotoClearFlags>({});
   const [isVerifyingIntegrity, setIsVerifyingIntegrity] = useState<boolean>(false);
@@ -429,6 +433,22 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     setExplicitPhotoClears({});
     setModalSaveError(null);
     setIsAddModalOpen(true);
+
+    if (cloudUser?.emailVerified && student.id) {
+      pullStudentDreamGalleryFromFirestore(student.id, cloudUser)
+        .then((cloudPhotos) => {
+          if (cloudPhotos.length > 0) {
+            setFormData((prev) => {
+              const merged = new Map<string, DreamGalleryPhoto>();
+              for (const p of [...cloudPhotos, ...prev.dreamGallery]) {
+                if (p?.id && !merged.has(p.id)) merged.set(p.id, p);
+              }
+              return { ...prev, dreamGallery: Array.from(merged.values()) };
+            });
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSaveStudent = async (e: React.FormEvent) => {
@@ -442,25 +462,35 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     setModalSaveError(null);
 
     try {
-      // Auto-compress student & parent photos if > 18KB so batch & cloud sync stays fast
+      // Auto-compress student & parent photos so they fit reliably in Firestore (< 150KB)
       let finalAvatar = formData.avatarUrl;
       if (finalAvatar && finalAvatar.length > 18000) {
-        finalAvatar = await compressImageBase64(finalAvatar);
+        finalAvatar = await compressPhotoForCloud(finalAvatar, 240, 300, 0.74, 150000);
       }
 
       let finalFatherAvatar = formData.fatherAvatarUrl;
       if (finalFatherAvatar && finalFatherAvatar.length > 18000) {
-        finalFatherAvatar = await compressImageBase64(finalFatherAvatar);
+        finalFatherAvatar = await compressPhotoForCloud(finalFatherAvatar, 240, 300, 0.74, 150000);
       }
 
       let finalMotherAvatar = formData.motherAvatarUrl;
       if (finalMotherAvatar && finalMotherAvatar.length > 18000) {
-        finalMotherAvatar = await compressImageBase64(finalMotherAvatar);
+        finalMotherAvatar = await compressPhotoForCloud(finalMotherAvatar, 240, 300, 0.74, 150000);
       }
 
       let finalCoupleAvatar = formData.parentsCoupleAvatarUrl;
       if (finalCoupleAvatar && finalCoupleAvatar.length > 18000) {
-        finalCoupleAvatar = await compressImageBase64(finalCoupleAvatar, 440, 320, 0.78);
+        finalCoupleAvatar = await compressPhotoForCloud(finalCoupleAvatar, 440, 320, 0.76, 150000);
+      }
+
+      const finalDreamGallery: DreamGalleryPhoto[] = [];
+      for (const item of formData.dreamGallery || []) {
+        if (!item?.imageUrl) continue;
+        const compUrl =
+          item.imageUrl.length > 150000
+            ? await compressPhotoForCloud(item.imageUrl, 560, 560, 0.72, 150000)
+            : item.imageUrl;
+        finalDreamGallery.push({ ...item, imageUrl: compUrl });
       }
 
       // Keep legacy fatherName and motherName synchronized
@@ -485,12 +515,20 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
           (finalCoupleAvatar || '') !== (editingStudent.parentsCoupleAvatarUrl || '')
         : Boolean(finalAvatar || finalFatherAvatar || finalMotherAvatar || finalCoupleAvatar);
 
+      const prevDreamList = editingStudent?.dreamGallery || [];
+      const dreamGalleryChanged = editingStudent
+        ? prevDreamList.map((p) => `${p.id}:${p.imageUrl?.length || 0}`).join('|') !==
+          finalDreamGallery.map((p) => `${p.id}:${p.imageUrl?.length || 0}`).join('|')
+        : finalDreamGallery.length > 0;
+      const explicitDreamGalleryClear = Boolean(editingStudent && prevDreamList.length > 0 && finalDreamGallery.length === 0);
+
       const payload = {
         ...formData,
         avatarUrl: finalAvatar,
         fatherAvatarUrl: finalFatherAvatar,
         motherAvatarUrl: finalMotherAvatar,
         parentsCoupleAvatarUrl: finalCoupleAvatar,
+        dreamGallery: finalDreamGallery,
         presentAddress: syncPresentAddress,
         photoUpdatedAt: photosChanged
           ? new Date().toISOString()
@@ -515,11 +553,16 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
             ...editingStudent,
             ...payload,
           },
-          hasExplicitClear ? { explicitPhotoClear: explicitPhotoClears } : undefined
+          hasExplicitClear || explicitDreamGalleryClear
+            ? {
+                ...(hasExplicitClear ? { explicitPhotoClear: explicitPhotoClears } : {}),
+                ...(explicitDreamGalleryClear ? { explicitDreamGalleryClear: true } : {}),
+              }
+            : undefined
         );
 
         if (!savedOk) {
-          const errMsg = `⚠ "${formData.nameBn}"-এর ছবি বা তথ্য সার্ভারে সংরক্ষণ ব্যর্থ হয়েছে! অনুগ্রহ করে পুনরায় চেষ্টা করুন।`;
+          const errMsg = `⚠ "${formData.nameBn}"-এর পরিবর্তন এই ডিভাইসে নিরাপদে সংরক্ষিত আছে (রিসেট হবে না), তবে এখনো ক্লাউডে/সার্ভারে সিঙ্ক হয়নি। ${syncErrorMessage || 'ইন্টারনেট বা Firebase কোটা যাচাই করে "এখনই ক্লাউডে সিঙ্ক করুন" বাটনে ক্লিক করুন।'}`;
           setPhotoSyncBannerOk(false);
           setPhotoSyncBanner(errMsg);
           setModalSaveError(errMsg);
@@ -528,7 +571,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
       } else {
         const res = await addStudentWithCloudConfirm(payload);
         if (!res.ok) {
-          const errMsg = `⚠ "${formData.nameBn}"-এর ভর্তি স্থায়ীভাবে সংরক্ষণ হয়নি! ${res.error || 'অনুগ্রহ করে পুনরায় চেষ্টা করুন।'}`;
+          const errMsg = `⚠ "${formData.nameBn}"-এর ভর্তি এই ডিভাইসে নিরাপদে রাখা হয়েছে (রিসেট হবে না), তবে ক্লাউডে/সার্ভারে স্থায়ী সিঙ্ক হয়নি। ${res.error || 'ইন্টারনেট বা কোটা যাচাই করে পুনরায় চেষ্টা করুন।'}`;
           setPhotoSyncBannerOk(false);
           setPhotoSyncBanner(errMsg);
           setModalSaveError(errMsg);
@@ -553,14 +596,14 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
         }
       }
 
-      if (editingStudent && photosChanged) {
+      if (editingStudent && (photosChanged || dreamGalleryChanged)) {
         setPhotoSyncBannerOk(true);
         setPhotoSyncBanner(
-          cloudUser
-            ? `✓ "${formData.nameBn}"-এর ছবি কেন্দ্রীয় সার্ভার ও ফায়ারবেজ ক্লাউডে স্থায়ীভাবে সংরক্ষিত হয়েছে।`
-            : `✓ "${formData.nameBn}"-এর ছবি সার্ভারে স্থায়ীভাবে সংরক্ষিত হয়েছে।`
+          cloudUser?.emailVerified
+            ? `✓ "${formData.nameBn}"-এর প্রোফাইল ও AI ছবি ফায়ারবেজ ক্লাউডে সংরক্ষিত হয়েছে।`
+            : `✓ "${formData.nameBn}"-এর ছবি সার্ভারে সংরক্ষিত হয়েছে (অন্য ফোনে দেখাতে অনুমোদিত Gmail দিয়ে ক্লাউড সংযুক্ত করুন)।`
         );
-        setTimeout(() => setPhotoSyncBanner(null), 5000);
+        setTimeout(() => setPhotoSyncBanner(null), 6000);
       }
 
       setExplicitPhotoClears({});
@@ -874,6 +917,63 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Durable Unsynced Student Changes Safeguard Banner (only shown when pending > 0) */}
+      {pendingStudentSyncCount > 0 && (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <div className="font-bold">
+                {toBengaliNumber(pendingStudentSyncCount)} টি শিক্ষার্থীর পরিবর্তন এখনো ক্লাউডে সিঙ্ক হয়নি — তবে এই ডিভাইসে নিরাপদে সংরক্ষিত আছে
+              </div>
+              <p className="text-[11px] text-amber-900 mt-0.5">
+                পেইজ রিফ্রেশ করলেও এই তথ্য রিসেট হবে না। অন্য ডিভাইস ও অভিভাবক ড্যাশবোর্ডে পৌঁছাতে ইন্টারনেট/কোটা সচল হলে সিঙ্ক করুন অথবা JSON ব্যাকআপ রেখে দিন।
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isFlushingPending}
+              onClick={async () => {
+                setIsFlushingPending(true);
+                try {
+                  const res = await flushPendingStudentMutations();
+                  if (res.ok) {
+                    setPhotoSyncBannerOk(true);
+                    setPhotoSyncBanner(
+                      res.syncedCount > 0
+                        ? `✓ ${toBengaliNumber(res.syncedCount)} টি অপেক্ষমাণ পরিবর্তন সফলভাবে ক্লাউড ও সার্ভারে সিঙ্ক হয়েছে।`
+                        : '✓ সকল শিক্ষার্থীর পরিবর্তন ক্লাউড ও সার্ভারে সুরক্ষিত আছে।'
+                    );
+                    setTimeout(() => setPhotoSyncBanner(null), 6000);
+                  } else {
+                    setPhotoSyncBannerOk(false);
+                    setPhotoSyncBanner(
+                      `⚠ সিঙ্ক সম্পন্ন হয়নি (তথ্য এই ডিভাইসে নিরাপদ আছে): ${res.error || 'ইন্টারনেট বা Firebase কোটা যাচাই করে আবার চেষ্টা করুন।'}`
+                    );
+                  }
+                } finally {
+                  setIsFlushingPending(false);
+                }
+              }}
+              className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isFlushingPending ? 'animate-spin' : ''}`} />
+              {isFlushingPending ? 'সিঙ্ক হচ্ছে...' : 'এখনই ক্লাউডে সিঙ্ক করুন'}
+            </button>
+            <button
+              type="button"
+              onClick={exportDatabaseBackup}
+              className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-amber-100 text-amber-950 border border-amber-400 shadow-2xs transition cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 mr-1 text-amber-700" />
+              ব্যাকআপ ডাউনলোড
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline Relational Photo Integrity Report (Play..Class 8) */}
       {integrityReport && (
@@ -2832,7 +2932,11 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
                                 reader.readAsDataURL(file);
                               });
                               if (rawBase64) {
-                                const compressed = await compressImageBase64(rawBase64, 720, 720, 0.8);
+                                const compressed = await compressPhotoForCloud(rawBase64, 560, 560, 0.72, 150000);
+                                if (compressed.length > 180000) {
+                                  setModalSaveError('নির্বাচিত AI ছবিটি কমপ্রেস করার পরও অতিরিক্ত বড় — অনুগ্রহ করে একটু ছোট রেজোলিউশনের ছবি আপলোড করুন।');
+                                  continue;
+                                }
                                 newPhotos.push({
                                   id: `dream-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                                   careerTag: dreamDraftCareer,
@@ -2855,6 +2959,7 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
                               }));
                               setDreamDraftTitle('');
                               setDreamDraftCaption('');
+                              setModalSaveError(null);
                             }
                           } finally {
                             setDreamUploading(false);

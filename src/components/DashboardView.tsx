@@ -1238,23 +1238,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Prominent New Academic Year & Book Distribution Quick-Action Strip */}
-      <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50 border border-emerald-200 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50 border border-emerald-200 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col gap-3.5 overflow-hidden">
+        <div className="flex items-start sm:items-center gap-3 min-w-0 w-full">
           <div className="p-2.5 rounded-xl bg-emerald-700 text-white shrink-0">
             <GraduationCap className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug">
               {schoolInfo.activeAcademicYear === '২০২৭'
                 ? '২০২৭ শিক্ষাবর্ষ চালু রয়েছে · বই বিতরণ ও ফলাফল প্রস্তুত'
                 : 'চূড়ান্ত ফলাফল সম্পন্ন — নতুন শিক্ষাবর্ষ (২০২৭) ও বই বিতরণ'}
             </div>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-600 leading-relaxed mt-0.5">
               এক ক্লিকেই সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক রোলে উন্নীত করুন এবং শ্রেণিভিত্তিক বই বিতরণী তথ্যছক প্রিন্ট করুন।
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full">
           <button
             type="button"
             onClick={() => onNavigate('session_rollover')}

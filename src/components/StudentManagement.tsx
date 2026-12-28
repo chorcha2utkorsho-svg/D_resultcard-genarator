@@ -278,17 +278,40 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     }, 4500);
   };
 
-  // Filter students based on classFilter
-  const filtered = students.filter((s) => {
-    const matchClass = classFilter === 'all' ? true : s.classId === classFilter;
-    const matchSection = !selectedSection || !s.section || s.section === selectedSection;
-    const matchSearch =
-      !searchTerm ||
-      s.nameBn.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.nameEn && s.nameEn.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      String(s.roll).includes(searchTerm);
-    return matchClass && matchSection && matchSearch;
+  // Filter and sort students sequentially by class order, section, and roll number
+  const classOrderMap = new Map<string, number>();
+  classes.forEach((cls, idx) => {
+    classOrderMap.set(cls.id, cls.numericOrder ?? idx + 1);
   });
+
+  const filtered = students
+    .filter((s) => {
+      const matchClass = classFilter === 'all' ? true : s.classId === classFilter;
+      const matchSection = !selectedSection || !s.section || s.section === selectedSection;
+      const matchSearch =
+        !searchTerm ||
+        s.nameBn.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (s.nameEn && s.nameEn.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        String(s.roll).includes(searchTerm);
+      return matchClass && matchSection && matchSearch;
+    })
+    .sort((a, b) => {
+      const orderA = classOrderMap.get(a.classId) ?? 99;
+      const orderB = classOrderMap.get(b.classId) ?? 99;
+      if (orderA !== orderB) return orderA - orderB;
+
+      const secA = (a.section || '').trim();
+      const secB = (b.section || '').trim();
+      if (secA !== secB) return secA.localeCompare(secB, 'bn');
+
+      const rollA = Number(a.roll);
+      const rollB = Number(b.roll);
+      const safeRollA = Number.isFinite(rollA) && rollA > 0 ? rollA : 999999;
+      const safeRollB = Number.isFinite(rollB) && rollB > 0 ? rollB : 999999;
+      if (safeRollA !== safeRollB) return safeRollA - safeRollB;
+
+      return (a.nameBn || '').localeCompare(b.nameBn || '', 'bn');
+    });
 
   const handleOpenAdd = () => {
     const activeClassId = classFilter !== 'all' ? classFilter : selectedClassId || 'class_play';
@@ -835,10 +858,10 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
               }
             }}
             className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-indigo-50 text-indigo-900 border border-indigo-300 shadow-2xs transition cursor-pointer disabled:opacity-60"
-            title="প্লে থেকে অষ্টম শ্রেণি পর্যন্ত সকল শিক্ষার্থীর প্রোফাইল ছবির ডাটাবেস ও রিলেশনশিপ যাচাই করুন"
+            title="প্লে থেকে দশম শ্রেণি পর্যন্ত সকল শিক্ষার্থীর প্রোফাইল ছবির ডাটাবেস ও রিলেশনশিপ যাচাই করুন"
           >
             <ShieldCheck className={`w-3.5 h-3.5 mr-1 text-indigo-600 ${isVerifyingIntegrity ? 'animate-pulse' : ''}`} />
-            {isVerifyingIntegrity ? 'যাচাই হচ্ছে...' : 'ছবি সম্পর্ক যাচাই (১ম–৮ম)'}
+            {isVerifyingIntegrity ? 'যাচাই হচ্ছে...' : 'ছবি সম্পর্ক যাচাই (১ম–১০ম)'}
           </button>
 
           <button

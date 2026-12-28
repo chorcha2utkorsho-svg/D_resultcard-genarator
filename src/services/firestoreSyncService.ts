@@ -504,6 +504,10 @@ export async function authorizeScannerUidInFirestore(
   }
 }
 
+const mirroredStudentUidsMemo = new Map<string, string>();
+let lastMirrorBackfillSignature = '';
+let lastMirrorBackfillAtMs = 0;
+
 export function subscribeBootstrapGuardianSubscribersMirror(
   user: User,
   getLocalStudents: () => Student[],
@@ -523,7 +527,7 @@ export function subscribeBootstrapGuardianSubscribersMirror(
     innerUnsub = onSnapshot(
       query(subCol, limit(500)),
       async (snapshot) => {
-        if (snapshot.empty || cancelled) return;
+        if (snapshot.empty || cancelled || isFirestoreWriteQuotaExhausted()) return;
         const localList = getLocalStudents();
         const localById = new Map<string, Student>();
         const portalToStudentIds = new Map<string, string[]>();
@@ -565,10 +569,16 @@ export function subscribeBootstrapGuardianSubscribersMirror(
           }
         }
 
+        const changedStudents: string[] = [];
         for (const [sid, uidSet] of byStudent.entries()) {
           if (cancelled || isFirestoreWriteQuotaExhausted()) break;
-          const nextUids = Array.from(uidSet).slice(0, 10);
+          const nextUids = Array.from(uidSet).sort().slice(0, 10);
           if (nextUids.length === 0) continue;
+          const uidsKey = nextUids.join(',');
+          if (mirroredStudentUidsMemo.get(sid) === uidsKey) {
+            continue;
+          }
+          changedStudents.push(`${sid}:${uidsKey}`);
           try {
             const stRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'students', sid);
             const stSnap = await getDoc(stRef);
@@ -607,6 +617,7 @@ export function subscribeBootstrapGuardianSubscribersMirror(
                 });
               }
             }
+            mirroredStudentUidsMemo.set(sid, uidsKey);
           } catch (err) {
             if (isQuotaExhaustedError(err)) {
               markFirestoreWriteQuotaExhausted(err);
@@ -615,14 +626,25 @@ export function subscribeBootstrapGuardianSubscribersMirror(
           }
         }
 
-        // Backfill recent unacknowledged gatepass logs (last 20 mins) when a guardian links slightly after a scan
+        // Backfill recent unacknowledged gatepass logs only when a binding actually changed (or >5 min elapsed)
+        const sig = `${changedStudents.length}|${Array.from(byStudent.keys()).sort().join(',')}|${snapshot.size}`;
+        const nowMs = Date.now();
+        if (
+          isFirestoreWriteQuotaExhausted() ||
+          (changedStudents.length === 0 && sig === lastMirrorBackfillSignature && nowMs - lastMirrorBackfillAtMs < 5 * 60 * 1000)
+        ) {
+          return;
+        }
+        lastMirrorBackfillSignature = sig;
+        lastMirrorBackfillAtMs = nowMs;
+
         try {
           const recentLogsSnap = await getDocs(
             query(logsCol, orderBy('timestamp', 'desc'), limit(35))
           );
           const cutoffMs = Date.now() - 20 * 60 * 1000;
           for (const logDoc of recentLogsSnap.docs) {
-            if (cancelled) break;
+            if (cancelled || isFirestoreWriteQuotaExhausted()) break;
             const lData = logDoc.data();
             if (lData?.guardianAcknowledged === true) continue;
             const logMs =
@@ -701,16 +723,33 @@ export function subscribeBootstrapGuardianSubscribersMirror(
   };
 }
 
+const GUARDIAN_BOUND_CACHE_KEY = 'dlikon_guardian_bound_cache_v1';
+const GUARDIAN_ACCESS_LINKS_CACHE_KEY = 'dlikon_guardian_access_links_cache_v1';
+const guardianBoundCache = readLocalJsonMap(GUARDIAN_BOUND_CACHE_KEY);
+const guardianAccessLinksCache = readLocalJsonMap(GUARDIAN_ACCESS_LINKS_CACHE_KEY);
+
+export function isGuardianBindingCachedLocally(
+  student: Pick<Student, 'id' | 'portalUserId' | 'nameBn'>,
+  portalUserId: string,
+  uid: string
+): boolean {
+  const cleanStudentId = safeId(student.id);
+  const cleanUid = safeId(uid);
+  const bindingId = `${cleanStudentId}__${cleanUid}`;
+  const safePortalId = clampStr(portalUserId || student.portalUserId || '', 64);
+  const safeStudentName = clampStr(student.nameBn || 'শিক্ষার্থী', 160);
+  const expectedSig = `${safePortalId}::${safeStudentName}`;
+  return guardianBoundCache.get(bindingId) === expectedSig;
+}
+
 export async function registerGuardianSubscription(
   student: Student,
   portalUserId: string,
-  user: User
-): Promise<{ bindingId: string }> {
+  user: User,
+  options?: { forceRefresh?: boolean }
+): Promise<{ bindingId: string; alreadyBound?: boolean }> {
   if (!user.emailVerified) {
     throw new Error('গুগল অ্যাকাউন্টের ইমেইল ভেরিফাইড নয়।');
-  }
-  if (isFirestoreWriteQuotaExhausted()) {
-    throw new Error('আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে)।');
   }
   const cleanStudentId = safeId(student.id);
   const cleanUid = safeId(user.uid);
@@ -719,19 +758,57 @@ export async function registerGuardianSubscription(
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianSubscribers', bindingId);
   const safePortalId = clampStr(portalUserId || student.portalUserId || '', 64);
   const safeStudentName = clampStr(student.nameBn || 'শিক্ষার্থী', 160);
+  const bindingSig = `${safePortalId}::${safeStudentName}`;
+  const forceRefresh = Boolean(options?.forceRefresh);
 
+  // Skip redundant reads/writes when this device already confirmed this exact binding
+  if (!forceRefresh && guardianBoundCache.get(bindingId) === bindingSig) {
+    if (!isFirestoreWriteQuotaExhausted()) {
+      void ensureGuardianAccessLinksInFirestore(student, user).catch(() => {});
+    }
+    return { bindingId, alreadyBound: true };
+  }
+
+  // Try a read-only check first (even during write-quota cooldown, binding may already exist)
+  let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
   try {
-    let existingSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+    existingSnap = await getDoc(ref);
+  } catch {
     try {
       existingSnap = await getDocFromServer(ref);
     } catch {
-      try {
-        existingSnap = await getDoc(ref);
-      } catch {
-        existingSnap = null;
-      }
+      existingSnap = null;
     }
+  }
 
+  if (existingSnap?.exists()) {
+    const existingData = existingSnap.data() as Record<string, any> | undefined;
+    const matchesExisting =
+      existingData?.portalUserId === safePortalId &&
+      existingData?.studentNameBn === safeStudentName;
+    if (matchesExisting) {
+      guardianBoundCache.set(bindingId, bindingSig);
+      writeLocalJsonMap(GUARDIAN_BOUND_CACHE_KEY, guardianBoundCache);
+      if (!isFirestoreWriteQuotaExhausted()) {
+        await ensureGuardianAccessLinksInFirestore(student, user).catch(() => {});
+      }
+      return { bindingId, alreadyBound: true };
+    }
+    if (isFirestoreWriteQuotaExhausted()) {
+      guardianBoundCache.set(bindingId, bindingSig);
+      writeLocalJsonMap(GUARDIAN_BOUND_CACHE_KEY, guardianBoundCache);
+      return { bindingId, alreadyBound: true };
+    }
+  }
+
+  if (isFirestoreWriteQuotaExhausted()) {
+    if (guardianBoundCache.has(bindingId)) {
+      return { bindingId, alreadyBound: true };
+    }
+    throw new Error('RESOURCE_EXHAUSTED: আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে)।');
+  }
+
+  try {
     if (existingSnap?.exists()) {
       await updateDoc(ref, {
         portalUserId: safePortalId,
@@ -750,7 +827,6 @@ export async function registerGuardianSubscription(
           updatedAt: serverTimestamp(),
         });
       } catch (writeErr: any) {
-        // Fallback: if doc actually existed on server while cache missed it, try updateDoc
         const writeMsg = String(writeErr?.message || writeErr?.code || '');
         if (writeMsg.includes('permission-denied') || writeMsg.includes('already-exists')) {
           await updateDoc(ref, {
@@ -763,6 +839,8 @@ export async function registerGuardianSubscription(
         }
       }
     }
+    guardianBoundCache.set(bindingId, bindingSig);
+    writeLocalJsonMap(GUARDIAN_BOUND_CACHE_KEY, guardianBoundCache);
     await ensureGuardianAccessLinksInFirestore(student, user).catch(() => {});
     return { bindingId };
   } catch (error) {
@@ -779,6 +857,11 @@ export async function ensureGuardianAccessLinksInFirestore(
   const cleanStudentId = safeId(student.id);
   const cleanClassId = clampStr(student.classId || 'class_1', 64);
   const cleanSection = clampStr(student.section || '', 32);
+  const cacheKey = `${cleanUid}__${cleanStudentId}__${cleanClassId}`;
+  const cacheVal = cleanSection || '1';
+  if (guardianAccessLinksCache.get(cacheKey) === cacheVal) {
+    return;
+  }
 
   try {
     const userRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianUsers', cleanUid);
@@ -829,6 +912,8 @@ export async function ensureGuardianAccessLinksInFirestore(
         });
       }
     }
+    guardianAccessLinksCache.set(cacheKey, cacheVal);
+    writeLocalJsonMap(GUARDIAN_ACCESS_LINKS_CACHE_KEY, guardianAccessLinksCache);
   } catch (err) {
     if (isQuotaExhaustedError(err)) markFirestoreWriteQuotaExhausted(err);
   }
@@ -965,6 +1050,8 @@ export function subscribeSchoolLockPolicy(
   );
 }
 
+const cachedAdminScannerByUid = new Map<string, boolean>();
+
 export async function pushSecurityLogToFirestore(
   log: SecurityGatepassLog,
   user: User,
@@ -1009,14 +1096,20 @@ export async function pushSecurityLogToFirestore(
     // Non-fatal
   }
 
-  // Any authorized admin (bootstrap or /admins/{uid}) queries live guardianSubscribers collection (both studentId & portalUserId)
+  // Cache admin-scanner check per UID to avoid an extra Firestore read on every single ID card scan
+  const cleanScannerUid = safeId(user.uid);
   let isAdminScanner = user.email === BOOTSTRAP_ADMIN_EMAIL;
   if (!isAdminScanner) {
-    try {
-      const adminSnap = await getDoc(doc(db, 'admins', safeId(user.uid)));
-      isAdminScanner = adminSnap.exists();
-    } catch {
-      isAdminScanner = false;
+    if (cachedAdminScannerByUid.has(cleanScannerUid)) {
+      isAdminScanner = cachedAdminScannerByUid.get(cleanScannerUid)!;
+    } else {
+      try {
+        const adminSnap = await getDoc(doc(db, 'admins', cleanScannerUid));
+        isAdminScanner = adminSnap.exists();
+        cachedAdminScannerByUid.set(cleanScannerUid, isAdminScanner);
+      } catch {
+        isAdminScanner = false;
+      }
     }
   }
 
@@ -1568,7 +1661,8 @@ export async function deleteStudentsFromFirestore(
 export function subscribeCloudSecurityLogs(
   user: User,
   onLogs: (logs: SecurityGatepassLog[], isInitialSnapshot: boolean) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  options?: { isStaffOrAdmin?: boolean }
 ): Unsubscribe {
   if (!user.emailVerified) {
     return () => {};
@@ -1643,12 +1737,25 @@ export function subscribeCloudSecurityLogs(
   }
 
   const uid = safeId(user.uid);
+  const includeOwnerStream = Boolean(options?.isStaffOrAdmin);
   const ownerMap = new Map<string, SecurityGatepassLog>();
   const guardianMap = new Map<string, SecurityGatepassLog>();
   const guardianArrayMap = new Map<string, SecurityGatepassLog>();
   let isFirst = true;
 
-  const emitMerged = () => {
+  const streamKeys = includeOwnerStream ? ['owner', 'guardian', 'guardianArr'] : ['guardian', 'guardianArr'];
+  const failedStreams = new Set<string>();
+  const handleStreamError = (streamKey: string, error: unknown) => {
+    failedStreams.add(streamKey);
+    if (isQuotaExhaustedError(error) || failedStreams.size >= streamKeys.length) {
+      reportSnapshotError(error);
+    } else {
+      console.warn(`securityLogs (${streamKey}) listener glitch (other streams active):`, error);
+    }
+  };
+
+  const emitMerged = (streamKey: string) => {
+    failedStreams.delete(streamKey);
     const merged = new Map<string, SecurityGatepassLog>();
     for (const [k, v] of ownerMap.entries()) merged.set(k, v);
     for (const [k, v] of guardianMap.entries()) merged.set(k, v);
@@ -1659,43 +1766,45 @@ export function subscribeCloudSecurityLogs(
     isFirst = false;
   };
 
-  const unsubOwner = onSnapshot(
-    query(colRef, where('ownerUid', '==', uid), limit(500)),
-    (snapshot) => {
-      ownerMap.clear();
-      for (const d of snapshot.docs) {
-        const log = mapDoc(d);
-        ownerMap.set(log.id, log);
-      }
-      emitMerged();
-    },
-    reportSnapshotError
-  );
+  const unsubOwner = includeOwnerStream
+    ? onSnapshot(
+        query(colRef, where('ownerUid', '==', uid), limit(250)),
+        (snapshot) => {
+          ownerMap.clear();
+          for (const d of snapshot.docs) {
+            const log = mapDoc(d);
+            ownerMap.set(log.id, log);
+          }
+          emitMerged('owner');
+        },
+        (err) => handleStreamError('owner', err)
+      )
+    : () => {};
 
   const unsubGuardian = onSnapshot(
-    query(colRef, where('guardianUid', '==', uid), limit(500)),
+    query(colRef, where('guardianUid', '==', uid), limit(250)),
     (snapshot) => {
       guardianMap.clear();
       for (const d of snapshot.docs) {
         const log = mapDoc(d);
         guardianMap.set(log.id, log);
       }
-      emitMerged();
+      emitMerged('guardian');
     },
-    reportSnapshotError
+    (err) => handleStreamError('guardian', err)
   );
 
   const unsubGuardianArray = onSnapshot(
-    query(colRef, where('guardianUids', 'array-contains', uid), limit(500)),
+    query(colRef, where('guardianUids', 'array-contains', uid), limit(250)),
     (snapshot) => {
       guardianArrayMap.clear();
       for (const d of snapshot.docs) {
         const log = mapDoc(d);
         guardianArrayMap.set(log.id, log);
       }
-      emitMerged();
+      emitMerged('guardianArr');
     },
-    reportSnapshotError
+    (err) => handleStreamError('guardianArr', err)
   );
 
   return () => {
@@ -1706,7 +1815,8 @@ export function subscribeCloudSecurityLogs(
 }
 
 export async function pullLatestCloudSecurityLogs(
-  user: User
+  user: User,
+  options?: { isStaffOrAdmin?: boolean }
 ): Promise<SecurityGatepassLog[]> {
   if (!user.emailVerified) return [];
   const path = `schools/${DEFAULT_SCHOOL_ID}/securityLogs`;
@@ -1772,16 +1882,29 @@ export async function pullLatestCloudSecurityLogs(
 
     const uid = safeId(user.uid);
     const merged = new Map<string, SecurityGatepassLog>();
-    const [ownerSnap, gSnap, gArrSnap] = await Promise.all([
-      runServerFirst(query(colRef, where('ownerUid', '==', uid), limit(500))),
-      runServerFirst(query(colRef, where('guardianUid', '==', uid), limit(500))),
-      runServerFirst(query(colRef, where('guardianUids', 'array-contains', uid), limit(500))),
-    ]);
-    for (const snap of [ownerSnap, gSnap, gArrSnap]) {
-      for (const d of snap.docs) {
-        const log = mapDoc(d);
-        if (log.id) merged.set(log.id, log);
+    const queries: Promise<Awaited<ReturnType<typeof getDocs>>>[] = [
+      runServerFirst(query(colRef, where('guardianUid', '==', uid), limit(250))),
+      runServerFirst(query(colRef, where('guardianUids', 'array-contains', uid), limit(250))),
+    ];
+    if (options?.isStaffOrAdmin) {
+      queries.unshift(runServerFirst(query(colRef, where('ownerUid', '==', uid), limit(250))));
+    }
+    const settled = await Promise.allSettled(queries);
+    let anySucceeded = false;
+    let firstErr: unknown = null;
+    for (const result of settled) {
+      if (result.status === 'fulfilled') {
+        anySucceeded = true;
+        for (const d of result.value.docs) {
+          const log = mapDoc(d);
+          if (log.id) merged.set(log.id, log);
+        }
+      } else if (!firstErr) {
+        firstErr = result.reason;
       }
+    }
+    if (!anySucceeded && firstErr) {
+      throw firstErr;
     }
     return Array.from(merged.values()).sort(
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()

@@ -552,7 +552,7 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
       <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
         <h2 className="font-bold text-sm text-[#0F1E3D] flex items-center gap-2">
           <GraduationCap className="w-4 h-4 text-indigo-700" />
-          শ্রেণিভিত্তিক প্রতিষ্ঠানের অগ্রগতি (প্লে – অষ্টম শ্রেণি)
+          শ্রেণিভিত্তিক প্রতিষ্ঠানের অগ্রগতি (প্লে – দশম শ্রেণি)
         </h2>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left tabular-nums">

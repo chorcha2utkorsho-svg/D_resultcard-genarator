@@ -197,7 +197,7 @@ export const HonorCrestA4Sheet: React.FC<HonorCrestA4SheetProps> = ({
                     <div className="font-bold text-right">
                       {toBengaliNumber(playTo5RecipientsCount)} টি ক্রেস্ট
                     </div>
-                    <div>৬ষ্ঠ – ৮ম (প্রথম ৩):</div>
+                    <div>৬ষ্ঠ – ১০ম (প্রথম ৩):</div>
                     <div className="font-bold text-right">
                       {toBengaliNumber(sixTo8RecipientsCount)} টি ক্রেস্ট
                     </div>
@@ -222,7 +222,7 @@ export const HonorCrestA4Sheet: React.FC<HonorCrestA4SheetProps> = ({
           <div className="space-y-1 pt-0.5">
             <div className="flex items-center justify-between px-1">
               <div className="text-[10px] font-extrabold text-[#0F1E3D]">
-                খ-বিভাগ: ৬ষ্ঠ শ্রেণি থেকে ৮ম শ্রেণি (প্রতি শ্রেণির উত্তীর্ণ প্রথম ৩ জন)
+                খ-বিভাগ: ৬ষ্ঠ শ্রেণি থেকে ১০ম শ্রেণি (প্রতি শ্রেণির উত্তীর্ণ প্রথম ৩ জন)
               </div>
               <div className="text-[8.8px] font-semibold text-slate-700 tabular-nums">
                 {toBengaliNumber(sixTo8Groups.length)}টি শ্রেণি · নির্বাচিত{' '}

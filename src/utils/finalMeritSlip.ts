@@ -37,6 +37,8 @@ const NEXT_CLASS_MAP: Record<string, string> = {
   class_6: '৭ম শ্রেণি',
   class_7: '৮ম শ্রেণি',
   class_8: '৯ম শ্রেণি (উত্তীর্ণ)',
+  class_9: '১০ম শ্রেণি (উত্তীর্ণ)',
+  class_10: '১০ম উত্তীর্ণ (বিদায়ী / এসএসসি)',
 };
 
 export function getNextClassLabelBn(classId: string, fallbackClasses?: SchoolClass[]): string {

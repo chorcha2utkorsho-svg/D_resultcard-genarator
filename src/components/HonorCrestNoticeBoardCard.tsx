@@ -104,7 +104,7 @@ export const HonorCrestNoticeBoardCard: React.FC<HonorCrestNoticeBoardCardProps>
             সম্মাননা ক্রেস্ট প্রাপক তালিকা বর্তমানে অপ্রকাশিত রয়েছে
           </h3>
           <p className="text-xs text-slate-600 max-w-2xl">
-            প্লে থেকে ৫ম শ্রেণির উত্তীর্ণ প্রথম ৫ জন এবং ৬ষ্ঠ থেকে ৮ম শ্রেণির উত্তীর্ণ প্রথম ৩ জন শিক্ষার্থীর তালিকা পুনরায় প্রকাশ করুন।
+            প্লে থেকে ৫ম শ্রেণির উত্তীর্ণ প্রথম ৫ জন এবং ৬ষ্ঠ থেকে ১০ম শ্রেণির উত্তীর্ণ প্রথম ৩ জন শিক্ষার্থীর তালিকা পুনরায় প্রকাশ করুন।
           </p>
         </div>
         <button
@@ -238,7 +238,7 @@ export const HonorCrestNoticeBoardCard: React.FC<HonorCrestNoticeBoardCardProps>
             </div>
           </div>
           <div>
-            <div className="text-stone-500">৬ষ্ঠ – ৮ম শ্রেণি (প্রথম ৩ জন)</div>
+            <div className="text-stone-500">৬ষ্ঠ – ১০ম শ্রেণি (প্রথম ৩ জন)</div>
             <div className="text-base font-bold text-[#0F1E3D] mt-0.5">
               {toBengaliNumber(sixTo8Count)} জন শিক্ষার্থী
             </div>

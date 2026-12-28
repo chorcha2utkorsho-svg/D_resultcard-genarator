@@ -23,6 +23,8 @@ export const CLASS_1_TO_8_IDS = new Set([
   'class_6',
   'class_7',
   'class_8',
+  'class_9',
+  'class_10',
 ]);
 
 /**

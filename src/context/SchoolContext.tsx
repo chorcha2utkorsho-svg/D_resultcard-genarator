@@ -143,6 +143,7 @@ import {
   pushStaffActivityToFirestore,
   pushStaffAttendanceToFirestore,
   pushStaffLeaveToFirestore,
+  isGuardianBindingCachedLocally,
   registerGuardianSubscription,
   subscribeBootstrapGuardianSubscribersMirror,
   subscribeCloudDailyAttendance,
@@ -822,12 +823,18 @@ interface SchoolContextType {
   disconnectCloudSync: () => Promise<void>;
   syncAllPhotosToCloud: () => Promise<{ ok: boolean; pushedCount: number; pulledCount: number; message: string }>;
   registerGuardianCloudSubscription: (
-    student: Student
-  ) => Promise<{ ok: boolean; status: 'bound' | 'needs_official_init' | 'error'; error?: string }>;
+    student: Student,
+    options?: { forceRefresh?: boolean }
+  ) => Promise<{
+    ok: boolean;
+    status: 'bound' | 'needs_official_init' | 'error';
+    error?: string;
+    quotaExhausted?: boolean;
+  }>;
   authorizeScannerUid: (scannerUid: string, scannerEmail?: string) => Promise<{ ok: boolean; message: string }>;
   broadcastSecurityLogToCloud: (
     log: SecurityGatepassLog
-  ) => Promise<{ ok: boolean; guardianCount?: number; error?: string }>;
+  ) => Promise<{ ok: boolean; guardianCount?: number; error?: string; quotaExhausted?: boolean }>;
   pullCloudSecurityLogsNow: () => Promise<SecurityGatepassLog[]>;
   cloudSignupInvites: SignupInvite[];
   cloudDevicePresence: DevicePresenceRecord[];
@@ -6966,7 +6973,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCloudConnectionStatus(cloudReconnectAttemptsRef.current > 0 ? 'reconnecting' : 'connecting');
 
     const scheduleCloudReconnect = () => {
-      if (cancelled || reconnectTimer || isFirestoreWriteQuotaExhausted()) return;
+      if (cancelled || reconnectTimer) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setCloudConnectionStatus('reconnecting');
         return;
@@ -7448,7 +7455,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setCloudSyncError('Google ক্লাউড সংযোগ সাময়িক বিচ্ছিন্ন — স্বয়ংক্রিয়ভাবে পুনরায় যুক্ত হচ্ছে...');
         }
         scheduleCloudReconnect();
-      }
+      },
+      { isStaffOrAdmin: cloudPushAuthorizedRef.current === true }
     );
 
     const unsubStaffAtt = subscribeCloudStaffAttendance(
@@ -7769,16 +7777,24 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         setCloudReconnectNonce((n) => n + 1);
       } else {
-        pullLatestCloudSecurityLogs(cloudUser)
+        pullLatestCloudSecurityLogs(cloudUser, {
+          isStaffOrAdmin: cloudPushAuthorizedRef.current === true,
+        })
           .then((logs) => {
             if (!cancelled) {
               setCloudConnectionStatus('connected');
-              setCloudSyncError(null);
+              setCloudSyncError(
+                isFirestoreWriteQuotaExhausted()
+                  ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+                  : null
+              );
               mergeCloudSecurityLogsIntoState(logs);
             }
           })
-          .catch(() => {
-            scheduleCloudReconnect();
+          .catch((err) => {
+            if (!isQuotaExhaustedError(err)) {
+              scheduleCloudReconnect();
+            }
           });
         pullLatestCloudStaffAttendance(cloudUser)
           .then((recs) => {
@@ -7962,19 +7978,54 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const registerGuardianCloudSubscription = useCallback(
     async (
-      student: Student
-    ): Promise<{ ok: boolean; status: 'bound' | 'needs_official_init' | 'error'; error?: string }> => {
+      student: Student,
+      options?: { forceRefresh?: boolean }
+    ): Promise<{
+      ok: boolean;
+      status: 'bound' | 'needs_official_init' | 'error';
+      error?: string;
+      quotaExhausted?: boolean;
+    }> => {
       if (!cloudUser || !cloudUser.emailVerified) {
         return { ok: false, status: 'error', error: 'গুগল ক্লাউড সিঙ্ক যুক্ত নেই।' };
       }
-      setCloudGuardianBindingState({ status: 'binding', studentId: student.id });
-      try {
-        await registerGuardianSubscription(student, getStudentPortalId(student), cloudUser);
+      const portalId = getStudentPortalId(student);
+      const alreadyCached =
+        !options?.forceRefresh && isGuardianBindingCachedLocally(student, portalId, cloudUser.uid);
+      if (alreadyCached) {
         setCloudGuardianBindingState({ status: 'bound', studentId: student.id });
-        setCloudSyncError(null);
+        if (!isFirestoreWriteQuotaExhausted()) {
+          void registerGuardianSubscription(student, portalId, cloudUser).catch(() => {});
+        }
+        return { ok: true, status: 'bound' };
+      }
+      setCloudGuardianBindingState((prev) =>
+        prev.status === 'bound' && prev.studentId === student.id
+          ? prev
+          : { status: 'binding', studentId: student.id }
+      );
+      try {
+        await registerGuardianSubscription(student, portalId, cloudUser, options);
+        setCloudGuardianBindingState({ status: 'bound', studentId: student.id });
+        setCloudSyncError(
+          isFirestoreWriteQuotaExhausted()
+            ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+            : null
+        );
         return { ok: true, status: 'bound' };
       } catch (err: any) {
         const msg = String(err?.message || '');
+        if (isQuotaExhaustedError(err) || msg.includes('RESOURCE_EXHAUSTED') || isFirestoreWriteQuotaExhausted()) {
+          const reason =
+            'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভারে লাইভ অ্যালার্ম সচল আছে।';
+          setCloudGuardianBindingState({
+            status: 'error',
+            studentId: student.id,
+            error: reason,
+          });
+          setCloudSyncError(reason);
+          return { ok: false, status: 'error', error: reason, quotaExhausted: true };
+        }
         if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
           const reason =
             'স্কুলের অফিস স্ক্যানার ফোন থেকে প্রথমবার "Google ক্লাউড পুশ" চালু করলেই এই অভিভাবক ডিভাইস স্বয়ংক্রিয়ভাবে যুক্ত হবে।';
@@ -8006,7 +8057,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const reconnectCloudSync = useCallback(async (): Promise<void> => {
     cloudReconnectAttemptsRef.current = 0;
-    setCloudSyncError(null);
+    if (!isFirestoreWriteQuotaExhausted()) {
+      setCloudSyncError(null);
+    }
     if (!cloudUser || !cloudUser.emailVerified) {
       setCloudConnectionStatus('idle');
       return;
@@ -8014,10 +8067,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCloudConnectionStatus('reconnecting');
     setCloudReconnectNonce((n) => n + 1);
     try {
-      const logs = await pullLatestCloudSecurityLogs(cloudUser);
+      const logs = await pullLatestCloudSecurityLogs(cloudUser, {
+        isStaffOrAdmin: cloudPushAuthorizedRef.current === true,
+      });
       mergeCloudSecurityLogsIntoState(logs);
       setCloudConnectionStatus('connected');
-      setCloudSyncError(null);
+      setCloudSyncError(
+        isFirestoreWriteQuotaExhausted()
+          ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+          : null
+      );
     } catch {
       // Auto-retry effect will handle reconnect loop
     }
@@ -10314,9 +10373,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const broadcastSecurityLogToCloud = useCallback(
     async (
       log: SecurityGatepassLog
-    ): Promise<{ ok: boolean; guardianCount?: number; error?: string }> => {
+    ): Promise<{ ok: boolean; guardianCount?: number; error?: string; quotaExhausted?: boolean }> => {
       if (!cloudUser || !cloudUser.emailVerified) {
         return { ok: false, error: 'Google ক্লাউড পুশ চালু নেই।' };
+      }
+      if (isFirestoreWriteQuotaExhausted()) {
+        const quotaMsg =
+          'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভারে লাইভ অ্যালার্ম সচল আছে, তবে দূরবর্তী ক্লাউড পুশ স্থগিত।';
+        setCloudSyncError(quotaMsg);
+        return { ok: false, guardianCount: 0, error: quotaMsg, quotaExhausted: true };
       }
       const matchedStudent = latestStateRef.current.students.find(
         (s) =>
@@ -10336,12 +10401,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch (err: any) {
         console.warn('Firestore security log push warning:', err);
         const msg = err?.message || '';
-        const friendlyError =
-          msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')
-            ? `এই ফোনের Gmail (${cloudUser.email}) এখনো স্ক্যানার হিসেবে অনুমোদিত নয় — অভিভাবকের ফোনে ক্লাউড মেসেজ যায়নি।`
-            : 'Google ক্লাউডে স্ক্যান পাঠাতে সমস্যা হয়েছে।';
+        const isQuota = isQuotaExhaustedError(err) || isFirestoreWriteQuotaExhausted();
+        const friendlyError = isQuota
+          ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — দূরবর্তী ক্লাউড পুশ স্থগিত।'
+          : msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')
+          ? `এই ফোনের Gmail (${cloudUser.email}) এখনো স্ক্যানার হিসেবে অনুমোদিত নয় — অভিভাবকের ফোনে ক্লাউড মেসেজ যায়নি।`
+          : 'Google ক্লাউডে স্ক্যান পাঠাতে সমস্যা হয়েছে।';
         setCloudSyncError(friendlyError);
-        return { ok: false, error: friendlyError };
+        return { ok: false, error: friendlyError, ...(isQuota ? { quotaExhausted: true } : {}) };
       }
     },
     [cloudUser]
@@ -10350,10 +10417,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const pullCloudSecurityLogsNow = useCallback(async (): Promise<SecurityGatepassLog[]> => {
     if (!cloudUser || !cloudUser.emailVerified) return [];
     try {
-      const cloudLogs = await pullLatestCloudSecurityLogs(cloudUser);
+      const cloudLogs = await pullLatestCloudSecurityLogs(cloudUser, {
+        isStaffOrAdmin: cloudPushAuthorizedRef.current === true,
+      });
       mergeCloudSecurityLogsIntoState(cloudLogs);
       setCloudConnectionStatus('connected');
-      setCloudSyncError(null);
+      setCloudSyncError(
+        isFirestoreWriteQuotaExhausted()
+          ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
+          : null
+      );
       return cloudLogs;
     } catch {
       return [];
@@ -13420,8 +13493,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ).length;
 
     const message = serverVerified
-      ? `✓ ১ম–৮ম শ্রেণিসহ মোট ${toBengaliNumber(finalAudit.repairedStudents.length)} জন শিক্ষার্থীর ছবির ডাটাবেস সম্পর্ক যাচাই সম্পন্ন (${toBengaliNumber(class1To8WithStudentPhoto)}/${toBengaliNumber(class1To8List.length)} জন ১ম–৮ম শ্রেণির ছবি সুরক্ষিত${totalRepaired > 0 ? `, ${toBengaliNumber(totalRepaired)}টি পুনরুদ্ধার` : ''})।`
-      : `লোকাল ইনডেক্সডডিবি থেকে ছবির সম্পর্ক যাচাই সম্পন্ন (${toBengaliNumber(class1To8WithStudentPhoto)}/${toBengaliNumber(class1To8List.length)} জন ১ম–৮ম শ্রেণির ছবি)।`;
+      ? `✓ ১ম–১০ম শ্রেণিসহ মোট ${toBengaliNumber(finalAudit.repairedStudents.length)} জন শিক্ষার্থীর ছবির ডাটাবেস সম্পর্ক যাচাই সম্পন্ন (${toBengaliNumber(class1To8WithStudentPhoto)}/${toBengaliNumber(class1To8List.length)} জন ১ম–১০ম শ্রেণির ছবি সুরক্ষিত${totalRepaired > 0 ? `, ${toBengaliNumber(totalRepaired)}টি পুনরুদ্ধার` : ''})।`
+      : `লোকাল ইনডেক্সডডিবি থেকে ছবির সম্পর্ক যাচাই সম্পন্ন (${toBengaliNumber(class1To8WithStudentPhoto)}/${toBengaliNumber(class1To8List.length)} জন ১ম–১০ম শ্রেণির ছবি)।`;
 
     return {
       checkedAt: new Date().toISOString(),

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { isFirestoreWriteQuotaExhausted } from '../firebase';
 import {
   Activity,
   AlertTriangle,
@@ -283,7 +284,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
       !cloudUser?.emailVerified ||
       !student?.id ||
       (cloudGuardianBindingState.status !== 'needs_official_init' &&
-        cloudGuardianBindingState.status !== 'error')
+        cloudGuardianBindingState.status !== 'error') ||
+      isFirestoreWriteQuotaExhausted()
     ) {
       return;
     }
@@ -292,12 +294,12 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const scheduleNext = () => {
-      if (cancelled) return;
+      if (cancelled || isFirestoreWriteQuotaExhausted()) return;
       const delays = [8000, 15000, 30000];
       const delay = delays[Math.min(attempt, delays.length - 1)];
       attempt += 1;
       timer = setTimeout(() => {
-        if (cancelled) return;
+        if (cancelled || isFirestoreWriteQuotaExhausted()) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           scheduleNext();
           return;
@@ -309,7 +311,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     };
 
     const retryNow = () => {
-      if (cancelled) return;
+      if (cancelled || isFirestoreWriteQuotaExhausted()) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       attempt = 0;
@@ -346,10 +348,11 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     const heartbeatTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isFirestoreWriteQuotaExhausted()) return;
       if (cloudGuardianBindingState.status !== 'bound') {
         void registerGuardianCloudSubscription(student);
       }
-    }, 45000);
+    }, 60000);
     return () => clearInterval(heartbeatTimer);
   }, [
     cloudUser?.uid,
@@ -429,14 +432,20 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     audioHardwareStatus.audioContextState === 'running';
 
   const isCloudSignedIn = Boolean(cloudUser?.emailVerified);
+  const isCloudQuotaCooldown = isCloudSignedIn && isFirestoreWriteQuotaExhausted();
   const isCloudNeedsOfficialInit =
     isCloudSignedIn && cloudGuardianBindingState.status === 'needs_official_init';
   const isCloudBindingError =
     isCloudSignedIn && cloudGuardianBindingState.status === 'error';
   const isCloudReconnecting =
-    isCloudSignedIn && (cloudConnectionStatus === 'reconnecting' || cloudConnectionStatus === 'error');
+    isCloudSignedIn &&
+    !isCloudQuotaCooldown &&
+    (cloudConnectionStatus === 'reconnecting' || cloudConnectionStatus === 'error');
   const isCloudActive =
-    isCloudSignedIn && !isCloudNeedsOfficialInit && !isCloudBindingError && !isCloudReconnecting;
+    isCloudSignedIn &&
+    !isCloudNeedsOfficialInit &&
+    (!isCloudBindingError || isCloudQuotaCooldown) &&
+    !isCloudReconnecting;
 
   const isServerSyncConnected =
     realtimeSyncHealth === 'verified_ws' ||
@@ -1834,6 +1843,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                         ? 'অভিভাবক ডিভাইস যুক্ত হচ্ছে...'
                         : isCloudNeedsOfficialInit
                         ? 'অফিস স্ক্যানারে ক্লাউড পুশ বাকি'
+                        : isCloudQuotaCooldown
+                        ? 'Gmail যুক্ত • আজকের ক্লাউড কোটা পূর্ণ'
                         : isCloudBindingError
                         ? 'ডিভাইস যুক্ত ত্রুটি (পুনঃচেষ্টা চলছে)'
                         : isCloudReconnecting

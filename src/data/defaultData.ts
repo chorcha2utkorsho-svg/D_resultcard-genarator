@@ -15,6 +15,7 @@ import {
   LibraryMaterial,
 } from '../types';
 import bundledStudents from './bundledStudents.json';
+import { DEFAULT_CLASS_9_AND_10 } from '../utils/classSubjectsNormalize';
 
 export const DEFAULT_SCHOOL_INFO: SchoolInfo = {
   name: 'ডি-লিকন মডেল একাডেমী',
@@ -189,6 +190,7 @@ export const DEFAULT_CLASSES: SchoolClass[] = [
       { id: 'sub_8_rel', nameBn: 'ধর্ম ও নৈতিক শিক্ষা', classId: 'class_8', fullMarks: 100, hasMonthlyExam: true },
     ],
   },
+  ...DEFAULT_CLASS_9_AND_10,
 ];
 
 export const INITIAL_STUDENTS: Student[] = Array.isArray(bundledStudents)

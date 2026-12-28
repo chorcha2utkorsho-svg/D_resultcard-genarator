@@ -30,7 +30,7 @@ const PLAY_TO_5_IDS = new Set([
   'class_5',
 ]);
 
-const SIX_TO_8_IDS = new Set(['class_6', 'class_7', 'class_8']);
+const SIX_TO_8_IDS = new Set(['class_6', 'class_7', 'class_8', 'class_9', 'class_10']);
 
 export function resolveClassHonorCrestTier(cls: SchoolClass): {
   tier: HonorCrestTierKey;
@@ -47,7 +47,7 @@ export function resolveClassHonorCrestTier(cls: SchoolClass): {
     if (order >= 0 && order <= 5) {
       return { tier: 'play_to_5', maxSlots: 5 };
     }
-    if (order >= 6 && order <= 8) {
+    if (order >= 6 && order <= 10) {
       return { tier: 'six_to_eight', maxSlots: 3 };
     }
   }
@@ -205,7 +205,7 @@ export function buildDefaultHonorCrestNotice(params: {
     noticeTitleBn: `সম্মাননা ক্রেস্ট উপহার প্রাপক মেধাবী শিক্ষার্থীর চূড়ান্ত তালিকা — ${toBengaliNumber(params.academicYear || '২০২৬')}`,
     ceremonyDateNoteBn: 'পুরস্কার ও সম্মাননা ক্রেস্ট বিতরণ অনুষ্ঠান — বিদ্যালয় মিলনায়তন',
     noticeBodyBn:
-      'বিদ্যালয়ের সম্মানিত অভিভাবক, শিক্ষক ও সকল শিক্ষার্থীর অবগতির জন্য জানানো যাচ্ছে যে, প্লে থেকে পঞ্চম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৫ জন এবং ষষ্ঠ থেকে অষ্টম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৩ জন মেধাবী শিক্ষার্থীকে বিদ্যালয়ের পক্ষ থেকে বিশেষ “সম্মাননা ক্রেস্ট” উপহার প্রদান করা হবে।',
+      'বিদ্যালয়ের সম্মানিত অভিভাবক, শিক্ষক ও সকল শিক্ষার্থীর অবগতির জন্য জানানো যাচ্ছে যে, প্লে থেকে পঞ্চম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৫ জন এবং ষষ্ঠ থেকে দশম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৩ জন মেধাবী শিক্ষার্থীকে বিদ্যালয়ের পক্ষ থেকে বিশেষ “সম্মাননা ক্রেস্ট” উপহার প্রদান করা হবে।',
     totalRecipients,
     groups,
     publishedAt: new Date().toISOString(),

@@ -45,7 +45,7 @@ export const HonorCrestNoticeGenerator: React.FC<HonorCrestNoticeGeneratorProps>
   );
   const [noticeBodyBn, setNoticeBodyBn] = useState<string>(
     existingNotice?.noticeBodyBn ||
-      'বিদ্যালয়ের সম্মানিত অভিভাবক, শিক্ষক ও সকল শিক্ষার্থীর অবগতির জন্য জানানো যাচ্ছে যে, প্লে থেকে পঞ্চম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৫ জন এবং ষষ্ঠ থেকে অষ্টম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৩ জন মেধাবী শিক্ষার্থীকে বিদ্যালয়ের পক্ষ থেকে বিশেষ “সম্মাননা ক্রেস্ট” উপহার প্রদান করা হবে।'
+      'বিদ্যালয়ের সম্মানিত অভিভাবক, শিক্ষক ও সকল শিক্ষার্থীর অবগতির জন্য জানানো যাচ্ছে যে, প্লে থেকে পঞ্চম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৫ জন এবং ষষ্ঠ থেকে দশম শ্রেণি পর্যন্ত প্রতিটি শ্রেণিতে উত্তীর্ণ প্রথম ৩ জন মেধাবী শিক্ষার্থীকে বিদ্যালয়ের পক্ষ থেকে বিশেষ “সম্মাননা ক্রেস্ট” উপহার প্রদান করা হবে।'
   );
   const [isPublishing, setIsPublishing] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -181,7 +181,7 @@ export const HonorCrestNoticeGenerator: React.FC<HonorCrestNoticeGeneratorProps>
               সম্মাননা ক্রেস্ট উপহার প্রাপক তালিকা ও নোটিশ বোর্ড প্রকাশনা
             </h2>
             <p className="text-xs text-slate-600">
-              প্লে থেকে ৫ম শ্রেণি পর্যন্ত উত্তীর্ণ প্রথম ৫ জন এবং ৬ষ্ঠ থেকে ৮ম শ্রেণি পর্যন্ত উত্তীর্ণ প্রথম ৩ জন শিক্ষার্থীর স্বয়ংক্রিয় তালিকা ১ পাতার A4 নোটিশ হিসেবে তৈরি করুন।
+              প্লে থেকে ৫ম শ্রেণি পর্যন্ত উত্তীর্ণ প্রথম ৫ জন এবং ৬ষ্ঠ থেকে ১০ম শ্রেণি পর্যন্ত উত্তীর্ণ প্রথম ৩ জন শিক্ষার্থীর স্বয়ংক্রিয় তালিকা ১ পাতার A4 নোটিশ হিসেবে তৈরি করুন।
             </p>
           </div>
 
@@ -262,7 +262,7 @@ export const HonorCrestNoticeGenerator: React.FC<HonorCrestNoticeGeneratorProps>
             </div>
           </div>
           <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
-            <div className="text-slate-500">৬ষ্ঠ – ৮ম শ্রেণি (প্রথম ৩)</div>
+            <div className="text-slate-500">৬ষ্ঠ – ১০ম শ্রেণি (প্রথম ৩)</div>
             <div className="text-lg font-bold text-[#0F1E3D] mt-0.5">
               {toBengaliNumber(sixTo8Count)} জন
             </div>

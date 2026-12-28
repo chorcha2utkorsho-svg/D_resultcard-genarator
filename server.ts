@@ -2750,7 +2750,7 @@ async function startServer() {
       };
     });
 
-    const class1To8Ids = new Set(['class_1', 'class_2', 'class_3', 'class_4', 'class_5', 'class_6', 'class_7', 'class_8']);
+    const class1To8Ids = new Set(['class_1', 'class_2', 'class_3', 'class_4', 'class_5', 'class_6', 'class_7', 'class_8', 'class_9', 'class_10']);
     const class1To8List = activeList.filter((s: any) => class1To8Ids.has(s.classId));
 
     return {

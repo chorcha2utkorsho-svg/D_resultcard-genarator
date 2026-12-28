@@ -24,11 +24,13 @@ export const NEXT_CLASS_ID_MAP: Record<string, string> = {
   class_5: 'class_6',
   class_6: 'class_7',
   class_7: 'class_8',
-  class_8: 'graduated',
+  class_8: 'class_9',
+  class_9: 'class_10',
+  class_10: 'graduated',
 };
 
 export const GRADUATED_CLASS_ID = 'graduated';
-export const GRADUATED_CLASS_LABEL_BN = '৮ম উত্তীর্ণ (বিদায়ী / ৯ম শ্রেণি)';
+export const GRADUATED_CLASS_LABEL_BN = '১০ম উত্তীর্ণ (বিদায়ী / এসএসসি)';
 
 export function getNextAcademicYearBn(yearBn?: string): string {
   const norm = normalizeAcademicYearKey(yearBn || '২০২৬') || '২০২৬';
@@ -55,8 +57,21 @@ export function resolveClassIdFromLabel(
 ): string | null {
   const clean = (labelBn || '').trim().replace(/\s+/g, '');
   if (!clean) return null;
-  if (clean.includes('বিদায়ী') || clean.includes('৯ম') || clean.includes('উত্তীর্ণ')) {
+  if (
+    clean.includes('বিদায়ী') ||
+    clean.includes('বিদায়') ||
+    clean.includes('এসএসসি') ||
+    clean.toLowerCase().includes('ssc') ||
+    clean.includes('১০মউত্তীর্ণ') ||
+    clean.includes('দশমউত্তীর্ণ')
+  ) {
     return GRADUATED_CLASS_ID;
+  }
+  if (clean.includes('৯ম') || clean.includes('নবম')) {
+    return classes.find((c) => c.id === 'class_9')?.id || 'class_9';
+  }
+  if (clean.includes('১০ম') || clean.includes('দশম')) {
+    return classes.find((c) => c.id === 'class_10')?.id || 'class_10';
   }
   for (const cls of classes) {
     const cClean = (cls.nameBn || '').trim().replace(/\s+/g, '');

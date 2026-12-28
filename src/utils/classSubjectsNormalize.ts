@@ -26,9 +26,46 @@ import { SchoolClass, StudentExamRecord } from '../types';
  *   10. আইসিটি (sub_7_ict, 50)
  *   Remove sub_7_health ("স্বাস্থ্য সুরক্ষা") if present.
  */
+export const DEFAULT_CLASS_9_AND_10: SchoolClass[] = [
+  {
+    id: 'class_9',
+    nameBn: '৯ম শ্রেণি',
+    nameEn: 'Class 9',
+    numericOrder: 9,
+    defaultSubjects: [
+      { id: 'sub_9_bn', nameBn: 'বাংলা ১ম পত্র', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_bn2', nameBn: 'বাংলা ২য় পত্র', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_en', nameBn: 'ইংরেজী ১ম পত্র', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_en2', nameBn: 'ইংরেজী ২য় পত্র', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_math', nameBn: 'গণিত', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_sci', nameBn: 'বিজ্ঞান', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_bgs', nameBn: 'বাংলাদেশ ও বিশ্ব পরিচয়', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_rel', nameBn: 'ধর্ম ও নৈতিক শিক্ষা', classId: 'class_9', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_9_ict', nameBn: 'তথ্য ও যোগাযোগ প্রযুক্তি', classId: 'class_9', fullMarks: 50, hasMonthlyExam: true },
+    ],
+  },
+  {
+    id: 'class_10',
+    nameBn: '১০ম শ্রেণি',
+    nameEn: 'Class 10',
+    numericOrder: 10,
+    defaultSubjects: [
+      { id: 'sub_10_bn', nameBn: 'বাংলা ১ম পত্র', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_bn2', nameBn: 'বাংলা ২য় পত্র', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_en', nameBn: 'ইংরেজী ১ম পত্র', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_en2', nameBn: 'ইংরেজী ২য় পত্র', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_math', nameBn: 'গণিত', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_sci', nameBn: 'বিজ্ঞান', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_bgs', nameBn: 'বাংলাদেশ ও বিশ্ব পরিচয়', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_rel', nameBn: 'ধর্ম ও নৈতিক শিক্ষা', classId: 'class_10', fullMarks: 100, hasMonthlyExam: true },
+      { id: 'sub_10_ict', nameBn: 'তথ্য ও যোগাযোগ প্রযুক্তি', classId: 'class_10', fullMarks: 50, hasMonthlyExam: true },
+    ],
+  },
+];
+
 export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): SchoolClass[] {
   if (!Array.isArray(classesList)) return [];
-  return classesList
+  const normalized = classesList
     .filter((cls) => {
       if (!cls) return false;
       const id = String(cls.id || '').trim().toLowerCase();
@@ -698,6 +735,27 @@ export function normalizeSchoolClassesSubjects(classesList: SchoolClass[]): Scho
 
       return changed ? { ...cls, defaultSubjects: nextSubjects } : cls;
     });
+
+  if (normalized.length > 0) {
+    let addedSecondary = false;
+    for (const secCls of DEFAULT_CLASS_9_AND_10) {
+      const exists = normalized.some(
+        (c) => c.id === secCls.id || c.numericOrder === secCls.numericOrder
+      );
+      if (!exists) {
+        normalized.push({
+          ...secCls,
+          defaultSubjects: secCls.defaultSubjects.map((s) => ({ ...s })),
+        });
+        addedSecondary = true;
+      }
+    }
+    if (addedSecondary) {
+      normalized.sort((a, b) => (a.numericOrder ?? 99) - (b.numericOrder ?? 99));
+    }
+  }
+
+  return normalized;
 }
 
 /**

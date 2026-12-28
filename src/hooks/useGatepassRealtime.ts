@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isFirestoreWriteQuotaExhausted } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { DailyAttendanceRecord, PortalRole, SecurityGatepassLog, StaffAccount, StaffAttendanceRecord } from '../types';
 import { getStudentPortalId } from '../utils/bengali';
@@ -1543,7 +1544,8 @@ export function useGatepassRealtime({
     pollTimer = setInterval(() => {
       const now = Date.now();
       if (staticHostDetected) {
-        if (now - lastCloudCatchupTick >= 20000) {
+        const catchupIntervalMs = isFirestoreWriteQuotaExhausted() ? 60000 : 25000;
+        if (now - lastCloudCatchupTick >= catchupIntervalMs) {
           lastCloudCatchupTick = now;
           void pullCloudSecurityLogsNowRef.current();
         }

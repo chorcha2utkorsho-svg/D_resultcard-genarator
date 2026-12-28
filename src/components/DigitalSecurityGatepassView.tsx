@@ -325,7 +325,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     verifiedAt: string;
     logPayload?: SecurityGatepassLog;
     viaCloudOnly?: boolean;
-    syncError?: 'auth_redirect' | 'static_host' | 'network_error' | 'cloud_permission_denied' | null;
+    syncError?: 'auth_redirect' | 'static_host' | 'network_error' | 'cloud_permission_denied' | 'cloud_quota_exhausted' | null;
     isSending?: boolean;
     guardianPhone?: string;
     smsBody?: string;
@@ -842,7 +842,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     broadcastLocalGatepassScan(newLogRecord);
 
     // 2c. Broadcast to central server (WebSocket + SSE push + authoritative main-DB attendance record) + Cloud Firestore
-    const cloudPushPromise: Promise<{ ok: boolean; guardianCount?: number; error?: string }> =
+    const cloudPushPromise: Promise<{ ok: boolean; guardianCount?: number; error?: string; quotaExhausted?: boolean }> =
       broadcastSecurityLogToCloud(newLogRecord).catch(() => ({
         ok: false,
         guardianCount: 0,
@@ -919,11 +919,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             body: JSON.stringify({ log: newLogRecord }),
           }),
           attempt === 0 ? mirrorScanToSiblingOrigin() : Promise.resolve(0),
-          attempt === 0 ? cloudPushPromise : Promise.resolve({ ok: false, guardianCount: 0 } as { ok: boolean; guardianCount?: number; error?: string }),
+          attempt === 0 ? cloudPushPromise : Promise.resolve({ ok: false, guardianCount: 0 } as { ok: boolean; guardianCount?: number; error?: string; quotaExhausted?: boolean }),
         ]);
         const parsed = await parseJsonApiResponse<any>(res);
         const cloudGuardianCount = cloudRes.ok ? (cloudRes.guardianCount || 0) : 0;
-        const cloudDenied = Boolean(cloudUser?.emailVerified && !cloudRes.ok);
+        const cloudQuotaFull = Boolean(cloudRes.quotaExhausted);
+        const cloudDenied = Boolean(cloudUser?.emailVerified && !cloudRes.ok && !cloudQuotaFull);
 
         if (parsed.staticHostNoBackend) {
           const deliveredAny = Math.max(mirrorDelivered, cloudGuardianCount);
@@ -935,7 +936,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             verifiedAt: nowIso,
             logPayload: newLogRecord,
             viaCloudOnly: cloudRes.ok,
-            syncError: cloudDenied
+            syncError: cloudQuotaFull
+              ? 'cloud_quota_exhausted'
+              : cloudDenied
               ? 'cloud_permission_denied'
               : cloudRes.ok || mirrorDelivered > 0
               ? null
@@ -965,7 +968,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             serverHost: currentServerHost,
             verifiedAt: nowIso,
             logPayload: newLogRecord,
-            syncError: cloudDenied
+            syncError: cloudQuotaFull
+              ? 'cloud_quota_exhausted'
+              : cloudDenied
               ? 'cloud_permission_denied'
               : cloudRes.ok || mirrorDelivered > 0
               ? null
@@ -1020,7 +1025,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
             serverHost: currentServerHost,
             verifiedAt: nowIso,
             logPayload: newLogRecord,
-            syncError: cloudDenied
+            syncError: cloudQuotaFull
+              ? 'cloud_quota_exhausted'
+              : cloudDenied
               ? 'cloud_permission_denied'
               : cloudRes.ok || mirrorDelivered > 0
               ? null
@@ -1059,7 +1066,12 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
           serverInstanceId: typeof data?.serverInstanceId === 'string' ? data.serverInstanceId : undefined,
           verifiedAt: nowIso,
           logPayload: data?.log || newLogRecord,
-          syncError: cloudDenied && totalDelivered === 0 ? 'cloud_permission_denied' : null,
+          syncError:
+            cloudQuotaFull && totalDelivered === 0
+              ? 'cloud_quota_exhausted'
+              : cloudDenied && totalDelivered === 0
+              ? 'cloud_permission_denied'
+              : null,
           isSending: false,
           guardianPhone: prev?.guardianPhone ?? (validGuardianPhoneRaw ? guardianPhone : ''),
           smsBody: prev?.smsBody ?? gateSmsBody,
@@ -1087,7 +1099,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         }
         const cloudRes = await cloudPushPromise;
         const cloudGuardianCount = cloudRes.ok ? (cloudRes.guardianCount || 0) : 0;
-        const cloudDenied = Boolean(cloudUser?.emailVerified && !cloudRes.ok);
+        const cloudQuotaFull = Boolean(cloudRes.quotaExhausted);
+        const cloudDenied = Boolean(cloudUser?.emailVerified && !cloudRes.ok && !cloudQuotaFull);
         setLastScanDispatchInfo((prev) => ({
           ...(prev || {}),
           student,
@@ -1095,7 +1108,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
           serverHost: currentServerHost,
           verifiedAt: nowIso,
           logPayload: newLogRecord,
-          syncError: cloudDenied
+          syncError: cloudQuotaFull
+            ? 'cloud_quota_exhausted'
+            : cloudDenied
             ? 'cloud_permission_denied'
             : cloudRes.ok
             ? null
@@ -3494,6 +3509,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                         >
                           {lastScanDispatchInfo.isSending
                             ? `⏳ ${lastScanDispatchInfo.student.nameBn}-এর এলার্ম সার্ভারে পাঠানো হচ্ছে...`
+                            : lastScanDispatchInfo.syncError === 'cloud_quota_exhausted'
+                            ? `⚠ আজকের Firebase ক্লাউড কোটা পূর্ণ — দূরবর্তী অ্যাপে ক্লাউড পুশ স্থগিত (রিসেট হলে চালু হবে)`
                             : lastScanDispatchInfo.syncError === 'cloud_permission_denied'
                             ? `⚠ এই ফোনের Gmail (${cloudUser?.email}) অনুমোদিত স্ক্যানার নয় — ক্লাউড মেসেজ যায়নি!`
                             : lastScanDispatchInfo.syncError === 'static_host'
@@ -4390,6 +4407,15 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                               </div>
                               <div className="text-[11px] text-rose-100">
                                 এই ব্রাউজারে সেশন যাচাই বাকি থাকায় অভিভাবক ফোনে এলার্ম যায়নি। নিচের "পেজ রিলোড করুন" বাটনে ক্লিক করে আবার স্ক্যান করুন।
+                              </div>
+                            </>
+                          ) : lastScanDispatchInfo.syncError === 'cloud_quota_exhausted' ? (
+                            <>
+                              <div className="font-bold text-amber-200">
+                                ⚠ আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে — {lastScanDispatchInfo.student.nameBn}-এর দূরবর্তী ক্লাউড অ্যালার্ম পাঠানো যায়নি!
+                              </div>
+                              <div className="text-[11px] text-rose-100">
+                                লোকাল সার্ভারে সংযুক্ত ফোনে অ্যালার্ম সচল রয়েছে। দূরবর্তী অভিভাবকের জন্য নিচে থেকে SMS/WhatsApp পাঠান বা কোটা রিসেট/আপগ্রেড করুন।
                               </div>
                             </>
                           ) : lastScanDispatchInfo.syncError === 'cloud_permission_denied' ? (

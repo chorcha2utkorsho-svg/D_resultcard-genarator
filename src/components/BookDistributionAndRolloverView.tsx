@@ -719,7 +719,7 @@ export const BookDistributionAndRolloverView: React.FC<
                         className="flex-1 text-left px-2.5 py-2 min-w-0 cursor-pointer"
                       >
                         <div className="text-xs font-bold truncate">
-                          {cls.isGraduated ? '৮ম উত্তীর্ণ' : cls.nameBn}
+                          {cls.isGraduated ? '১০ম উত্তীর্ণ' : cls.nameBn}
                         </div>
                         <div
                           className={`text-[10px] font-semibold tabular-nums ${
@@ -1322,7 +1322,7 @@ export const BookDistributionAndRolloverView: React.FC<
                 <p className="text-xs text-emerald-900">
                   {toBengaliNumber(transition.totalStudents)} জন শিক্ষার্থীকে {transition.sourceYear} শিক্ষাবর্ষ থেকে{' '}
                   <strong>{transition.targetYear}</strong> শিক্ষাবর্ষে উন্নীত করা হয়েছে ({toBengaliNumber(transition.promotedCount)} জন উত্তীর্ণ,{' '}
-                  {toBengaliNumber(transition.graduatedCount)} জন ৮ম উত্তীর্ণ/বিদায়ী)।{' '}
+                  {toBengaliNumber(transition.graduatedCount)} জন ১০ম উত্তীর্ণ/বিদায়ী)।{' '}
                   {transition.promotedBy ? `বাস্তবায়নকারী: ${transition.promotedBy}।` : ''}
                 </p>
                 <p className="text-[11px] text-emerald-800">
@@ -1448,7 +1448,7 @@ export const BookDistributionAndRolloverView: React.FC<
                   </div>
                 </div>
                 <div className="bg-white rounded-xl border border-indigo-200 px-3 py-2">
-                  <div className="text-[11px] font-semibold text-indigo-800">৮ম উত্তীর্ণ (বিদায়ী)</div>
+                  <div className="text-[11px] font-semibold text-indigo-800">১০ম উত্তীর্ণ (বিদায়ী)</div>
                   <div className="text-base font-bold text-indigo-950">
                     {toBengaliNumber(planSummary.graduated)} জন
                   </div>

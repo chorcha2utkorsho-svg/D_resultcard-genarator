@@ -16,10 +16,17 @@ import {
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
-import { toBengaliNumber, toBengaliRoll, getStudentPortalId } from '../utils/bengali';
+import {
+  toBengaliNumber,
+  toBengaliRoll,
+  getStudentPortalId,
+  toBengaliOrdinal,
+  normalizeBengaliDigits,
+} from '../utils/bengali';
 import { getDhakaTodayIso, isPrincipalAccount } from '../utils/staffDesignations';
 import { isValidStaffImageRef } from '../utils/staffProfile';
 import { exportElementToPDF } from '../utils/pdfExport';
+import { AcademicSessionPromotionItem } from '../types';
 import {
   CONDUCT_OPTIONS_BN,
   IssuedStudentCertificateRecord,
@@ -46,6 +53,7 @@ interface StudentCertificateGeneratorViewProps {
 
 type EditorSection = 'certificate' | 'student' | 'body';
 type WorkspaceTab = 'builder' | 'history';
+type StudentSourceMode = 'current' | 'previous' | 'manual';
 
 export const StudentCertificateGeneratorView: React.FC<StudentCertificateGeneratorViewProps> = ({
   initialStudentId,
@@ -80,11 +88,121 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
 
   const defaultPrincipalName = principalAccount?.nameBn?.trim() || 'মিতু আক্তার';
   const activeAcademicYear = schoolInfo.activeAcademicYear || String(new Date().getFullYear());
+  const activeYearEn = normalizeBengaliDigits(activeAcademicYear);
+  const currentSessionYearBn = toBengaliNumber(activeAcademicYear);
   const schoolName = schoolInfo.name || 'ডি-লিকন মডেল একাডেমী';
+  const sessionTransition = schoolInfo.academicSessionTransition || null;
+
+  const transitionByStudentId = useMemo(() => {
+    const map = new Map<string, AcademicSessionPromotionItem>();
+    if (sessionTransition?.items?.length) {
+      for (const item of sessionTransition.items) {
+        if (item?.studentId) map.set(item.studentId, item);
+      }
+    }
+    return map;
+  }, [sessionTransition]);
+
+  const previousSessionYearRaw = useMemo(() => {
+    if (sessionTransition?.sourceYear?.trim()) return sessionTransition.sourceYear.trim();
+    const slipYears = Object.values(finalMeritSlips)
+      .map((sl) => (sl.academicYear || '').trim())
+      .filter((yr) => yr && normalizeBengaliDigits(yr) !== activeYearEn);
+    if (slipYears.length > 0) {
+      slipYears.sort((a, b) => normalizeBengaliDigits(b).localeCompare(normalizeBengaliDigits(a)));
+      return slipYears[0];
+    }
+    const studentOldYears = students
+      .map((st) => (st.academicYear || '').trim())
+      .filter((yr) => yr && normalizeBengaliDigits(yr) !== activeYearEn);
+    if (studentOldYears.length > 0) {
+      studentOldYears.sort((a, b) => normalizeBengaliDigits(b).localeCompare(normalizeBengaliDigits(a)));
+      return studentOldYears[0];
+    }
+    const numericActive = parseInt(activeYearEn, 10);
+    if (Number.isFinite(numericActive) && numericActive > 2000) {
+      return toBengaliNumber(numericActive - 1);
+    }
+    return '২০২৬';
+  }, [sessionTransition, finalMeritSlips, students, activeYearEn]);
+
+  const previousSessionYearBn = toBengaliNumber(previousSessionYearRaw);
+  const previousSessionYearEn = normalizeBengaliDigits(previousSessionYearRaw);
+
+  const previousSessionLookup = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        classId: string;
+        section: string;
+        roll: number;
+        year: string;
+        source: 'transition' | 'merit_slip' | 'student_year';
+        transition?: AcademicSessionPromotionItem;
+        nextClassNameBn?: string;
+      }
+    >();
+
+    // Priority 1: Rollover snapshot (exact pre-promotion class, section & roll)
+    for (const [studentId, item] of transitionByStudentId.entries()) {
+      map.set(studentId, {
+        classId: item.fromClassId,
+        section: item.fromSection || 'ক',
+        roll: item.fromRoll,
+        year: sessionTransition?.sourceYear || previousSessionYearRaw,
+        source: 'transition',
+        transition: item,
+        nextClassNameBn: item.graduated ? '' : classMap.get(item.toClassId)?.nameBn || '',
+      });
+    }
+
+    // Priority 2: Merit slips from previous session year
+    for (const slip of Object.values(finalMeritSlips)) {
+      if (!slip?.studentId || map.has(slip.studentId)) continue;
+      if (normalizeBengaliDigits(slip.academicYear) !== previousSessionYearEn) continue;
+      const st = students.find((s) => s.id === slip.studentId);
+      if (!st) continue;
+      map.set(slip.studentId, {
+        classId: slip.classId || st.classId,
+        section: slip.section || st.section || 'ক',
+        roll: st.roll,
+        year: slip.academicYear || previousSessionYearRaw,
+        source: 'merit_slip',
+        nextClassNameBn: slip.nextClassNameBn || '',
+      });
+    }
+
+    // Priority 3: Students still stamped with the previous academic year
+    for (const st of students) {
+      if (map.has(st.id)) continue;
+      if (normalizeBengaliDigits(st.academicYear) === previousSessionYearEn) {
+        map.set(st.id, {
+          classId: st.classId,
+          section: st.section || 'ক',
+          roll: st.roll,
+          year: st.academicYear || previousSessionYearRaw,
+          source: 'student_year',
+        });
+      }
+    }
+
+    return map;
+  }, [
+    transitionByStudentId,
+    finalMeritSlips,
+    students,
+    classMap,
+    sessionTransition?.sourceYear,
+    previousSessionYearRaw,
+    previousSessionYearEn,
+  ]);
+
+  const previousSessionCount = previousSessionLookup.size;
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('builder');
   const [editorSection, setEditorSection] = useState<EditorSection>('certificate');
   const [certificateType, setCertificateType] = useState<StudentCertificateType>(initialType);
+  const [sourceMode, setSourceMode] = useState<StudentSourceMode>('current');
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [historySearch, setHistorySearch] = useState<string>('');
@@ -116,51 +234,77 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
   const previewViewportRef = useRef<HTMLDivElement | null>(null);
   const printSheetRef = useRef<HTMLDivElement | null>(null);
 
-  const selectedStudent = useMemo(
-    () => students.find((s) => s.id === selectedStudentId) || initialStudent || null,
-    [students, selectedStudentId, initialStudent]
-  );
+  const selectedStudent = useMemo(() => {
+    if (sourceMode === 'manual') return null;
+    return students.find((s) => s.id === selectedStudentId) || initialStudent || null;
+  }, [sourceMode, students, selectedStudentId, initialStudent]);
+
+  const selectedStudentPrevInfo = useMemo(() => {
+    if (!selectedStudent) return null;
+    return previousSessionLookup.get(selectedStudent.id) || null;
+  }, [selectedStudent, previousSessionLookup]);
 
   useEffect(() => {
+    if (sourceMode === 'manual') return;
     if (!selectedStudentId && initialStudent?.id) {
       setSelectedStudentId(initialStudent.id);
     }
-  }, [selectedStudentId, initialStudent]);
+  }, [sourceMode, selectedStudentId, initialStudent]);
 
   useEffect(() => {
     if (initialStudentId && students.some((s) => s.id === initialStudentId)) {
+      setSourceMode('current');
       setSelectedStudentId(initialStudentId);
       setIsBodyCustomized(false);
     }
   }, [initialStudentId, students]);
 
+  const usePreviousSessionFields = sourceMode === 'previous';
+
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...students]
       .filter((s) => {
-        if (selectedClassFilter !== 'all' && s.classId !== selectedClassFilter) return false;
+        const prev = previousSessionLookup.get(s.id);
+        if (usePreviousSessionFields && !prev) return false;
+        const effectiveClassId = usePreviousSessionFields && prev ? prev.classId : s.classId;
+        if (selectedClassFilter !== 'all' && effectiveClassId !== selectedClassFilter) return false;
         if (!q) return true;
         const portalId = getStudentPortalId(s).toLowerCase();
-        const rollStr = String(s.roll || '');
-        const rollBn = toBengaliRoll(s.roll || 0);
+        const curRollStr = String(s.roll || '');
+        const curRollBn = toBengaliRoll(s.roll || 0);
+        const prevRollStr = prev ? String(prev.roll || '') : '';
+        const prevRollBn = prev ? toBengaliRoll(prev.roll || 0) : '';
         return (
           (s.nameBn || '').toLowerCase().includes(q) ||
           (s.nameEn || '').toLowerCase().includes(q) ||
           (s.fatherNameBn || s.fatherName || '').toLowerCase().includes(q) ||
+          (s.motherNameBn || s.motherName || '').toLowerCase().includes(q) ||
           (s.guardianPhone || '').toLowerCase().includes(q) ||
           portalId.includes(q) ||
-          rollStr.includes(q) ||
-          rollBn.includes(q)
+          curRollStr.includes(q) ||
+          curRollBn.includes(q) ||
+          (prevRollStr && prevRollStr.includes(q)) ||
+          (prevRollBn && prevRollBn.includes(q))
         );
       })
       .sort((a, b) => {
-        const clsA = classMap.get(a.classId)?.numericOrder ?? 999;
-        const clsB = classMap.get(b.classId)?.numericOrder ?? 999;
+        const prevA = previousSessionLookup.get(a.id);
+        const prevB = previousSessionLookup.get(b.id);
+        const clsIdA = usePreviousSessionFields && prevA ? prevA.classId : a.classId;
+        const clsIdB = usePreviousSessionFields && prevB ? prevB.classId : b.classId;
+        const secA = usePreviousSessionFields && prevA ? prevA.section : a.section;
+        const secB = usePreviousSessionFields && prevB ? prevB.section : b.section;
+        const rollA = usePreviousSessionFields && prevA ? prevA.roll : a.roll;
+        const rollB = usePreviousSessionFields && prevB ? prevB.roll : b.roll;
+
+        const clsA = classMap.get(clsIdA)?.numericOrder ?? 999;
+        const clsB = classMap.get(clsIdB)?.numericOrder ?? 999;
         if (clsA !== clsB) return clsA - clsB;
-        if (a.section !== b.section) return (a.section || '').localeCompare(b.section || '');
-        return (a.roll || 0) - (b.roll || 0);
+        if (secA !== secB) return (secA || '').localeCompare(secB || '');
+        return (rollA || 0) - (rollB || 0);
       });
-  }, [students, selectedClassFilter, searchQuery, classMap]);
+  }, [students, selectedClassFilter, searchQuery, classMap, previousSessionLookup, usePreviousSessionFields]);
 
   const selectedDueSummary = useMemo(() => {
     if (!selectedStudent) return null;
@@ -219,13 +363,77 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
   const buildFieldsForStudent = (
     student: NonNullable<typeof selectedStudent>,
     type: StudentCertificateType,
-    hist: IssuedStudentCertificateRecord[]
-  ): StudentCertificateFormFields =>
-    buildStudentCertificateDefaults({
-      student,
-      schoolClass: classMap.get(student.classId),
+    hist: IssuedStudentCertificateRecord[],
+    preferPreviousSession = false
+  ): StudentCertificateFormFields => {
+    const prev = preferPreviousSession ? previousSessionLookup.get(student.id) || null : null;
+    const trans = prev?.transition || null;
+    const targetYear =
+      preferPreviousSession && prev?.year
+        ? prev.year
+        : student.academicYear || activeAcademicYear;
+    const targetClassId = prev?.classId || student.classId;
+    const targetSection = prev?.section || student.section || 'ক';
+    const targetRoll = prev?.roll ?? student.roll;
+
+    const slip =
+      finalMeritSlips[`${student.id}_${targetYear}`] ||
+      finalMeritSlips[`${student.id}_${normalizeBengaliDigits(targetYear)}`] ||
+      Object.values(finalMeritSlips)
+        .filter((sl) => sl.studentId === student.id)
+        .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0] ||
+      null;
+
+    let computedExamTitle = latestResultLookup.examTitle;
+    let computedResultLabel = latestResultLookup.resultLabel;
+
+    if (preferPreviousSession && prev) {
+      const termCandidate = [...examTerms].reverse();
+      let foundPrevResult = '';
+      for (const term of termCandidate) {
+        try {
+          const results = getCalculatedResultsForClass(
+            targetClassId,
+            targetSection,
+            term.id,
+            targetYear
+          );
+          const match = results.find((r) => r.student.id === student.id && r.hasAnyMarks);
+          if (match) {
+            const gpaText = match.gpa > 0 ? `জিপিএ ${toBengaliNumber(match.gpa.toFixed(2))}` : '';
+            const gradeText =
+              match.overallGrade && match.overallGrade !== '-' ? `গ্রেড ${match.overallGrade}` : '';
+            const statusText = match.isPassed ? 'কৃতকার্য' : 'অকৃতকার্য';
+            computedExamTitle = term.nameBn || 'বার্ষিক';
+            foundPrevResult = [gpaText, gradeText, statusText].filter(Boolean).join(', ');
+            break;
+          }
+        } catch {
+          // Ignore calculation errors for historical terms
+        }
+      }
+      if (!foundPrevResult && trans) {
+        const meritText =
+          typeof trans.meritPosition === 'number' && trans.meritPosition > 0
+            ? `মেধাক্রম ${toBengaliOrdinal(trans.meritPosition)}`
+            : '';
+        const statusText = trans.isPassed ? 'উত্তীর্ণ' : '';
+        foundPrevResult = [meritText, statusText].filter(Boolean).join(', ');
+      }
+      computedResultLabel = foundPrevResult;
+    }
+
+    const baseDefaults = buildStudentCertificateDefaults({
+      student: {
+        ...student,
+        classId: targetClassId,
+        section: targetSection,
+        roll: targetRoll,
+        academicYear: targetYear,
+      },
+      schoolClass: classMap.get(targetClassId),
       schoolName,
-      academicYear: activeAcademicYear,
+      academicYear: targetYear,
       certificateType: type,
       dueSummary: (() => {
         try {
@@ -234,18 +442,33 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
           return null;
         }
       })(),
-      meritSlip:
-        finalMeritSlips[`${student.id}_${student.academicYear || activeAcademicYear}`] ||
-        Object.values(finalMeritSlips)
-          .filter((sl) => sl.studentId === student.id)
-          .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0] ||
-        null,
-      lastExamTitle: latestResultLookup.examTitle,
-      lastResultLabel: latestResultLookup.resultLabel,
+      meritSlip: slip,
+      lastExamTitle: computedExamTitle,
+      lastResultLabel: computedResultLabel,
       principalNameBn: defaultPrincipalName,
       issueDate: getDhakaTodayIso(),
       history: hist,
     });
+
+    if (prev) {
+      const nextClassName =
+        prev.nextClassNameBn !== undefined ? prev.nextClassNameBn : baseDefaults.nextClassText;
+      const updated = {
+        ...baseDefaults,
+        classNameBn: classMap.get(prev.classId)?.nameBn || baseDefaults.classNameBn,
+        section: prev.section || baseDefaults.section,
+        rollText: toBengaliRoll(prev.roll),
+        academicYear: prev.year || baseDefaults.academicYear,
+        nextClassText: nextClassName,
+      };
+      return {
+        ...updated,
+        bodyText: buildDefaultStudentCertificateBody(updated, type, schoolName),
+      };
+    }
+
+    return baseDefaults;
+  };
 
   const [formFields, setFormFields] = useState<StudentCertificateFormFields>(() => {
     if (initialStudent) {
@@ -306,17 +529,20 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
   const lastHydratedKeyRef = useRef<string>('');
 
   useEffect(() => {
+    if (sourceMode === 'manual') return;
     if (!selectedStudent) return;
-    const key = `${selectedStudent.id}::${certificateType}`;
+    const key = `${selectedStudent.id}::${certificateType}::${sourceMode}`;
     if (lastHydratedKeyRef.current === key) return;
     lastHydratedKeyRef.current = key;
-    setFormFields(buildFieldsForStudent(selectedStudent, certificateType, historyRecords));
+    setFormFields(
+      buildFieldsForStudent(selectedStudent, certificateType, historyRecords, sourceMode === 'previous')
+    );
     setIsBodyCustomized(false);
-  }, [selectedStudent?.id, certificateType]);
+  }, [selectedStudent?.id, certificateType, sourceMode]);
 
   // If latestResultLookup arrives right after initial load, fill empty lastResultText smoothly
   useEffect(() => {
-    if (!selectedStudent || isBodyCustomized) return;
+    if (sourceMode !== 'current' || !selectedStudent || isBodyCustomized) return;
     if (!latestResultLookup.resultLabel) return;
     setFormFields((prev) => {
       if (prev.lastResultText === latestResultLookup.resultLabel) return prev;
@@ -331,7 +557,7 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
         bodyText: buildDefaultStudentCertificateBody(updated, certificateType, schoolName),
       };
     });
-  }, [latestResultLookup.resultLabel, latestResultLookup.examTitle, selectedStudent?.id]);
+  }, [sourceMode, latestResultLookup.resultLabel, latestResultLookup.examTitle, selectedStudent?.id]);
 
   // Generate QR verification image
   useEffect(() => {
@@ -466,10 +692,64 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
     flashNotice(`ইস্যু রেজিস্টারে সংরক্ষিত (${rec.refNo})`);
   };
 
+  const handleEnterManualMode = () => {
+    const today = getDhakaTodayIso();
+    const yearStr = today.slice(0, 4);
+    const nextSerial = getNextCertificateSerial(certificateType, yearStr, historyRecords);
+    const defaultYear = sessionTransition?.sourceYear || activeAcademicYear;
+    const blankFields: StudentCertificateFormFields = {
+      certificateType,
+      refNo: buildStudentCertificateRefNo(certificateType, today, nextSerial),
+      issueDate: today,
+      effectiveDate: today,
+      admissionDate: '',
+      studentNameBn: '',
+      studentNameEn: '',
+      fatherNameBn: '',
+      motherNameBn: '',
+      dob: '',
+      birthRegNo: '',
+      gender: 'ছাত্রী',
+      religion: '',
+      bloodGroup: '',
+      addressBn: '',
+      classNameBn: sortedClasses[3]?.nameBn || 'প্রথম শ্রেণি',
+      section: 'ক',
+      rollText: '',
+      academicYear: defaultYear,
+      portalUserId: '',
+      guardianPhone: '',
+      conduct: CONDUCT_OPTIONS_BN[0],
+      reasonForLeaving: LEAVING_REASONS_BN[0],
+      duesStatusText: 'সকল বেতন ও ফি পরিশোধিত (বকেয়া নেই)',
+      lastExamTitle: 'বার্ষিক',
+      lastResultText: '',
+      nextClassText: '',
+      attendanceNote: '',
+      bodyText: '',
+      footerNote: 'উক্ত প্রত্যয়নপত্রটি বিদ্যালয়ের মূল নথিপত্রের সাথে মিলিয়ে প্রদান করা হলো।',
+      principalNameBn: defaultPrincipalName,
+      classTeacherNameBn: '',
+      includePhoto: false,
+      includeQr: true,
+      showClassTeacherSign: certificateType === 'transfer',
+      showOfficeSeal: true,
+    };
+    blankFields.bodyText = buildDefaultStudentCertificateBody(blankFields, certificateType, schoolName);
+    setSourceMode('manual');
+    setFormFields(blankFields);
+    setIsBodyCustomized(false);
+    setEditorSection('student');
+    flashNotice('ম্যানুয়াল এন্ট্রি চালু হয়েছে — শিক্ষার্থীর তথ্য লিখুন');
+  };
+
   const handleLoadFromHistory = (rec: IssuedStudentCertificateRecord) => {
-    if (rec.studentId) {
-      lastHydratedKeyRef.current = `${rec.studentId}::${rec.certificateType}`;
+    if (rec.studentId && students.some((s) => s.id === rec.studentId)) {
+      lastHydratedKeyRef.current = `${rec.studentId}::${rec.certificateType}::${sourceMode}`;
       setSelectedStudentId(rec.studentId);
+      setSourceMode('current');
+    } else {
+      setSourceMode('manual');
     }
     setCertificateType(rec.certificateType);
     setFormFields(rec.fields);
@@ -688,6 +968,7 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 tabular-nums whitespace-nowrap">
                         {rec.classNameBn} {rec.roll ? `· রোল ${toBengaliRoll(rec.roll)}` : ''}
+                        {rec.academicYear ? ` (${toBengaliNumber(rec.academicYear)})` : ''}
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 tabular-nums whitespace-nowrap">
                         {formatIsoDateToBn(rec.issueDate)}
@@ -754,79 +1035,237 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
             {/* Student Selection */}
             <div className="p-4 border-b border-slate-200 space-y-2.5">
               <div className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
-                শিক্ষার্থী নির্বাচন
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className={labelClass}>শ্রেণি</label>
-                  <select
-                    value={selectedClassFilter}
-                    onChange={(e) => setSelectedClassFilter(e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="all">সকল শ্রেণি ({toBengaliNumber(students.length)})</option>
-                    {sortedClasses.map((cls) => (
-                      <option key={cls.id} value={cls.id}>
-                        {cls.nameBn}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelClass}>খুঁজুন (নাম/রোল/ফোন)</label>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="যেমন: সায়মন বা ০৫"
-                    className={inputClass}
-                  />
-                </div>
+                শিক্ষাবর্ষ ও শিক্ষার্থী নির্বাচন
               </div>
 
-              <div>
-                <label className={labelClass}>
-                  শিক্ষার্থী ({toBengaliNumber(filteredStudents.length)} জন)
-                </label>
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => {
-                    setSelectedStudentId(e.target.value);
+              {/* Prominent Full-Width Session Switcher */}
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSourceMode('current');
+                    setSelectedClassFilter('all');
                     setIsBodyCustomized(false);
                   }}
-                  className={inputClass}
+                  className={`px-2 py-1.5 rounded-md text-[11px] font-semibold leading-tight text-center cursor-pointer transition tabular-nums ${
+                    sourceMode === 'current'
+                      ? 'bg-[#091e42] text-white'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
                 >
-                  {filteredStudents.length === 0 ? (
-                    <option value="">কোনো শিক্ষার্থী পাওয়া যায়নি</option>
-                  ) : (
-                    filteredStudents.map((st) => {
-                      const clsName = classMap.get(st.classId)?.nameBn || '';
-                      return (
-                        <option key={st.id} value={st.id}>
-                          {clsName} · রোল {toBengaliRoll(st.roll)} — {st.nameBn}
-                        </option>
-                      );
-                    })
-                  )}
-                </select>
+                  <div>{currentSessionYearBn} সেশন</div>
+                  <div className={`text-[10px] font-normal ${sourceMode === 'current' ? 'text-slate-200' : 'text-slate-500'}`}>
+                    বর্তমান ({toBengaliNumber(students.length)})
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSourceMode('previous');
+                    setSelectedClassFilter('all');
+                    setIsBodyCustomized(false);
+                  }}
+                  className={`px-2 py-1.5 rounded-md text-[11px] font-semibold leading-tight text-center cursor-pointer transition tabular-nums ${
+                    sourceMode === 'previous'
+                      ? 'bg-[#091e42] text-white'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <div>{previousSessionYearBn} সেশন</div>
+                  <div className={`text-[10px] font-normal ${sourceMode === 'previous' ? 'text-slate-200' : 'text-slate-500'}`}>
+                    গত সেশন ({toBengaliNumber(previousSessionCount)})
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleEnterManualMode}
+                  className={`px-2 py-1.5 rounded-md text-[11px] font-semibold leading-tight text-center cursor-pointer transition ${
+                    sourceMode === 'manual'
+                      ? 'bg-[#091e42] text-white'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <div>ম্যানুয়াল</div>
+                  <div className={`text-[10px] font-normal ${sourceMode === 'manual' ? 'text-slate-200' : 'text-slate-500'}`}>
+                    প্রাক্তন/নতুন
+                  </div>
+                </button>
               </div>
 
-              {selectedStudent && (
-                <div className="pt-1 text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                  <span>আইডি: {getStudentPortalId(selectedStudent)}</span>
-                  <span>·</span>
-                  <span>শাখা: {selectedStudent.section || 'ক'}</span>
-                  {selectedDueSummary && (
-                    <>
-                      <span>·</span>
-                      <span className={hasDueWarning ? 'text-amber-800 font-semibold' : 'text-emerald-800 font-semibold'}>
-                        {hasDueWarning
-                          ? `বকেয়া ৳${toBengaliNumber(selectedDueSummary.totalDue)}`
-                          : 'বকেয়া নেই'}
-                      </span>
-                    </>
-                  )}
+              {sourceMode === 'manual' ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-[11px] text-amber-950 leading-relaxed space-y-2">
+                  <div>
+                    <div className="font-semibold">প্রাক্তন বা তালিকাভুক্ত নয় এমন শিক্ষার্থীর জন্য</div>
+                    <div>
+                      নিচের <strong>‘শিক্ষার্থী তথ্য’</strong> ট্যাবে নাম, পিতা, মাতা, শ্রেণি ও রোল লিখে সরাসরি সনদ তৈরি করুন।
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1 border-t border-amber-200/80">
+                    <span className="font-semibold whitespace-nowrap">শিক্ষাবর্ষ:</span>
+                    <select
+                      value={formFields.academicYear}
+                      onChange={(e) => updateField('academicYear', e.target.value, true)}
+                      className="px-2 py-1 rounded border border-amber-300 bg-white text-[11px] font-semibold text-slate-900"
+                    >
+                      {[previousSessionYearBn, currentSessionYearBn, '২০২৫', '২০২৪']
+                        .filter((yr, idx, arr) => yr && arr.indexOf(yr) === idx)
+                        .map((yr) => (
+                          <option key={yr} value={yr}>
+                            {yr}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 </div>
+              ) : (
+                <>
+                  {sourceMode === 'previous' && previousSessionCount === 0 && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-950 leading-relaxed space-y-1.5">
+                      <div>
+                        এই ডিভাইসে <strong>{previousSessionYearBn} সেশনের</strong> আলাদা প্রমোশন রেকর্ড পাওয়া যায়নি।
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleEnterManualMode}
+                        className="px-2.5 py-1 rounded bg-[#091e42] text-white text-[11px] font-semibold cursor-pointer hover:bg-slate-800 transition"
+                      >
+                        ম্যানুয়ালি {previousSessionYearBn} সেশনের সনদ তৈরি করুন
+                      </button>
+                    </div>
+                  )}
+
+                  {sourceMode === 'previous' && previousSessionCount > 0 && (
+                    <div className="text-[11px] text-slate-600 leading-snug">
+                      প্রমোশন-পূর্ব <strong>{previousSessionYearBn} সেশনের</strong> শ্রেণি ও রোল অনুযায়ী তালিকা দেখানো হচ্ছে।
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelClass}>
+                        শ্রেণি ({sourceMode === 'previous' ? previousSessionYearBn : currentSessionYearBn} সেশন)
+                      </label>
+                      <select
+                        value={selectedClassFilter}
+                        onChange={(e) => setSelectedClassFilter(e.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="all">সকল শ্রেণি</option>
+                        {sortedClasses.map((cls) => (
+                          <option key={cls.id} value={cls.id}>
+                            {cls.nameBn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelClass}>খুঁজুন (নাম/পিতা/রোল)</label>
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="যেমন: রাইসা বা ০৬"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelClass}>
+                      শিক্ষার্থী ({toBengaliNumber(filteredStudents.length)} জন ·{' '}
+                      {sourceMode === 'previous' ? previousSessionYearBn : currentSessionYearBn})
+                    </label>
+                    <select
+                      value={selectedStudentId}
+                      onChange={(e) => {
+                        setSelectedStudentId(e.target.value);
+                        setIsBodyCustomized(false);
+                      }}
+                      className={inputClass}
+                    >
+                      {filteredStudents.length === 0 ? (
+                        <option value="">কোনো শিক্ষার্থী পাওয়া যায়নি — ‘ম্যানুয়াল’ চাপুন</option>
+                      ) : (
+                        filteredStudents.map((st) => {
+                          const prev = previousSessionLookup.get(st.id);
+                          const displayClassId =
+                            usePreviousSessionFields && prev ? prev.classId : st.classId;
+                          const displayRoll =
+                            usePreviousSessionFields && prev ? prev.roll : st.roll;
+                          const displayYear = toBengaliNumber(
+                            usePreviousSessionFields && prev
+                              ? prev.year
+                              : st.academicYear || activeAcademicYear
+                          );
+                          const clsName = classMap.get(displayClassId)?.nameBn || '';
+                          return (
+                            <option key={st.id} value={st.id}>
+                              {clsName} · রোল {toBengaliRoll(displayRoll)} ({displayYear}) — {st.nameBn}
+                            </option>
+                          );
+                        })
+                      )}
+                    </select>
+                  </div>
+
+                  {selectedStudent && (
+                    <div className="pt-1 space-y-1.5">
+                      <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                        <span className="font-semibold text-[#091e42]">
+                          সেশন: {toBengaliNumber(formFields.academicYear || activeAcademicYear)}
+                        </span>
+                        <span>·</span>
+                        <span>আইডি: {getStudentPortalId(selectedStudent)}</span>
+                        <span>·</span>
+                        <span>শাখা: {formFields.section || selectedStudent.section || 'ক'}</span>
+                        {selectedDueSummary && (
+                          <>
+                            <span>·</span>
+                            <span
+                              className={
+                                hasDueWarning
+                                  ? 'text-amber-800 font-semibold'
+                                  : 'text-emerald-800 font-semibold'
+                              }
+                            >
+                              {hasDueWarning
+                                ? `বকেয়া ৳${toBengaliNumber(selectedDueSummary.totalDue)}`
+                                : 'বকেয়া নেই'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {sourceMode === 'previous' && (
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          বর্তমান ({currentSessionYearBn}) অবস্থান:{' '}
+                          <span className="font-semibold text-slate-700">
+                            {classMap.get(selectedStudent.classId)?.nameBn || ''} · রোল{' '}
+                            {toBengaliRoll(selectedStudent.roll)}
+                          </span>
+                        </div>
+                      )}
+
+                      {sourceMode === 'current' && selectedStudentPrevInfo && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSourceMode('previous');
+                            setIsBodyCustomized(false);
+                            flashNotice(`${toBengaliNumber(selectedStudentPrevInfo.year)} সেশনের তথ্য লোড হয়েছে`);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg border border-amber-300/80 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-950 cursor-pointer transition tabular-nums"
+                        >
+                          গত সেশনের তথ্য বসান ({toBengaliNumber(selectedStudentPrevInfo.year)} ·{' '}
+                          {classMap.get(selectedStudentPrevInfo.classId)?.nameBn || ''} · রোল{' '}
+                          {toBengaliRoll(selectedStudentPrevInfo.roll)})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
 

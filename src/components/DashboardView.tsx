@@ -55,6 +55,7 @@ import {
   Palette,
   ClipboardCheck,
   FileText,
+  ScrollText,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolSocialLinks } from './SchoolSocialLinks';
@@ -1025,6 +1026,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick: () => onNavigate('book_distribution'),
         },
         {
+          id: 'student_certificates',
+          title: 'ছাড়পত্র ও প্রশংসাপত্র জেনারেটর',
+          desc: 'বর্তমান বা গত সেশনের (প্রমোশন-পূর্ব) ও প্রাক্তন শিক্ষার্থীদের ছাড়পত্র (TC), প্রশংসাপত্র ও চারিত্রিক সনদ তৈরি ও প্রিন্ট',
+          meta: 'TC · প্রশংসাপত্র · A4',
+          icon: ScrollText,
+          onClick: () => onNavigate('student_certificates'),
+        },
+        {
           id: 'session_rollover',
           title: 'নতুন শিক্ষাবর্ষ চালু (প্রমোশন)',
           desc: 'চূড়ান্ত ফলাফল অনুযায়ী সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক নতুন রোলে এক ক্লিকে উন্নীত করুন',
@@ -1270,6 +1279,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <BookOpen className="w-4 h-4 text-amber-300" />
             <span>বই বিতরণী তথ্যছক (A4)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('student_certificates')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
+          >
+            <ScrollText className="w-4 h-4 text-amber-300" />
+            <span>ছাড়পত্র ও প্রশংসাপত্র</span>
           </button>
           <button
             type="button"

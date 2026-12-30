@@ -1773,6 +1773,11 @@ function MainContent() {
                 readOnly={isCoreEditReadOnly}
               />
             )}
+            {currentTab === 'student_certificates' && (
+              <StudentCertificateGeneratorView
+                onBack={() => setCurrentTab('dashboard')}
+              />
+            )}
             {currentTab === 'session_rollover' && (
               <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
                 <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center mx-auto">

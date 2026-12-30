@@ -2593,6 +2593,10 @@ async function startServer() {
         });
       }
 
+      const rolloverStampIso =
+        typeof transitionRecord?.promotedAt === 'string' && !Number.isNaN(Date.parse(transitionRecord.promotedAt))
+          ? transitionRecord.promotedAt
+          : new Date().toISOString();
       const currentStudents: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
       let updatedCount = 0;
       const nextStudents = currentStudents.map((stu) => {
@@ -2610,6 +2614,7 @@ async function startServer() {
           roll: nextRoll,
           section: nextSection,
           academicYear: cleanTargetYear,
+          metaUpdatedAt: rolloverStampIso,
         };
       });
 
@@ -2678,6 +2683,7 @@ async function startServer() {
         tr.items.filter((it: any) => it?.studentId).map((it: any) => [it.studentId, it])
       );
 
+      const rollbackStampIso = new Date().toISOString();
       let restoredCount = 0;
       const currentStudents: any[] = Array.isArray(memoryDb?.students) ? memoryDb.students : [];
       const nextStudents = currentStudents.map((stu) => {
@@ -2690,6 +2696,7 @@ async function startServer() {
           roll: Number(old.fromRoll) > 0 ? Number(old.fromRoll) : stu.roll,
           section: String(old.fromSection || stu.section || 'ক').trim(),
           academicYear: restoreYear,
+          metaUpdatedAt: rollbackStampIso,
         };
       });
 

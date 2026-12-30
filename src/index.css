@@ -194,6 +194,54 @@
     break-after: auto !important;
   }
 
+  /* When printing Student Transfer Certificate / Testimonial (single portrait A4) */
+  body.printing-student-certificate #root > div > *:not(main) {
+    display: none !important;
+  }
+
+  body.printing-student-certificate #root,
+  body.printing-student-certificate #root > div,
+  body.printing-student-certificate main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-student-certificate .print-scale-wrapper {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-student-certificate #student-certificate-print-area {
+    transform: none !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+
+  body.printing-student-certificate #student-certificate-print-area > .student-certificate-a4-page {
+    width: 100% !important;
+    max-width: 210mm !important;
+    min-height: 278mm !important;
+    max-height: 290mm !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: auto !important;
+    break-after: auto !important;
+    box-sizing: border-box !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   /* Universal print suppression for file upload inputs and buttons */
   input[type="file"],
   input[type="file"]::file-selector-button {

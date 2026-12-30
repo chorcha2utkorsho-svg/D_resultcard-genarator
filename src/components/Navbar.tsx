@@ -38,6 +38,7 @@ import {
   Heart,
   TrendingUp,
   ChevronDown,
+  ScrollText,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
@@ -196,6 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'notice_board_result', label: 'নোটিশ বোর্ড রেজাল্ট', icon: Printer },
     { id: 'book_distribution', label: 'বই বিতরণী তথ্যছক', icon: BookOpen },
+    { id: 'student_certificates', label: 'ছাড়পত্র ও প্রশংসাপত্র', icon: ScrollText },
     { id: 'session_rollover', label: 'নতুন শিক্ষাবর্ষ চালু', icon: GraduationCap },
     { id: 'admit_card', label: 'এডমিট কার্ড', icon: FileBadge },
     { id: 'seat_plan', label: 'আসন বিন্যাস', icon: LayoutGrid },
@@ -373,6 +375,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           'final_merit_slip',
           'notice_board_result',
           'book_distribution',
+          'student_certificates',
           'session_rollover',
           'admit_card',
           'seat_plan',

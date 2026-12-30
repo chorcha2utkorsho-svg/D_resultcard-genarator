@@ -269,7 +269,8 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     void pullLatestCloudDailyDiaries(cloudUser, activeClassId);
     void pullLatestCloudStudentDailyTrackers(cloudUser);
   }, [
-    cloudUser,
+    cloudUser?.uid,
+    cloudUser?.emailVerified,
     activeClassId,
     pullLatestCloudDailyDiaries,
     pullLatestCloudStudentDailyTrackers,

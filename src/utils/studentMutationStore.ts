@@ -557,7 +557,7 @@ export function mergeStudentMetadataByTimestamp(
     }
   }
 
-  // Personal portfolio sub-objects (compare their own updatedAt)
+  // Personal portfolio sub-objects (compare their own updatedAt and content)
   for (const objKey of ['futurePlan', 'monerBari', 'timeManagement', 'academicRoadmap'] as const) {
     const rObj = (remoteStd as Record<string, any>)[objKey];
     const lObj = (localStd as Record<string, any>)[objKey];
@@ -566,7 +566,7 @@ export function mergeStudentMetadataByTimestamp(
     } else if (rObj && lObj) {
       const rMs = Date.parse(rObj.updatedAt || '') || 0;
       const lMs = Date.parse(lObj.updatedAt || '') || 0;
-      if (rMs > lMs) {
+      if (rMs > lMs && JSON.stringify(lObj) !== JSON.stringify(rObj)) {
         setIfChanged(objKey, rObj);
       }
     }
@@ -574,7 +574,8 @@ export function mergeStudentMetadataByTimestamp(
   if (
     Array.isArray(remoteStd.achievements) &&
     remoteStd.achievements.length > 0 &&
-    (!Array.isArray(localStd.achievements) || remoteStd.achievements.length > localStd.achievements.length || remoteIsStrictlyNewer)
+    (!Array.isArray(localStd.achievements) || remoteStd.achievements.length > localStd.achievements.length || remoteIsStrictlyNewer) &&
+    JSON.stringify(localStd.achievements || []) !== JSON.stringify(remoteStd.achievements)
   ) {
     setIfChanged('achievements', remoteStd.achievements);
   }

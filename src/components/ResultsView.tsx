@@ -204,7 +204,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   // Initialize batch selection when results change
   React.useEffect(() => {
     if (classResults.length > 0) {
-      setSelectedBatchIds(classResults.map((r) => r.student.id));
+      const nextIds = classResults.map((r) => r.student.id);
+      setSelectedBatchIds((prev) =>
+        prev.length === nextIds.length && prev.every((id, i) => id === nextIds[i]) ? prev : nextIds
+      );
     }
   }, [selectedClassId, selectedSection, selectedExamId, selectedYear, classResults.length]);
 

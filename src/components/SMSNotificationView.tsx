@@ -124,7 +124,10 @@ export const SMSNotificationView: React.FC = () => {
 
   // Sync selectedStudentIds when class or filter changes
   React.useEffect(() => {
-    setSelectedStudentIds(filteredResults.map((r) => r.student.id));
+    const nextIds = filteredResults.map((r) => r.student.id);
+    setSelectedStudentIds((prev) =>
+      prev.length === nextIds.length && prev.every((id, i) => id === nextIds[i]) ? prev : nextIds
+    );
   }, [selectedClassId, selectedSection, selectedExamId, selectedYear, resultFilter, classResults.length]);
 
   const showAlert = (type: 'success' | 'error' | 'info', text: string) => {

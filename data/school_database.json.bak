@@ -560,6 +560,148 @@
           "hasMonthlyExam": true
         }
       ]
+    },
+    {
+      "id": "class_9",
+      "nameBn": "৯ম শ্রেণি",
+      "nameEn": "Class 9",
+      "numericOrder": 9,
+      "defaultSubjects": [
+        {
+          "id": "sub_9_bn",
+          "nameBn": "বাংলা ১ম পত্র",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_bn2",
+          "nameBn": "বাংলা ২য় পত্র",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_en",
+          "nameBn": "ইংরেজী ১ম পত্র",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_en2",
+          "nameBn": "ইংরেজী ২য় পত্র",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_math",
+          "nameBn": "গণিত",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_sci",
+          "nameBn": "বিজ্ঞান",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_bgs",
+          "nameBn": "বাংলাদেশ ও বিশ্ব পরিচয়",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_rel",
+          "nameBn": "ধর্ম ও নৈতিক শিক্ষা",
+          "classId": "class_9",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_9_ict",
+          "nameBn": "তথ্য ও যোগাযোগ প্রযুক্তি",
+          "classId": "class_9",
+          "fullMarks": 50,
+          "hasMonthlyExam": true
+        }
+      ]
+    },
+    {
+      "id": "class_10",
+      "nameBn": "১০ম শ্রেণি",
+      "nameEn": "Class 10",
+      "numericOrder": 10,
+      "defaultSubjects": [
+        {
+          "id": "sub_10_bn",
+          "nameBn": "বাংলা ১ম পত্র",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_bn2",
+          "nameBn": "বাংলা ২য় পত্র",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_en",
+          "nameBn": "ইংরেজী ১ম পত্র",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_en2",
+          "nameBn": "ইংরেজী ২য় পত্র",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_math",
+          "nameBn": "গণিত",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_sci",
+          "nameBn": "বিজ্ঞান",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_bgs",
+          "nameBn": "বাংলাদেশ ও বিশ্ব পরিচয়",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_rel",
+          "nameBn": "ধর্ম ও নৈতিক শিক্ষা",
+          "classId": "class_10",
+          "fullMarks": 100,
+          "hasMonthlyExam": true
+        },
+        {
+          "id": "sub_10_ict",
+          "nameBn": "তথ্য ও যোগাযোগ প্রযুক্তি",
+          "classId": "class_10",
+          "fullMarks": 50,
+          "hasMonthlyExam": true
+        }
+      ]
     }
   ],
   "students": [
@@ -29412,8 +29554,8 @@
       "audioUnlocked": false,
       "cloudConnected": true,
       "devicePlatform": "Desktop",
-      "lastSeenAt": 1798051440078,
-      "updatedAtIso": "2026-12-23T18:44:00.078Z"
+      "lastSeenAt": 1798476132401,
+      "updatedAtIso": "2026-12-28T16:42:12.401Z"
     },
     {
       "id": "staff_ent_prince__5EGdyx9WK3Qu5Jy8Bzm68iaVTg02",
@@ -29909,27 +30051,8 @@
     }
   ],
   "_sessionSecret": "81f8fb6019359da9eaeab212e065f2025b517ceb343c59fb12b46a3e808482a3",
-  "_lastUpdated": "2026-12-23T18:44:08.753Z",
+  "_lastUpdated": "2026-12-23T18:44:08.852Z",
   "dailyDiaries": {},
   "deletedDailyDiaryIds": [],
-  "resultReviewComments": [
-    {
-      "id": "rrc_1798051448637_dveyh",
-      "scope": "final_merit_slip",
-      "classId": "",
-      "classNameBn": "সপ্তম শ্রেণি",
-      "academicYear": "2026",
-      "studentId": "",
-      "studentNameBn": "টেস্ট শিক্ষার্থী",
-      "roll": "1",
-      "comment": "স্মোক টেস্ট মন্তব্য",
-      "authorNameBn": "টেস্ট শিক্ষক",
-      "authorRole": "employee",
-      "authorDesignationBn": "সহকারী শিক্ষক",
-      "status": "resolved",
-      "createdAt": "2026-12-23T18:44:08.637Z",
-      "developerReply": "সংশোধন করা হয়েছে",
-      "repliedAt": "2026-12-23T18:44:08.753Z"
-    }
-  ]
+  "resultReviewComments": []
 }

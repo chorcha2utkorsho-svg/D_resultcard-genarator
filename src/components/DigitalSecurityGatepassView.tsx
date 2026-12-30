@@ -671,10 +671,15 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   const [welcomeVoiceSaveNotice, setWelcomeVoiceSaveNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    setWelcomeVoiceDraft({
-      entryMessageTemplate: activeScannerVoiceSettings.entryMessageTemplate,
-      exitMessageTemplate: activeScannerVoiceSettings.exitMessageTemplate,
-    });
+    setWelcomeVoiceDraft((prev) =>
+      prev.entryMessageTemplate === activeScannerVoiceSettings.entryMessageTemplate &&
+      prev.exitMessageTemplate === activeScannerVoiceSettings.exitMessageTemplate
+        ? prev
+        : {
+            entryMessageTemplate: activeScannerVoiceSettings.entryMessageTemplate,
+            exitMessageTemplate: activeScannerVoiceSettings.exitMessageTemplate,
+          }
+    );
   }, [activeScannerVoiceSettings]);
 
   const buildGuardianVoiceMessage = (
@@ -2090,7 +2095,14 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   });
 
   useEffect(() => {
-    setScheduleDraft(activeDailySchedule);
+    setScheduleDraft((prev) =>
+      prev.ptStartTimeBn === activeDailySchedule.ptStartTimeBn &&
+      prev.classStartTimeBn === activeDailySchedule.classStartTimeBn &&
+      prev.breakTimeBn === activeDailySchedule.breakTimeBn &&
+      prev.dismissalTimeBn === activeDailySchedule.dismissalTimeBn
+        ? prev
+        : activeDailySchedule
+    );
   }, [activeDailySchedule]);
 
   // Auto-restore paired guardian session ONLY when operating as guardian portal or explicit forcedStudentId
@@ -2750,38 +2762,53 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
           const hParsed = await parseJsonApiResponse<any>(hRes);
           if (!isSubscribed) return;
           if (hParsed.staticHostNoBackend) {
-            setLiveServerHealth({
-              reachable: false,
-              authRedirected: false,
-              staticHostNoBackend: true,
-              serverInstanceId: '',
-              onlineGuardians: [],
-            });
+            setLiveServerHealth((prev) =>
+              !prev.reachable && !prev.authRedirected && prev.staticHostNoBackend && prev.serverInstanceId === '' && prev.onlineGuardians.length === 0
+                ? prev
+                : {
+                    reachable: false,
+                    authRedirected: false,
+                    staticHostNoBackend: true,
+                    serverInstanceId: '',
+                    onlineGuardians: [],
+                  }
+            );
           } else if (hParsed.authRedirected) {
-            setLiveServerHealth({
-              reachable: false,
-              authRedirected: true,
-              staticHostNoBackend: false,
-              serverInstanceId: '',
-              onlineGuardians: [],
-            });
+            setLiveServerHealth((prev) =>
+              !prev.reachable && prev.authRedirected && !prev.staticHostNoBackend && prev.serverInstanceId === '' && prev.onlineGuardians.length === 0
+                ? prev
+                : {
+                    reachable: false,
+                    authRedirected: true,
+                    staticHostNoBackend: false,
+                    serverInstanceId: '',
+                    onlineGuardians: [],
+                  }
+            );
           } else if (hParsed.ok && hParsed.data) {
-            setLiveServerHealth({
-              reachable: true,
-              authRedirected: false,
-              staticHostNoBackend: false,
-              serverInstanceId:
-                typeof hParsed.data.serverInstanceId === 'string' ? hParsed.data.serverInstanceId : '',
-              onlineGuardians: Array.isArray(hParsed.data.onlineGuardians)
-                ? hParsed.data.onlineGuardians
-                : [],
-            });
+            const nextInst = typeof hParsed.data.serverInstanceId === 'string' ? hParsed.data.serverInstanceId : '';
+            const nextGuards = Array.isArray(hParsed.data.onlineGuardians) ? hParsed.data.onlineGuardians : [];
+            setLiveServerHealth((prev) =>
+              prev.reachable &&
+              !prev.authRedirected &&
+              !prev.staticHostNoBackend &&
+              prev.serverInstanceId === nextInst &&
+              JSON.stringify(prev.onlineGuardians) === JSON.stringify(nextGuards)
+                ? prev
+                : {
+                    reachable: true,
+                    authRedirected: false,
+                    staticHostNoBackend: false,
+                    serverInstanceId: nextInst,
+                    onlineGuardians: nextGuards,
+                  }
+            );
           } else {
-            setLiveServerHealth((prev) => ({ ...prev, reachable: false }));
+            setLiveServerHealth((prev) => (prev.reachable ? { ...prev, reachable: false } : prev));
           }
         } catch {
           if (isSubscribed) {
-            setLiveServerHealth((prev) => ({ ...prev, reachable: false }));
+            setLiveServerHealth((prev) => (prev.reachable ? { ...prev, reachable: false } : prev));
           }
         }
       }

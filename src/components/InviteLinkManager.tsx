@@ -41,6 +41,13 @@ import {
   pushSignupInviteToFirestore,
 } from '../services/firestoreSyncService';
 import { isFirestoreWriteQuotaExhausted } from '../firebase';
+import {
+  GRADUATED_CLASS_ID,
+  getNextAcademicYearBn,
+  getNextClassId,
+  resolveClassIdFromLabel,
+} from '../utils/academicRollover';
+import { normalizeAcademicYearKey } from '../utils/examRecordsMerge';
 
 export interface InvitePresetTrigger {
   role: PortalRole;
@@ -73,6 +80,8 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     schoolInfo,
     classes,
     students,
+    finalMeritSlips,
+    updateStudent,
     staffAccounts: ctxStaffAccounts,
     forceServerSync,
     cloudUser,
@@ -82,6 +91,12 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     cloudDevicePresence: cloudPresence,
     cloudGuardianSubscribers: cloudGuardianSubs,
   } = useSchool();
+
+  const sortedClasses = useMemo(
+    () => [...classes].sort((a, b) => (a.numericOrder ?? 99) - (b.numericOrder ?? 99)),
+    [classes]
+  );
+  const [promotingStudentId, setPromotingStudentId] = useState<string | null>(null);
 
   const staffAccounts = mergeCanonicalStaffRoster(
     staffAccountsOverride && staffAccountsOverride.length > 0
@@ -355,6 +370,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
     if (nextRole === 'student') {
       const std = students.find((s) => s.id === targetId);
       if (std) {
+        setInviteClassId(std.classId);
         setInviteNameBn(std.nameBn);
         setInviteIndexNo(std.indexNo || `${std.classId.replace('class_', '').toUpperCase()}-${std.roll}`);
         setInvitePhone(std.guardianPhone || std.fatherPhone || std.motherPhone || '');
@@ -662,10 +678,126 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       targetAccountId: inviteTargetId,
       registeredNameBn: inviteNameBn,
       indexNo: inviteIndexNo,
-      classId: effectiveRole === 'student' ? inviteClassId : undefined,
+      classId: effectiveRole === 'student' && inviteClassId !== 'all' ? inviteClassId : undefined,
       recipientPhone: invitePhone,
       recipientEmail: inviteEmail,
     });
+  };
+
+  const selectedStudentPromotionNotice = useMemo(() => {
+    if (!(studentGuardianOnly || inviteRole === 'student') || !inviteTargetId) return null;
+    const std = students.find((s) => s.id === inviteTargetId);
+    if (!std) return null;
+
+    const currentCls = sortedClasses.find((c) => c.id === std.classId);
+    const currentClassNameBn = currentCls?.nameBn || std.classId;
+    const stdYearNorm = normalizeAcademicYearKey(std.academicYear || '২০২৬') || '২০২৬';
+    const activeYearNorm = normalizeAcademicYearKey(schoolInfo?.activeAcademicYear || stdYearNorm) || stdYearNorm;
+
+    const trItem = (schoolInfo?.academicSessionTransition?.items || []).find(
+      (it) => it.studentId === std.id
+    );
+    if (
+      trItem &&
+      !trItem.graduated &&
+      trItem.toClassId &&
+      trItem.toClassId !== GRADUATED_CLASS_ID &&
+      trItem.toClassId !== std.classId
+    ) {
+      const targetCls = sortedClasses.find((c) => c.id === trItem.toClassId);
+      const targetYear =
+        schoolInfo?.academicSessionTransition?.targetYear ||
+        (activeYearNorm !== stdYearNorm ? activeYearNorm : getNextAcademicYearBn(stdYearNorm));
+      return {
+        student: std,
+        currentClassNameBn,
+        currentYear: stdYearNorm,
+        targetClassId: trItem.toClassId,
+        targetClassNameBn: targetCls?.nameBn || trItem.toClassId,
+        targetRoll: trItem.toRoll > 0 ? trItem.toRoll : std.roll,
+        targetSection: (trItem.toSection || std.section || 'ক').trim(),
+        targetYear,
+        reason: 'transition_mismatch' as const,
+      };
+    }
+
+    const stdSlips = Object.values(finalMeritSlips || {}).filter(
+      (sl) => sl && sl.studentId === std.id && sl.classId === std.classId
+    );
+    if (stdSlips.length > 0) {
+      const latestSlip = [...stdSlips].sort(
+        (a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || '')
+      )[0];
+      const slipYearNorm = normalizeAcademicYearKey(latestSlip.academicYear || stdYearNorm) || stdYearNorm;
+      if (slipYearNorm === stdYearNorm) {
+        const mappedTargetId = latestSlip.nextClassNameBn
+          ? resolveClassIdFromLabel(latestSlip.nextClassNameBn, sortedClasses)
+          : getNextClassId(std.classId, sortedClasses);
+        if (
+          mappedTargetId &&
+          mappedTargetId !== GRADUATED_CLASS_ID &&
+          mappedTargetId !== std.classId
+        ) {
+          const targetCls = sortedClasses.find((c) => c.id === mappedTargetId);
+          const parsedNextRoll = latestSlip.nextRollOverride
+            ? parseInt(normalizeBengaliDigits(latestSlip.nextRollOverride), 10)
+            : NaN;
+          const targetYear =
+            activeYearNorm !== stdYearNorm ? activeYearNorm : getNextAcademicYearBn(stdYearNorm);
+          return {
+            student: std,
+            currentClassNameBn,
+            currentYear: stdYearNorm,
+            targetClassId: mappedTargetId,
+            targetClassNameBn: targetCls?.nameBn || latestSlip.nextClassNameBn || mappedTargetId,
+            targetRoll: Number.isFinite(parsedNextRoll) && parsedNextRoll > 0 ? parsedNextRoll : std.roll,
+            targetSection: (std.section || 'ক').trim(),
+            targetYear,
+            reason: 'published_result' as const,
+          };
+        }
+      }
+    }
+    return null;
+  }, [
+    studentGuardianOnly,
+    inviteRole,
+    inviteTargetId,
+    students,
+    sortedClasses,
+    schoolInfo?.activeAcademicYear,
+    schoolInfo?.academicSessionTransition,
+    finalMeritSlips,
+  ]);
+
+  const handlePromoteSelectedStudentNow = async () => {
+    if (!selectedStudentPromotionNotice) return;
+    const { student: std, targetClassId, targetClassNameBn, targetRoll, targetSection, targetYear } =
+      selectedStudentPromotionNotice;
+    setPromotingStudentId(std.id);
+    try {
+      const updated = {
+        ...std,
+        classId: targetClassId,
+        roll: targetRoll,
+        section: targetSection,
+        academicYear: targetYear,
+        metaUpdatedAt: new Date().toISOString(),
+      };
+      await updateStudent(updated);
+      setInviteClassId(targetClassId);
+      setInviteTargetId(std.id);
+      setInviteNameBn(updated.nameBn);
+      setInviteIndexNo(updated.indexNo || `${targetClassId.replace('class_', '').toUpperCase()}-${targetRoll}`);
+      notify(
+        `${std.nameBn}-কে সফলভাবে ${targetClassNameBn} (${targetYear}) শ্রেণিতে আপডেট করা হয়েছে! এখন রেফারেল লিংক তৈরি করুন।`,
+        'success'
+      );
+    } catch {
+      notify('শ্রেণি আপডেট করতে সমস্যা হয়েছে। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।', 'error');
+    } finally {
+      setPromotingStudentId(null);
+    }
   };
 
   const handleRevokeInvite = async (inviteId: string) => {
@@ -969,11 +1101,12 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
                 }}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
               >
-                {classes.map((c) => (
+                {sortedClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nameBn}
                   </option>
                 ))}
+                <option value="all">সকল শ্রেণি (খুঁজুন)</option>
               </select>
             </div>
             <div>
@@ -985,13 +1118,26 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
               >
                 <option value="">-- শিক্ষার্থী নির্বাচন করুন --</option>
                 {students
-                  .filter((s) => s.classId === inviteClassId)
-                  .sort((a, b) => a.roll - b.roll)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      রোল {toBengaliRoll(s.roll)} — {s.nameBn}
-                    </option>
-                  ))}
+                  .filter((s) => inviteClassId === 'all' || s.classId === inviteClassId)
+                  .sort((a, b) => {
+                    if (inviteClassId === 'all' && a.classId !== b.classId) {
+                      const ordA = sortedClasses.find((c) => c.id === a.classId)?.numericOrder ?? 99;
+                      const ordB = sortedClasses.find((c) => c.id === b.classId)?.numericOrder ?? 99;
+                      if (ordA !== ordB) return ordA - ordB;
+                    }
+                    return a.roll - b.roll;
+                  })
+                  .map((s) => {
+                    const clsLabel =
+                      inviteClassId === 'all'
+                        ? `${sortedClasses.find((c) => c.id === s.classId)?.nameBn || s.classId} · `
+                        : '';
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {clsLabel}রোল {toBengaliRoll(s.roll)} — {s.nameBn}
+                      </option>
+                    );
+                  })}
               </select>
             </div>
           </>
@@ -1083,6 +1229,37 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
           />
         </div>
       </form>
+
+      {selectedStudentPromotionNotice && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+          <div className="leading-relaxed">
+            <strong>{selectedStudentPromotionNotice.student.nameBn}</strong>-এর বর্তমান রেকর্ড এখনো{' '}
+            <strong>
+              {selectedStudentPromotionNotice.currentClassNameBn} · রোল{' '}
+              {toBengaliRoll(selectedStudentPromotionNotice.student.roll)} (
+              {selectedStudentPromotionNotice.currentYear})
+            </strong>{' '}
+            হিসেবে আছে, কিন্তু{' '}
+            {selectedStudentPromotionNotice.reason === 'transition_mismatch'
+              ? 'সেশন প্রমোশন তালিকায়'
+              : 'প্রকাশিত ফলাফল অনুযায়ী'}{' '}
+            উত্তীর্ণ শ্রেণি <strong>{selectedStudentPromotionNotice.targetClassNameBn}</strong> (
+            {selectedStudentPromotionNotice.targetYear})।
+          </div>
+          {!studentGuardianOnly && (
+            <button
+              type="button"
+              disabled={promotingStudentId === selectedStudentPromotionNotice.student.id}
+              onClick={() => void handlePromoteSelectedStudentNow()}
+              className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              {promotingStudentId === selectedStudentPromotionNotice.student.id
+                ? 'আপডেট হচ্ছে...'
+                : `${selectedStudentPromotionNotice.targetClassNameBn}-এ আপডেট করুন`}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Newly Generated Link Share Card */}
       {latestCreatedInvite && (

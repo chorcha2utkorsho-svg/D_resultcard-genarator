@@ -12,6 +12,7 @@ import { ResultsView } from './components/ResultsView';
 import { FinalMeritSlipView } from './components/FinalMeritSlipView';
 import { NoticeBoardResultView } from './components/NoticeBoardResultView';
 import { BookDistributionAndRolloverView } from './components/BookDistributionAndRolloverView';
+import { StudentCertificateGeneratorView } from './components/StudentCertificateGeneratorView';
 import { TabulationSheet } from './components/TabulationSheet';
 import { StudentManagement } from './components/StudentManagement';
 import { BulkStudentRegistration } from './components/BulkStudentRegistration';
@@ -1112,7 +1113,17 @@ function MainContent() {
         student: matchedStd || null,
         lockVersion: targetVersion,
       }).then((lockedSession) => {
-        setAuthSession(lockedSession);
+        setAuthSession((prev) =>
+          prev &&
+          lockedSession &&
+          prev.role === lockedSession.role &&
+          prev.accountId === lockedSession.accountId &&
+          prev.displayName === lockedSession.displayName &&
+          prev.lockVersion === lockedSession.lockVersion &&
+          prev.sessionToken === lockedSession.sessionToken
+            ? prev
+            : lockedSession
+        );
       });
     }
   }, [isDeviceLocked, authSession, alwaysLockDevices, students, staffAccounts]);
@@ -2103,6 +2114,11 @@ function MainContent() {
                 initialTab="book_distribution"
                 onBack={() => setCurrentTab('dashboard')}
                 readOnly={isCoreEditReadOnly}
+              />
+            )}
+            {currentTab === 'student_certificates' && (
+              <StudentCertificateGeneratorView
+                onBack={() => setCurrentTab('dashboard')}
               />
             )}
             {currentTab === 'session_rollover' && (

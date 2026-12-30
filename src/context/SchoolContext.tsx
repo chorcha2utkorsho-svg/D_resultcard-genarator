@@ -1854,6 +1854,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     studentId?: string;
     error?: string;
   }>({ status: 'idle' });
+  const setCloudGuardianBindingStateIfChanged = useCallback(
+    (next: {
+      status: 'idle' | 'binding' | 'bound' | 'needs_official_init' | 'error';
+      studentId?: string;
+      error?: string;
+    }) => {
+      setCloudGuardianBindingState((prev) =>
+        prev.status === next.status && prev.studentId === next.studentId && prev.error === next.error
+          ? prev
+          : next
+      );
+    },
+    []
+  );
   const [isCloudPhotoSyncing, setIsCloudPhotoSyncing] = useState<boolean>(false);
   const [cloudPhotoSyncProgress, setCloudPhotoSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [cloudSignupInvites, setCloudSignupInvites] = useState<SignupInvite[]>([]);
@@ -1897,7 +1911,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           role: 'none',
         });
         setCloudConnectionStatus('idle');
-        setCloudGuardianBindingState({ status: 'idle' });
+        setCloudGuardianBindingStateIfChanged({ status: 'idle' });
       }
     });
     return () => {
@@ -2214,11 +2228,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       for (const item of prev) {
         if (item && item.id) mergedMap.set(item.id, item);
       }
+      let changed = false;
       for (const item of cloudLogs) {
         if (item && item.id) {
           const existing = mergedMap.get(item.id);
           if (existing) {
-            mergedMap.set(item.id, {
+            const mergedItem: SecurityGatepassLog = {
               ...existing,
               ...item,
               portalUserId: item.portalUserId || existing.portalUserId,
@@ -2228,12 +2243,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               acknowledgedAt: item.acknowledgedAt || existing.acknowledgedAt,
               guardianResponse: item.guardianResponse || existing.guardianResponse,
               acknowledgedBy: item.acknowledgedBy || existing.acknowledgedBy,
-            });
+            };
+            if (JSON.stringify(existing) !== JSON.stringify(mergedItem)) {
+              mergedMap.set(item.id, mergedItem);
+              changed = true;
+            }
           } else {
             mergedMap.set(item.id, item);
+            changed = true;
           }
         }
       }
+      if (!changed) return prev;
       return Array.from(mergedMap.values())
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
         .slice(0, 1000);
@@ -6212,6 +6233,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           roll: nextRoll,
           section: nextSection,
           academicYear: targetYear,
+          metaUpdatedAt: nowIso,
         };
         changedStudents.push(updated);
         return updated;
@@ -6239,6 +6261,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...infoPatch,
       };
 
+      if (changedStudents.length > 0) {
+        recordStudentUpsertOutbox(changedStudents);
+      }
+
       setStudents(nextStudents);
       try {
         idbSet(`${STORAGE_KEY}_students`, nextStudents);
@@ -6255,6 +6281,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setSelectedYear(targetYear);
 
       // Persist updated student classes/rolls/academicYear + schoolInfo transition atomically on Express server
+      let serverRolloverOk = false;
       try {
         const res = await fetch('/api/academic-rollover', {
           method: 'POST',
@@ -6268,7 +6295,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             items: recordedItems,
           }),
         });
-        if (!res.ok) {
+        if (res.ok) {
+          serverRolloverOk = true;
+          if (changedStudents.length > 0) {
+            markStudentOutboxConfirmed(
+              changedStudents.map((s) => s.id),
+              'server'
+            );
+          }
+        } else {
           console.warn('Academic rollover server sync status:', res.status);
         }
       } catch (err) {
@@ -6278,7 +6313,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // Sync to Firestore if signed in
       const activeCloudUser = cloudUserRef.current;
       if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
-        await Promise.all([
+        const [, pushRes] = await Promise.all([
           upsertSchoolConfigInFirestore(
             latestStateRef.current.classes,
             latestExamMetaRef.current.examTerms,
@@ -6291,8 +6326,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             changedStudents,
             activeCloudUser,
             nextSchoolInfo
-          ).catch(() => false),
+          ).catch(() => null),
         ]);
+        if (pushRes && pushRes.failedCount === 0 && changedStudents.length > 0) {
+          markStudentOutboxConfirmed(
+            changedStudents.map((s) => s.id),
+            'cloud',
+            { removeWhenCloudConfirmed: !serverRolloverOk }
+          );
+        }
       }
 
       return {
@@ -6327,6 +6369,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         roll: old.fromRoll,
         section: old.fromSection || stu.section || 'ক',
         academicYear: tr.sourceYear || '২০২৬',
+        metaUpdatedAt: nowIso,
       };
       revertedStudents.push(restored);
       return restored;
@@ -6337,6 +6380,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeAcademicYear: tr.sourceYear || '২০২৬',
       academicSessionTransition: null,
     };
+
+    if (revertedStudents.length > 0) {
+      recordStudentUpsertOutbox(revertedStudents);
+    }
 
     setStudents(nextStudents);
     try {
@@ -6353,6 +6400,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     lastAppliedActiveYearRef.current = tr.sourceYear || '২০২৬';
     setSelectedYear(tr.sourceYear || '২০২৬');
 
+    let serverRollbackOk = false;
     try {
       const res = await fetch('/api/academic-rollover/rollback', {
         method: 'POST',
@@ -6365,7 +6413,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           transitionRecord: tr,
         }),
       });
-      if (!res.ok) {
+      if (res.ok) {
+        serverRollbackOk = true;
+        if (revertedStudents.length > 0) {
+          markStudentOutboxConfirmed(
+            revertedStudents.map((s) => s.id),
+            'server'
+          );
+        }
+      } else {
         console.warn('Academic rollover rollback server sync status:', res.status);
       }
     } catch {
@@ -6374,7 +6430,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const activeCloudUser = cloudUserRef.current;
     if (activeCloudUser?.emailVerified && !isFirestoreWriteQuotaExhausted()) {
-      await Promise.all([
+      const [, pushRes] = await Promise.all([
         upsertSchoolConfigInFirestore(
           latestStateRef.current.classes,
           latestExamMetaRef.current.examTerms,
@@ -6387,8 +6443,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           revertedStudents,
           activeCloudUser,
           nextSchoolInfo
-        ).catch(() => false),
+        ).catch(() => null),
       ]);
+      if (pushRes && pushRes.failedCount === 0 && revertedStudents.length > 0) {
+        markStudentOutboxConfirmed(
+          revertedStudents.map((s) => s.id),
+          'cloud',
+          { removeWhenCloudConfirmed: !serverRollbackOk }
+        );
+      }
     }
 
     return {
@@ -6896,9 +6959,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!cloudUser || !cloudUser.emailVerified) {
       hasStaffCloudBaselineRef.current = false;
-      setCloudSignupInvites([]);
-      setCloudDevicePresence([]);
-      setCloudGuardianSubscribers([]);
+      setCloudSignupInvites((prev) => (prev.length === 0 ? prev : []));
+      setCloudDevicePresence((prev) => (prev.length === 0 ? prev : []));
+      setCloudGuardianSubscribers((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     let cancelled = false;
@@ -7488,7 +7551,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (list) => {
         if (!cancelled) {
           hasCloudInvitesBaselineRef.current = true;
-          setCloudSignupInvites(list);
+          setCloudSignupInvites((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
         }
       },
       () => {}
@@ -7497,7 +7560,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubPresenceCloud = subscribeCloudDevicePresence(
       cloudUser,
       (list) => {
-        if (!cancelled) setCloudDevicePresence(list);
+        if (!cancelled) {
+          setCloudDevicePresence((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
+        }
       },
       () => {}
     );
@@ -7505,7 +7570,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubGuardianSubsCloud = subscribeCloudGuardianSubscribersForAdmin(
       cloudUser,
       (list) => {
-        if (!cancelled) setCloudGuardianSubscribers(list);
+        if (!cancelled) {
+          setCloudGuardianSubscribers((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
+        }
       },
       () => {}
     );
@@ -7928,20 +7995,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const alreadyCached =
         !options?.forceRefresh && isGuardianBindingCachedLocally(student, portalId, cloudUser.uid);
       if (alreadyCached) {
-        setCloudGuardianBindingState({ status: 'bound', studentId: student.id });
+        setCloudGuardianBindingStateIfChanged({ status: 'bound', studentId: student.id });
         if (!isFirestoreWriteQuotaExhausted()) {
           void registerGuardianSubscription(student, portalId, cloudUser).catch(() => {});
         }
         return { ok: true, status: 'bound' };
       }
-      setCloudGuardianBindingState((prev) =>
-        prev.status === 'bound' && prev.studentId === student.id
-          ? prev
-          : { status: 'binding', studentId: student.id }
-      );
+      setCloudGuardianBindingStateIfChanged({ status: 'binding', studentId: student.id });
       try {
         await registerGuardianSubscription(student, portalId, cloudUser, options);
-        setCloudGuardianBindingState({ status: 'bound', studentId: student.id });
+        setCloudGuardianBindingStateIfChanged({ status: 'bound', studentId: student.id });
         setCloudSyncError(
           isFirestoreWriteQuotaExhausted()
             ? 'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভার ও ব্রাউজারে সকল কার্যক্রম সচল আছে।'
@@ -7953,7 +8016,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (isQuotaExhaustedError(err) || msg.includes('RESOURCE_EXHAUSTED') || isFirestoreWriteQuotaExhausted()) {
           const reason =
             'আজকের Firebase ক্লাউড রাইট কোটা পূর্ণ হয়েছে (আগামীকাল রিসেট হবে) — লোকাল সার্ভারে লাইভ অ্যালার্ম সচল আছে।';
-          setCloudGuardianBindingState({
+          setCloudGuardianBindingStateIfChanged({
             status: 'error',
             studentId: student.id,
             error: reason,
@@ -7964,7 +8027,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
           const reason =
             'স্কুলের অফিস স্ক্যানার ফোন থেকে প্রথমবার "Google ক্লাউড পুশ" চালু করলেই এই অভিভাবক ডিভাইস স্বয়ংক্রিয়ভাবে যুক্ত হবে।';
-          setCloudGuardianBindingState({
+          setCloudGuardianBindingStateIfChanged({
             status: 'needs_official_init',
             studentId: student.id,
             error: reason,
@@ -7979,7 +8042,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const errText = isOfflineErr
           ? 'ইন্টারনেট সংযোগ বিচ্ছিন্ন — নেটওয়ার্ক ফিরলেই ডিভাইসটি স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
           : 'অভিভাবক ডিভাইস ক্লাউডে যুক্ত করতে সমস্যা হয়েছে — স্বয়ংক্রিয়ভাবে পুনরায় চেষ্টা চলছে।';
-        setCloudGuardianBindingState({
+        setCloudGuardianBindingStateIfChanged({
           status: 'error',
           studentId: student.id,
           error: errText,
@@ -7987,7 +8050,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { ok: false, status: 'error', error: errText };
       }
     },
-    [cloudUser]
+    [cloudUser, setCloudGuardianBindingStateIfChanged]
   );
 
   const reconnectCloudSync = useCallback(async (): Promise<void> => {
@@ -8090,7 +8153,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       isAdmin: false,
       role: 'none',
     });
-    setCloudGuardianBindingState({ status: 'idle' });
+    setCloudGuardianBindingStateIfChanged({ status: 'idle' });
     await signOutCloudSync();
   }, []);
 
@@ -10399,22 +10462,36 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setSecurityLogs((prev) => {
         const existingIdx = prev.findIndex((l) => l.id === newLog.id);
         if (existingIdx >= 0) {
-          const updated = [...prev];
-          updated[existingIdx] = {
-            ...updated[existingIdx],
+          const cur = prev[existingIdx];
+          const mergedLog: SecurityGatepassLog = {
+            ...cur,
             ...newLog,
-            portalUserId: newLog.portalUserId || updated[existingIdx].portalUserId,
-            classId: newLog.classId || updated[existingIdx].classId,
-            section: newLog.section || updated[existingIdx].section,
-            studentEtiquetteReply:
-              newLog.studentEtiquetteReply || updated[existingIdx].studentEtiquetteReply,
-            guardianAcknowledged: Boolean(
-              updated[existingIdx].guardianAcknowledged || newLog.guardianAcknowledged
-            ),
-            acknowledgedAt: newLog.acknowledgedAt || updated[existingIdx].acknowledgedAt,
-            guardianResponse: newLog.guardianResponse || updated[existingIdx].guardianResponse,
-            acknowledgedBy: newLog.acknowledgedBy || updated[existingIdx].acknowledgedBy,
+            portalUserId: newLog.portalUserId || cur.portalUserId,
+            classId: newLog.classId || cur.classId,
+            section: newLog.section || cur.section,
+            studentEtiquetteReply: newLog.studentEtiquetteReply || cur.studentEtiquetteReply,
+            guardianAcknowledged: Boolean(cur.guardianAcknowledged || newLog.guardianAcknowledged),
+            acknowledgedAt: newLog.acknowledgedAt || cur.acknowledgedAt,
+            guardianResponse: newLog.guardianResponse || cur.guardianResponse,
+            acknowledgedBy: newLog.acknowledgedBy || cur.acknowledgedBy,
           };
+          if (
+            cur.action === mergedLog.action &&
+            cur.timestamp === mergedLog.timestamp &&
+            cur.portalUserId === mergedLog.portalUserId &&
+            cur.classId === mergedLog.classId &&
+            cur.section === mergedLog.section &&
+            cur.studentEtiquetteReply === mergedLog.studentEtiquetteReply &&
+            cur.guardianAcknowledged === mergedLog.guardianAcknowledged &&
+            cur.acknowledgedAt === mergedLog.acknowledgedAt &&
+            cur.guardianResponse === mergedLog.guardianResponse &&
+            cur.acknowledgedBy === mergedLog.acknowledgedBy &&
+            cur.serverTimestamp === mergedLog.serverTimestamp
+          ) {
+            return prev;
+          }
+          const updated = [...prev];
+          updated[existingIdx] = mergedLog;
           return updated;
         }
         return [newLog, ...prev].slice(0, 1000);
@@ -10943,7 +11020,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         firstError = 'ক্লাউডে স্থায়ীভাবে সংরক্ষণ করতে অনুমোদিত অ্যাডমিন Gmail দিয়ে সাইন ইন করুন।';
       }
 
-      setPendingStudentSyncCount(getPendingStudentMutationCount());
+      const nextPendingCount = getPendingStudentMutationCount();
+      setPendingStudentSyncCount((prev) => (prev === nextPendingCount ? prev : nextPendingCount));
       return { ok: !firstError, syncedCount, ...(firstError ? { error: firstError } : {}) };
     } finally {
       isFlushingStudentMutationsRef.current = false;
@@ -10953,10 +11031,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Hydrate persistent student outbox & auto-flush on mount, reconnect, and focus
   useEffect(() => {
     void hydrateStudentOutboxFromIdb().then(() => {
-      setPendingStudentSyncCount(getPendingStudentMutationCount());
+      const nextCount = getPendingStudentMutationCount();
+      setPendingStudentSyncCount((prev) => (prev === nextCount ? prev : nextCount));
     });
     const unsub = subscribeStudentMutationStore(() => {
-      setPendingStudentSyncCount(getPendingStudentMutationCount());
+      const nextCount = getPendingStudentMutationCount();
+      setPendingStudentSyncCount((prev) => (prev === nextCount ? prev : nextCount));
     });
     const handleOnline = () => {
       if (getPendingStudentMutationCount() > 0) {
@@ -14025,6 +14105,54 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setFinalMeritSlips({});
   };
 
+  const pullLatestCloudDailyDiariesAction = useCallback(async (user: User | null, classId?: string) => {
+    if (!user) return;
+    const items = await pullLatestCloudDailyDiaries(user, classId).catch(() => []);
+    if (!Array.isArray(items) || items.length === 0) return;
+    suppressNextAutoPushRef.current = true;
+    setDailyDiaries((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const item of items) {
+        if (!item?.id || deletedDailyDiaryIdsRef.current.has(item.id)) continue;
+        const existing = next[item.id];
+        const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+        const incomingMs = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
+        if (!existing || incomingMs >= existingMs) {
+          if (JSON.stringify(existing) !== JSON.stringify(item)) {
+            next[item.id] = item;
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const pullLatestCloudStudentDailyTrackersAction = useCallback(async (user: User | null) => {
+    if (!user) return;
+    const incomingMap = await pullLatestCloudStudentDailyTrackers(user).catch(() => ({}));
+    if (!incomingMap || Object.keys(incomingMap).length === 0) return;
+    suppressNextAutoPushRef.current = true;
+    setStudentDailyTrackers((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [k, incoming] of Object.entries(incomingMap)) {
+        if (!incoming?.key) continue;
+        const existing = next[k];
+        const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+        const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) || 0 : 0;
+        if (!existing || incomingMs >= existingMs) {
+          if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
+            next[k] = incoming;
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
   return (
     <SchoolContext.Provider
       value={{
@@ -14216,52 +14344,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         executeAcademicYearRollover,
         rollbackAcademicYearTransition,
         saveBookDistributionBatch,
-        pullLatestCloudDailyDiaries: async (user: User | null, classId?: string) => {
-          if (!user) return;
-          const items = await pullLatestCloudDailyDiaries(user, classId).catch(() => []);
-          if (!Array.isArray(items) || items.length === 0) return;
-          suppressNextAutoPushRef.current = true;
-          setDailyDiaries((prev) => {
-            let changed = false;
-            const next = { ...prev };
-            for (const item of items) {
-              if (!item?.id || deletedDailyDiaryIdsRef.current.has(item.id)) continue;
-              const existing = next[item.id];
-              const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
-              const incomingMs = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
-              if (!existing || incomingMs >= existingMs) {
-                if (JSON.stringify(existing) !== JSON.stringify(item)) {
-                  next[item.id] = item;
-                  changed = true;
-                }
-              }
-            }
-            return changed ? next : prev;
-          });
-        },
-        pullLatestCloudStudentDailyTrackers: async (user: User | null) => {
-          if (!user) return;
-          const incomingMap = await pullLatestCloudStudentDailyTrackers(user).catch(() => ({}));
-          if (!incomingMap || Object.keys(incomingMap).length === 0) return;
-          suppressNextAutoPushRef.current = true;
-          setStudentDailyTrackers((prev) => {
-            let changed = false;
-            const next = { ...prev };
-            for (const [k, incoming] of Object.entries(incomingMap)) {
-              if (!incoming?.key) continue;
-              const existing = next[k];
-              const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
-              const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) || 0 : 0;
-              if (!existing || incomingMs >= existingMs) {
-                if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
-                  next[k] = incoming;
-                  changed = true;
-                }
-              }
-            }
-            return changed ? next : prev;
-          });
-        },
+        pullLatestCloudDailyDiaries: pullLatestCloudDailyDiariesAction,
+        pullLatestCloudStudentDailyTrackers: pullLatestCloudStudentDailyTrackersAction,
         finalMeritSlips,
         applyFinalMeritSlipsFromServer,
         saveFinalMeritSlip,

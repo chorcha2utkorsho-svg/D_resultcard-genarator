@@ -17,6 +17,12 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import { SchoolLogo } from './SchoolLogo';
 import {
+  CertificateCornerFlourish,
+  CertificateDividerOrnament,
+  CertificateWatermarkLayer,
+  CertificateWatermarkStyle,
+} from './CertificateOrnaments';
+import {
   toBengaliNumber,
   toBengaliRoll,
   getStudentPortalId,
@@ -230,6 +236,7 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState<string>('');
   const [previewScale, setPreviewScale] = useState<number>(1);
+  const [watermarkStyle, setWatermarkStyle] = useState<CertificateWatermarkStyle>('combined');
 
   const previewViewportRef = useRef<HTMLDivElement | null>(null);
   const printSheetRef = useRef<HTMLDivElement | null>(null);
@@ -1724,6 +1731,37 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                       </label>
                     ))}
                   </div>
+
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <div className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                      জলছাপ ডিজাইন (Watermark)
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'combined', label: 'লোগো + ক্যালিগ্রাফি' },
+                          { id: 'logo', label: 'শুধু মূল লোগো' },
+                          { id: 'calligraphy', label: 'শুধু ক্যালিগ্রাফি' },
+                        ] as Array<{ id: CertificateWatermarkStyle; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setWatermarkStyle(opt.id)}
+                          className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold leading-tight cursor-pointer transition ${
+                            watermarkStyle === opt.id
+                              ? 'bg-[#091e42] text-white border-[#091e42]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 leading-relaxed">
+                      ছাড়পত্র, প্রশংসাপত্র, চারিত্রিক সনদ ও প্রত্যয়নপত্র—সবগুলো পাতায় এই নান্দনিক জলছাপ প্রিন্ট ও PDF-এ স্বয়ংক্রিয়ভাবে যুক্ত হবে।
+                    </p>
+                  </div>
                 </>
               )}
             </div>
@@ -1768,158 +1806,189 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                     color: '#0f172a',
                   }}
                 >
-                  {/* Outer Institutional Navy Frame */}
+                  {/* Outer Institutional Navy Prestige Frame */}
                   <div
                     className="flex-1 flex flex-col justify-between p-[5px] relative"
                     style={{
-                      border: '3px solid #091e42',
+                      border: '3.5px solid #091e42',
+                      backgroundColor: '#f7efd9',
+                      WebkitPrintColorAdjust: 'exact',
+                      printColorAdjust: 'exact',
                     }}
                   >
-                    {/* Inner Antique Bronze Frame */}
+                    {/* Middle Fine Gold Channel */}
                     <div
-                      className="flex-1 flex flex-col justify-between px-8 py-6 relative overflow-hidden"
+                      className="flex-1 flex flex-col justify-between p-[3px] relative"
                       style={{
-                        border: '1.5px solid #9a6b25',
-                        backgroundColor: '#fffefb',
+                        border: '1px solid #9a6b25',
+                        backgroundColor: '#fffdf6',
                       }}
                     >
-                      {/* Corner Hairline Accents */}
+                      {/* Inner Antique Bronze Archival Frame */}
                       <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2"
-                        style={{ borderColor: '#091e42' }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2"
-                        style={{ borderColor: '#091e42' }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute bottom-2 left-2 w-4 h-4 border-b-2 border-l-2"
-                        style={{ borderColor: '#091e42' }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute bottom-2 right-2 w-4 h-4 border-b-2 border-r-2"
-                        style={{ borderColor: '#091e42' }}
-                      />
-
-                      {/* Faint Institutional Crest Watermark */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.04]"
-                        style={{ zIndex: 0 }}
+                        className="flex-1 flex flex-col justify-between px-8 py-6 relative overflow-hidden"
+                        style={{
+                          border: '1.8px solid #9a6b25',
+                          backgroundColor: '#fffdf6',
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
                       >
-                        <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={320} />
-                      </div>
+                        {/* Ornate Calligraphic Corner Flourishes */}
+                        <CertificateCornerFlourish position="top-left" />
+                        <CertificateCornerFlourish position="top-right" />
+                        <CertificateCornerFlourish position="bottom-left" />
+                        <CertificateCornerFlourish position="bottom-right" />
 
-                      {/* Top Section */}
-                      <div className="relative z-10">
-                        {/* Academy Letterhead */}
-                        <div
-                          className="flex items-center gap-4 pb-4"
-                          style={{ borderBottom: '2px solid #091e42' }}
-                        >
-                          <div
-                            className="p-1 rounded-full bg-white shrink-0"
-                            style={{ border: '1.5px solid #9a6b25' }}
-                          >
-                            <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={62} />
-                          </div>
-                          <div className="flex-1 text-center pr-12">
-                            <h1
-                              className="text-[28px] font-bold leading-tight tracking-wide"
-                              style={{ color: '#091e42' }}
-                            >
-                              {schoolName}
-                            </h1>
-                            <p className="text-[13px] font-semibold text-slate-700 mt-0.5">
-                              {schoolInfo.address || 'দক্ষিণগাঁও, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
-                            </p>
-                            <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
-                              {schoolInfo.established
-                                ? `স্থাপিত: ${toBengaliNumber(
-                                    schoolInfo.established.replace(/^স্থাপিত\s*[:：]?\s*/, '').trim()
-                                  )} · `
-                                : ''}
-                              মোবাইল: {toBengaliNumber(schoolInfo.phone || '')}
-                              {schoolInfo.email ? ` · ইমেইল: ${schoolInfo.email}` : ''}
-                            </p>
-                          </div>
-                        </div>
+                        {/* Full-Page Calligraphic Guilloche & Official Crest Watermark */}
+                        <CertificateWatermarkLayer
+                          logoUrl={schoolInfo.logoUrl}
+                          schoolName={schoolName}
+                          style={watermarkStyle}
+                        />
 
-                        {/* Ref No & Date Strip */}
-                        <div className="flex items-center justify-between text-[12px] font-semibold text-slate-800 mt-3 pb-2 border-b border-slate-200 tabular-nums">
-                          <div>
-                            স্মারক নং:{' '}
-                            <span className="font-mono font-bold text-[#091e42]">
-                              {formFields.refNo || '—'}
-                            </span>
-                          </div>
-                          <div>
-                            তারিখ:{' '}
-                            <span className="font-bold text-[#091e42]">
-                              {formatIsoDateToBn(formFields.issueDate) || '—'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Certificate Heading + Optional Photo */}
-                        <div className="flex items-center justify-between gap-4 mt-5 mb-5">
-                          {formFields.includePhoto ? <div className="w-[92px] shrink-0" /> : null}
-                          <div className="flex-1 text-center">
-                            <table
-                              className="mx-auto border-collapse"
+                        {/* Top Section */}
+                        <div className="relative z-10">
+                          {/* Academy Letterhead */}
+                          <div className="flex items-center gap-4 pb-2.5">
+                            <div
+                              className="p-1.5 rounded-full bg-white shrink-0"
                               style={{
-                                borderTop: '2px solid #9a6b25',
-                                borderBottom: '2px solid #9a6b25',
-                                backgroundColor: '#faf7f0',
-                                minWidth: '290px',
+                                border: '2px solid #9a6b25',
+                                boxShadow: '0 0 0 2px #f6ecd2 inset',
                               }}
                             >
-                              <tbody>
-                                <tr>
-                                  <td
-                                    style={{
-                                      padding: '10px 30px',
-                                      textAlign: 'center',
-                                      backgroundColor: '#faf7f0',
-                                    }}
-                                  >
-                                    <h2
-                                      style={{
-                                        margin: 0,
-                                        padding: 0,
-                                        fontSize: '23px',
-                                        fontWeight: 700,
-                                        lineHeight: 1.35,
-                                        color: '#091e42',
-                                        fontFamily: "'Kalpurush', 'Hind Siliguri', serif",
-                                      }}
-                                    >
-                                      {certMeta.headingBn}
-                                    </h2>
-                                    <p
-                                      style={{
-                                        margin: '3px 0 0',
-                                        padding: 0,
-                                        fontSize: '10.5px',
-                                        fontWeight: 700,
-                                        lineHeight: 1.3,
-                                        letterSpacing: '0.14em',
-                                        textTransform: 'uppercase',
-                                        color: '#8a5a19',
-                                        fontFamily: "system-ui, -apple-system, 'Hind Siliguri', sans-serif",
-                                      }}
-                                    >
-                                      {certMeta.subHeadingEn}
-                                    </p>
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
+                              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={64} />
+                            </div>
+                            <div className="flex-1 text-center">
+                              <h1
+                                className="text-[28px] font-bold leading-tight tracking-wide"
+                                style={{ color: '#091e42' }}
+                              >
+                                {schoolName}
+                              </h1>
+                              <p className="text-[13px] font-semibold text-slate-700 mt-0.5">
+                                {schoolInfo.address || 'দক্ষিণগাঁও, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
+                              </p>
+                              <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+                                {schoolInfo.established
+                                  ? `স্থাপিত: ${toBengaliNumber(
+                                      schoolInfo.established.replace(/^স্থাপিত\s*[:：]?\s*/, '').trim()
+                                    )} · `
+                                  : ''}
+                                মোবাইল: {toBengaliNumber(schoolInfo.phone || '')}
+                                {schoolInfo.email ? ` · ইমেইল: ${schoolInfo.email}` : ''}
+                              </p>
+                            </div>
+                            <div className="w-[76px] shrink-0" aria-hidden="true" />
                           </div>
+
+                          {/* Calligraphic Divider Ornament */}
+                          <div className="my-1.5">
+                            <CertificateDividerOrnament width={280} />
+                          </div>
+
+                          {/* Ref No & Date Strip */}
+                          <div
+                            className="flex items-center justify-between text-[12px] font-semibold text-slate-800 mt-1.5 pb-2 tabular-nums"
+                            style={{ borderBottom: '1px solid rgba(154, 107, 37, 0.35)' }}
+                          >
+                            <div>
+                              স্মারক নং:{' '}
+                              <span className="font-mono font-bold" style={{ color: '#091e42' }}>
+                                {formFields.refNo || '—'}
+                              </span>
+                            </div>
+                            <div>
+                              তারিখ:{' '}
+                              <span className="font-bold" style={{ color: '#091e42' }}>
+                                {formatIsoDateToBn(formFields.issueDate) || '—'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Certificate Heading Cartouche + Optional Photo */}
+                          <div className="flex items-center justify-between gap-4 mt-5 mb-5">
+                            {formFields.includePhoto ? <div className="w-[92px] shrink-0" /> : null}
+                            <div className="flex-1 text-center">
+                              <div
+                                className="relative inline-block mx-auto px-8 py-2.5"
+                                style={{
+                                  minWidth: '300px',
+                                  backgroundColor: '#fbf5e6',
+                                  borderTop: '2.5px solid #9a6b25',
+                                  borderBottom: '2.5px solid #9a6b25',
+                                  borderLeft: '1px solid rgba(154, 107, 37, 0.45)',
+                                  borderRight: '1px solid rgba(154, 107, 37, 0.45)',
+                                  boxShadow: '0 0 0 3px #fffdf6 inset, 0 0 0 4px rgba(9, 30, 66, 0.25) inset',
+                                  position: 'relative',
+                                  zIndex: 10,
+                                  WebkitPrintColorAdjust: 'exact',
+                                  printColorAdjust: 'exact',
+                                }}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    position: 'absolute',
+                                    left: '-5px',
+                                    top: '50%',
+                                    marginTop: '-4px',
+                                    width: '8px',
+                                    height: '8px',
+                                    backgroundColor: '#091e42',
+                                    border: '1px solid #d4a74a',
+                                    transform: 'rotate(45deg)',
+                                  }}
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    position: 'absolute',
+                                    right: '-5px',
+                                    top: '50%',
+                                    marginTop: '-4px',
+                                    width: '8px',
+                                    height: '8px',
+                                    backgroundColor: '#091e42',
+                                    border: '1px solid #d4a74a',
+                                    transform: 'rotate(45deg)',
+                                  }}
+                                />
+                                <div
+                                  role="heading"
+                                  aria-level={2}
+                                  style={{
+                                    margin: 0,
+                                    padding: 0,
+                                    fontSize: '23px',
+                                    fontWeight: 700,
+                                    lineHeight: 1.38,
+                                    color: '#091e42',
+                                    fontFamily: "'Hind Siliguri', 'Kalpurush', 'Noto Sans Bengali', serif",
+                                    opacity: 1,
+                                  }}
+                                >
+                                  {certMeta.headingBn}
+                                </div>
+                                <div
+                                  style={{
+                                    margin: '2px 0 0',
+                                    padding: 0,
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    lineHeight: 1.3,
+                                    letterSpacing: '0.16em',
+                                    textTransform: 'uppercase',
+                                    color: '#8a5a19',
+                                    fontFamily: "system-ui, -apple-system, 'Hind Siliguri', sans-serif",
+                                    opacity: 1,
+                                  }}
+                                >
+                                  {certMeta.subHeadingEn}
+                                </div>
+                              </div>
+                            </div>
 
                           {formFields.includePhoto && (
                             <div className="shrink-0 text-center w-[92px]">
@@ -2058,8 +2127,8 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                           <div
                             className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] px-4 py-3 mb-6"
                             style={{
-                              border: '1px solid #cbd5e1',
-                              backgroundColor: '#fafaf9',
+                              border: '1px solid rgba(154, 107, 37, 0.35)',
+                              backgroundColor: 'rgba(255, 253, 246, 0.72)',
                             }}
                           >
                             <div>
@@ -2146,10 +2215,18 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
 
                             {formFields.showOfficeSeal && (
                               <div className="text-center w-36">
-                                <div className="h-12 flex items-end justify-center pb-1">
-                                  <span className="text-[10px] text-slate-400 italic">
-                                    {certMeta.sealLabel}
-                                  </span>
+                                <div className="h-14 flex items-center justify-center pb-1">
+                                  <div
+                                    className="w-16 h-16 -mt-3 rounded-full flex items-center justify-center text-center px-1"
+                                    style={{
+                                      border: '1.5px dashed rgba(154, 107, 37, 0.55)',
+                                      backgroundColor: 'rgba(251, 245, 230, 0.45)',
+                                    }}
+                                  >
+                                    <span className="text-[8.5px] font-semibold leading-tight" style={{ color: 'rgba(138, 90, 25, 0.72)' }}>
+                                      {certMeta.sealLabel}
+                                    </span>
+                                  </div>
                                 </div>
                                 <div className="border-t border-slate-500 pt-1 text-[11px] font-semibold text-slate-700">
                                   প্রতিষ্ঠানের সীল
@@ -2199,10 +2276,14 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                         </div>
 
                         {formFields.footerNote.trim() && (
-                          <div className="mt-5 pt-2 border-t border-slate-200 text-center text-[10px] text-slate-500">
+                          <div
+                            className="mt-5 pt-2 text-center text-[10px] text-slate-600"
+                            style={{ borderTop: '1px solid rgba(154, 107, 37, 0.35)' }}
+                          >
                             {formFields.footerNote}
                           </div>
                         )}
+                      </div>
                       </div>
                     </div>
                   </div>

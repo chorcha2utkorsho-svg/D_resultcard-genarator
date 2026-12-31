@@ -1011,184 +1011,76 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
   return (
     <div className="space-y-6">
-      {/* 1. Category-Tailored Header & Silent Live Check-In / Check-Out */}
+      {/* 1. Category-Tailored Header & Silent Live Check-In / Check-Out (Aligned with Principal Layout) */}
       <section
-        className={`${roleHeroClass} rounded-2xl p-5 sm:p-7 text-white border transition-colors`}
+        className={`${roleHeroClass} rounded-2xl p-5 sm:p-6 text-white border transition-colors`}
       >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start gap-4 min-w-0">
-            <button
-              type="button"
-              onClick={() => setShowMyProfileModal(true)}
-              title="আমার প্রোফাইল ও ছবি দেখুন বা পরিবর্তন করুন"
-              className="w-16 h-20 rounded-xl bg-white/12 border-2 border-amber-300/60 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-amber-300 transition"
-            >
-              {isValidStaffImageRef(staffProfile.avatarUrl) ? (
-                <img
-                  src={staffProfile.avatarUrl}
-                  alt={staffProfile.nameBn}
-                  className="w-full h-full object-cover object-top"
-                />
-              ) : (
-                <RoleBadgeIcon className="w-7 h-7 text-amber-300" />
-              )}
-            </button>
-            <div className="min-w-0 space-y-1.5">
-              <div className="text-xs text-slate-200/90 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="font-semibold text-amber-300">{visualMeta.accentLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono">আইডি: {staffProfile.staffCode}</span>
-                <span aria-hidden="true">·</span>
-                <span>{designationMeta.shiftScheduleLabelBn}</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white text-balance">
-                {staffProfile.nameBn}
-              </h1>
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm text-slate-200">{designationMeta.dashboardTitleBn}</p>
-                {isDualTeacher && (
-                  <span className="px-2 py-0.5 rounded-md bg-teal-500/25 border border-teal-300/40 text-teal-100 text-[11px] font-bold">
-                    {designationMeta.labelBn} + শিক্ষক (দ্বৈত ভূমিকা)
-                  </span>
-                )}
-                {linkedChildren.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px] font-bold">
-                    অভিভাবক ({toBengaliNumber(linkedChildren.length)} সন্তান)
-                  </span>
-                )}
-              </div>
-              <div className="text-xs text-slate-300 pt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>{visualMeta.workspaceSubtitle}</span>
-                {(categoryKey === 'teacher' || isDualTeacher) && assignedClasses.length > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      শ্রেণি: {assignedClasses.map((c) => c.nameBn).join(', ')} (
-                      {toBengaliNumber(assignedStudentsCount)} জন)
-                    </span>
-                  </>
-                )}
-              </div>
-              <div className="pt-2 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowMyProfileModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 transition cursor-pointer tabular-nums shadow-xs"
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>
-                    আমার প্রোফাইল ও ছবি ({toBengaliNumber(getStaffProfileCompleteness(staffProfile).percentage)}%)
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowMyIdCardModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer"
-                >
-                  <CreditCard className="w-3.5 h-3.5 text-amber-300" />
-                  <span>আমার আইডি কার্ড</span>
-                </button>
-                {isTeacherView && !isReadOnlyTeacher && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setTeacherDashTab('classroom')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-xs font-bold text-slate-950 transition cursor-pointer shadow-xs"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-emerald-950" />
-                      <span>শ্রেণিকক্ষ ও মূল্যায়ন</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowMyCertPortal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
-                >
-                  <Award className="w-3.5 h-3.5 text-amber-300" />
-                  <span>প্রত্যয়নপত্র</span>
-                  {myCertStats.approvedCount > 0 ? (
-                    <span className="text-emerald-300 font-bold">
-                      (অনুমোদিত · প্রিন্ট করুন)
-                    </span>
-                  ) : myCertStats.pendingCount > 0 ? (
-                    <span className="text-amber-300 font-bold">
-                      ({toBengaliNumber(myCertStats.pendingCount)}টি অপেক্ষমান)
-                    </span>
-                  ) : null}
-                </button>
-                {linkedChildren.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('my_children')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 transition cursor-pointer tabular-nums shadow-xs"
-                  >
-                    <Heart className="w-3.5 h-3.5 text-rose-700" />
-                    <span>আমার সন্তান পোর্টাল ({toBengaliNumber(linkedChildren.length)})</span>
-                  </button>
-                )}
-                {!isTeacherView && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const el = document.getElementById('employee-leave-module');
-                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
-                    >
-                      <CalendarCheck className="w-3.5 h-3.5 text-amber-300" />
-                      <span>ছুটির আবেদন ও স্ট্যাটাস</span>
-                      {myPendingLeavesCount > 0 && (
-                        <span className="text-amber-300 font-bold">
-                          ({toBengaliNumber(myPendingLeavesCount)}টি অপেক্ষমান)
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const el = document.getElementById('management-requisition-module');
-                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition cursor-pointer tabular-nums"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>রিকুইজিশন ও দাবি</span>
-                    </button>
-                  </>
-                )}
-                {isDeviceLocked ? (
-                  onRequestOfficeUnlock && (
-                    <button
-                      type="button"
-                      data-testid="staff-hero-office-unlock"
-                      onClick={onRequestOfficeUnlock}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-xs font-semibold text-amber-200 transition cursor-pointer"
-                    >
-                      <Lock className="w-3.5 h-3.5 text-amber-300" />
-                      <span>অফিস আনলক / সাইন আউট</span>
-                    </button>
-                  )
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-start gap-4 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowMyProfileModal(true)}
+                title="আমার প্রোফাইল ও ছবি দেখুন বা পরিবর্তন করুন"
+                className="w-16 h-20 rounded-xl bg-white/10 border-2 border-amber-300/60 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-amber-300 transition"
+              >
+                {isValidStaffImageRef(staffProfile.avatarUrl) ? (
+                  <img
+                    src={staffProfile.avatarUrl}
+                    alt={staffProfile.nameBn}
+                    className="w-full h-full object-cover object-top"
+                  />
                 ) : (
-                  onLogout && (
-                    <button
-                      type="button"
-                      data-testid="staff-hero-logout"
-                      onClick={onLogout}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-600 border border-rose-500/70 text-xs font-bold text-white transition cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>সাইন আউট</span>
-                    </button>
-                  )
+                  <RoleBadgeIcon className="w-7 h-7 text-amber-300" />
                 )}
+              </button>
+              <div className="min-w-0 space-y-1.5">
+                <div className="text-xs text-slate-200 font-medium flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-bold text-amber-300">{visualMeta.accentLabel}</span>
+                  <span className="text-white/30" aria-hidden="true">·</span>
+                  <span className="font-mono text-white/95">আইডি: {staffProfile.staffCode}</span>
+                  <span className="text-white/30" aria-hidden="true">·</span>
+                  <span className="text-slate-200/90">{designationMeta.shiftScheduleLabelBn}</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight text-balance">
+                  {staffProfile.nameBn}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-slate-200">
+                  <span className="font-medium text-white/95">{designationMeta.dashboardTitleBn}</span>
+                  {isDualTeacher && (
+                    <>
+                      <span className="text-white/30" aria-hidden="true">·</span>
+                      <span className="font-semibold text-teal-200">
+                        {designationMeta.labelBn} + শিক্ষক (দ্বৈত ভূমিকা)
+                      </span>
+                    </>
+                  )}
+                  {linkedChildren.length > 0 && (
+                    <>
+                      <span className="text-white/30" aria-hidden="true">·</span>
+                      <span className="font-semibold text-amber-200 tabular-nums">
+                        অভিভাবক ({toBengaliNumber(linkedChildren.length)} সন্তান)
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1 leading-relaxed">
+                  <span>{visualMeta.workspaceSubtitle}</span>
+                  {(categoryKey === 'teacher' || isDualTeacher) && assignedClasses.length > 0 && (
+                    <>
+                      <span className="text-white/30" aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        শ্রেণি: {assignedClasses.map((c) => c.nameBn).join(', ')} (
+                        {toBengaliNumber(assignedStudentsCount)} জন)
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Silent Check-In / Check-Out Panel (Zero audio on employee devices) */}
-          <div className="bg-black/25 border border-white/15 rounded-xl p-4 sm:p-5 min-w-[290px] space-y-3 shrink-0">
+            {/* Silent Check-In / Check-Out Panel (Zero audio on employee devices) */}
+            <div className="bg-black/20 border border-white/15 rounded-xl p-4 sm:p-5 lg:w-[320px] space-y-3 shrink-0">
             <div className="flex items-center justify-between text-xs text-slate-200">
               <span className="font-semibold flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-amber-300" />
@@ -1269,12 +1161,123 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
               </div>
             )}
           </div>
+          </div>
+
+          {/* Uniform Responsive Quick-Action Grid (Matches Principal Dashboard) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-4 border-t border-white/15">
+            <button
+              type="button"
+              onClick={() => setShowMyProfileModal(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0 tabular-nums"
+            >
+              <UserCheck className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                প্রোফাইল ({toBengaliNumber(getStaffProfileCompleteness(staffProfile).percentage)}%)
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMyIdCardModal(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+            >
+              <CreditCard className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">আমার আইডি কার্ড</span>
+            </button>
+            {isTeacherView && !isReadOnlyTeacher && (
+              <button
+                type="button"
+                onClick={() => setTeacherDashTab('classroom')}
+                className="px-3.5 py-2.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-400/35 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span className="truncate">শ্রেণিকক্ষ ও মূল্যায়ন</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowMyCertPortal(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0 tabular-nums"
+            >
+              <Award className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">
+                প্রত্যয়নপত্র
+                {myCertStats.approvedCount > 0
+                  ? ' (প্রিন্ট)'
+                  : myCertStats.pendingCount > 0
+                  ? ` (${toBengaliNumber(myCertStats.pendingCount)})`
+                  : ''}
+              </span>
+            </button>
+            {!isTeacherView && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById('employee-leave-module');
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0 tabular-nums"
+                >
+                  <CalendarCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span className="truncate">
+                    ছুটির আবেদন{myPendingLeavesCount > 0 ? ` (${toBengaliNumber(myPendingLeavesCount)})` : ''}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById('management-requisition-module');
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+                >
+                  <ClipboardCheck className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span className="truncate">রিকুইজিশন ও দাবি</span>
+                </button>
+              </>
+            )}
+            {linkedChildren.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigate('my_children')}
+                className="px-3.5 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs font-bold text-amber-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0 tabular-nums"
+              >
+                <Heart className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="truncate">আমার সন্তান ({toBengaliNumber(linkedChildren.length)})</span>
+              </button>
+            )}
+            {isDeviceLocked ? (
+              onRequestOfficeUnlock && (
+                <button
+                  type="button"
+                  data-testid="staff-hero-office-unlock"
+                  onClick={onRequestOfficeUnlock}
+                  className="px-3.5 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-xs font-semibold text-amber-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+                >
+                  <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="truncate">অফিস আনলক / সাইন আউট</span>
+                </button>
+              )
+            ) : (
+              onLogout && (
+                <button
+                  type="button"
+                  data-testid="staff-hero-logout"
+                  onClick={onLogout}
+                  className="px-3.5 py-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-600 border border-rose-500/70 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span className="truncate">সাইন আউট</span>
+                </button>
+              )
+            )}
+          </div>
         </div>
 
         <SchoolSocialLinks
           variant="dark"
           showTeacherTool={isTeacherView}
-          className="mt-5 pt-4 border-t border-white/15"
+          className="mt-4 pt-3.5 border-t border-white/15"
         />
       </section>
 
@@ -1317,12 +1320,12 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         return (
           <section
             aria-label="নিজস্ব Gmail লগইন ও ক্লাউড সিঙ্ক"
-            className={`rounded-2xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+            className={`rounded-xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
               isGmailConnected && isGmailAuthorized
-                ? 'bg-emerald-50/70 border-emerald-200'
+                ? 'bg-emerald-50/60 border-emerald-200'
                 : isGmailConnected && cloudPushAuthorized === false
-                ? 'bg-amber-50/80 border-amber-300'
-                : 'bg-white border-sky-200'
+                ? 'bg-amber-50/70 border-amber-300'
+                : 'bg-white border-slate-200'
             }`}
           >
             <div className="flex items-start gap-3.5 min-w-0">
@@ -1436,7 +1439,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
       {isTeacherView && (
         <nav
           aria-label="শিক্ষক ড্যাশবোর্ড বিভাগ"
-          className="bg-white rounded-2xl border border-slate-200 p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1.5"
+          className="bg-white rounded-xl border border-slate-200 p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1.5"
         >
           {(
             [
@@ -1741,7 +1744,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
       {/* 1D. TEACHER LIVE MARK-ENTRY SUBMISSION & PRINCIPAL FEEDBACK CARD */}
       {isTeacherView && teacherDashTab === 'classroom' && (
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
             <div>
               <h3 className="text-sm sm:text-base font-serif font-bold text-[#0F1E3D] flex items-center gap-2">
@@ -1823,101 +1826,111 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         />
       )}
 
-      {/* 2. Month Filter & 5-KPI Personal Summary Strip */}
+      {/* 2. Month Filter & 5-KPI Personal Summary Strip (Matches Principal KPI Card Sizing & Typography) */}
       {(!isTeacherView || teacherDashTab === 'personal') && (
-      <section className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-serif font-bold text-slate-900">
-              মাসিক কর্মঘণ্টা, ওভারটাইম, ছুটি ও সম্ভাব্য বেতন সারসংক্ষেপ
-            </h2>
-            <p className="text-xs text-slate-500">
-              হাজিরা, ওভারটাইম ও অনুমোদিত ছুটির ওপর ভিত্তি করে স্বয়ংক্রিয়ভাবে হিসাবকৃত ({formatMonthLabelBn(selectedMonth)})
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <label htmlFor="payroll-month-select" className="text-xs font-semibold text-slate-600">
-              মাস নির্বাচন:
-            </label>
-            <input
-              id="payroll-month-select"
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value || todayIso.slice(0, 7))}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 tabular-nums"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-          {/* Card 1: Worked Hours */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>মোট কর্মঘণ্টা</span>
-              <Timer className="w-4 h-4 text-[#0F1E3D]" />
+      <section className="space-y-4">
+        <DashboardSectionHeader
+          title="মাসিক কর্মঘণ্টা, ওভারটাইম, ছুটি ও সম্ভাব্য বেতন সারসংক্ষেপ"
+          subtitle={`হাজিরা, ওভারটাইম ও অনুমোদিত ছুটির ওপর ভিত্তি করে স্বয়ংক্রিয়ভাবে হিসাবকৃত (${formatMonthLabelBn(selectedMonth)})`}
+          rightSlot={
+            <div className="flex items-center gap-2 shrink-0">
+              <label htmlFor="payroll-month-select" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                মাস নির্বাচন:
+              </label>
+              <input
+                id="payroll-month-select"
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value || todayIso.slice(0, 7))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 tabular-nums"
+              />
             </div>
-            <div className="text-xl font-bold text-slate-900 tabular-nums">
+          }
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 tabular-nums">
+          {/* Card 1: Worked Hours */}
+          <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500 leading-snug">মোট কর্মঘণ্টা</span>
+              <span className="w-10 h-10 rounded-lg bg-slate-100 text-[#0F1E3D] flex items-center justify-center shrink-0">
+                <Timer className="w-5 h-5" />
+              </span>
+            </div>
+            <div className="text-xl sm:text-[22px] font-bold text-slate-900 font-serif leading-tight">
               {formatWorkedDurationBn(payroll.totalWorkedMinutes)}
             </div>
-            <div className="text-xs text-slate-500 tabular-nums">
-              নির্ধারিত শিফট: {toBengaliNumber(payroll.dailyShiftHours)} ঘণ্টা/দিন
+            <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+              <span>নির্ধারিত শিফট</span>
+              <span className="font-semibold text-slate-800">{toBengaliNumber(payroll.dailyShiftHours)} ঘণ্টা/দিন</span>
             </div>
           </div>
 
           {/* Card 2: Overtime */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>ওভারটাইম ও ভাতা</span>
-              <Clock className="w-4 h-4 text-teal-700" />
+          <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500 leading-snug">ওভারটাইম ও ভাতা</span>
+              <span className="w-10 h-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5" />
+              </span>
             </div>
-            <div className="text-xl font-bold text-teal-800 tabular-nums">
+            <div className="text-xl sm:text-[22px] font-bold text-teal-800 font-serif leading-tight">
               {formatWorkedDurationBn(payroll.overtimeMinutes)}
             </div>
-            <div className="text-xs text-teal-700 font-semibold tabular-nums">
-              + ৳{toBengaliNumber(payroll.overtimeBonus)} (৳{toBengaliNumber(payroll.overtimeHourlyRate)}/ঘণ্টা)
+            <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+              <span className="font-semibold text-teal-700">+ ৳{toBengaliNumber(payroll.overtimeBonus)}</span>
+              <span>৳{toBengaliNumber(payroll.overtimeHourlyRate)}/ঘণ্টা</span>
             </div>
           </div>
 
           {/* Card 3: Leave */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>উপস্থিত ও ছুটি</span>
-              <CalendarCheck className="w-4 h-4 text-indigo-700" />
+          <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500 leading-snug">উপস্থিত ও ছুটি</span>
+              <span className="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+                <CalendarCheck className="w-5 h-5" />
+              </span>
             </div>
-            <div className="text-xl font-bold text-slate-900 tabular-nums">
-              উপস্থিত {toBengaliNumber(payroll.presentDays)} · ছুটি{' '}
-              {toBengaliNumber(payroll.approvedLeaveDays)} দিন
+            <div className="text-xl sm:text-[22px] font-bold text-slate-900 font-serif leading-tight">
+              {toBengaliNumber(payroll.presentDays)} · {toBengaliNumber(payroll.approvedLeaveDays)} দিন
             </div>
-            <div className="text-xs text-slate-500 tabular-nums">
-              অপেক্ষমান ছুটির আবেদন: {toBengaliNumber(payroll.pendingLeaveDays)} দিন
+            <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+              <span>উপস্থিত · ছুটি</span>
+              <span className="font-semibold text-indigo-700">অপেক্ষমান {toBengaliNumber(payroll.pendingLeaveDays)} দিন</span>
             </div>
           </div>
 
           {/* Card 4: Absent */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>অ্যাবসেন্ট (অনুপস্থিতি)</span>
-              <ShieldAlert className="w-4 h-4 text-rose-700" />
+          <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500 leading-snug">অ্যাবসেন্ট (অনুপস্থিতি)</span>
+              <span className="w-10 h-10 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </span>
             </div>
-            <div className="text-xl font-bold text-rose-700 tabular-nums">
+            <div className="text-xl sm:text-[22px] font-bold text-rose-700 font-serif leading-tight">
               {toBengaliNumber(payroll.absentDays)} দিন
             </div>
-            <div className="text-xs text-rose-700 font-medium tabular-nums">
-              কর্তন: − ৳{toBengaliNumber(payroll.absentDeduction)}
+            <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+              <span>কর্তন হিসাব</span>
+              <span className="font-semibold text-rose-700">− ৳{toBengaliNumber(payroll.absentDeduction)}</span>
             </div>
           </div>
 
           {/* Card 5: Estimated Net Salary */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-1">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>সম্ভাব্য প্রাপ্য বেতন</span>
-              <Wallet className="w-4 h-4 text-emerald-700" />
+          <div className="bg-white rounded-xl border border-emerald-200 hover:border-emerald-300 transition p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500 leading-snug">সম্ভাব্য প্রাপ্য বেতন</span>
+              <span className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </span>
             </div>
-            <div className="text-2xl font-bold text-emerald-800 tabular-nums">
+            <div className="text-xl sm:text-[22px] font-bold text-emerald-800 font-serif leading-tight">
               ৳{toBengaliNumber(payroll.estimatedNetSalary)}
             </div>
-            <div className="text-xs text-slate-500 tabular-nums">
-              মূল বেতন: ৳{toBengaliNumber(payroll.baseMonthlySalary)}
+            <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+              <span>মূল বেতন</span>
+              <span className="font-semibold text-slate-800">৳{toBengaliNumber(payroll.baseMonthlySalary)}</span>
             </div>
           </div>
         </div>
@@ -1926,9 +1939,9 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
       {/* 3. Transparent Payslip Breakdown + Category Activity Checklist */}
       {(!isTeacherView || teacherDashTab === 'personal') && (
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Left: Transparent Payslip Breakdown */}
-        <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+        <div className="xl:col-span-5 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif">
@@ -1992,7 +2005,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         </div>
 
         {/* Right: Category-Specific Activity Log & Daily Checklist */}
-        <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+        <div className="xl:col-span-7 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif flex items-center gap-2">
@@ -2096,17 +2109,22 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
       {/* 4. Category Action Modules (for non-teacher staff; teachers use the grouped home tab) */}
       {!isTeacherView && (
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base sm:text-lg font-serif font-bold text-slate-900">
-            {isDualTeacher
+      <section className="space-y-4">
+        <DashboardSectionHeader
+          title={
+            isDualTeacher
               ? `${designationMeta.labelBn} ও শিক্ষক (দ্বৈত ভূমিকা) কার্যাবলি ও টুলস`
-              : `${designationMeta.labelBn}-এর নির্ধারিত কার্যাবলি ও টুলস`}
-          </h2>
-          <span className="text-xs text-slate-500">{toBengaliNumber(effectiveModules.length)}টি মডিউল সক্রিয়</span>
-        </div>
+              : `${designationMeta.labelBn}-এর নির্ধারিত কার্যাবলি ও টুলস`
+          }
+          subtitle="দাপ্তরিক কাজ ও নির্ধারিত দায়িত্ব দ্রুত সম্পাদনের জন্য মডিউলসমূহ"
+          rightSlot={
+            <span className="text-xs font-medium text-slate-500 tabular-nums shrink-0">
+              {toBengaliNumber(effectiveModules.length)}টি মডিউল সক্রিয়
+            </span>
+          }
+        />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {effectiveModules.map((mod) => {
             const Icon = mod.icon;
             return (
@@ -2114,19 +2132,22 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
                 key={mod.id}
                 type="button"
                 onClick={() => onNavigate(mod.id)}
-                className="text-left bg-white rounded-xl border border-slate-200 p-5 hover:border-teal-600/50 transition cursor-pointer flex flex-col justify-between group"
+                className="text-left h-full bg-white rounded-xl border border-slate-200 p-5 hover:border-indigo-700/40 hover:bg-slate-50/70 transition cursor-pointer flex flex-col justify-between gap-4 group"
               >
-                <div>
-                  <div className={`w-10 h-10 rounded-xl ${mod.iconClass} flex items-center justify-center mb-3`}>
+                <div className="space-y-3">
+                  <div className={`w-10 h-10 rounded-lg ${mod.iconClass} flex items-center justify-center shrink-0`}>
                     <Icon className="w-5 h-5" />
                   </div>
-                  <h3 className="font-bold text-base text-slate-900 group-hover:text-teal-800 transition">
-                    {mod.title}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{mod.desc}</p>
+                  <div className="space-y-1">
+                    <h3 className="font-bold font-serif text-[15px] text-slate-900 group-hover:text-[#0F1E3D] transition leading-snug">
+                      {mod.title}
+                    </h3>
+                    <p className="text-xs text-slate-500 leading-relaxed">{mod.desc}</p>
+                  </div>
                 </div>
-                <div className="pt-4 mt-2 flex items-center text-xs font-bold text-teal-800 group-hover:translate-x-1 transition">
-                  প্রবেশ করুন <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-indigo-800">
+                  <span>প্রবেশ করুন</span>
+                  <ArrowRight className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-1 shrink-0" />
                 </div>
               </button>
             );
@@ -2137,11 +2158,11 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
 
       {/* 5. Leave Request Form + Monthly Daily Attendance & Overtime Table */}
       {(!isTeacherView || teacherDashTab === 'personal') && (
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Leave Application & Status */}
         <div
           id="employee-leave-module"
-          className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 space-y-4 scroll-mt-4"
+          className="xl:col-span-5 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4 scroll-mt-4"
         >
           <div className="border-b border-slate-200 pb-3 space-y-1">
             <div className="flex items-center justify-between gap-2">
@@ -2411,7 +2432,7 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         </div>
 
         {/* Monthly Attendance & Overtime Table */}
-        <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+        <div className="xl:col-span-7 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
           <div className="border-b border-slate-200 pb-3 flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif">

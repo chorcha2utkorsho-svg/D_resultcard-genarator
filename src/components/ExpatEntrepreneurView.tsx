@@ -36,6 +36,10 @@ import { StaffCertificateModal } from './StaffCertificateModal';
 import { StaffCertificateRequestModal } from './StaffCertificateRequestModal';
 import { LiveStaffConfirmationBanner } from './LiveStaffConfirmationBanner';
 import { SchoolSocialLinks } from './SchoolSocialLinks';
+import {
+  DashboardSectionHeader,
+  ROLE_DASHBOARD_THEMES,
+} from './DashboardRoleCard';
 
 interface ExpatEntrepreneurViewProps {
   session: PortalAuthSession;
@@ -245,125 +249,135 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
     [myPayouts]
   );
 
-  return (
-    <div className="space-y-6">
-      {/* 1. Expat Entrepreneur Executive Header */}
-      <section className="bg-gradient-to-br from-[#0A1936] via-[#132952] to-[#0B2242] rounded-2xl p-6 sm:p-8 text-white border border-indigo-400/20 shadow-xl">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start gap-4">
-            {staffProfile && (
-              <button
-                type="button"
-                onClick={() => setShowProfileModal(true)}
-                title="প্রোফাইল ও ছবি দেখুন বা আপডেট করুন"
-                className="w-16 h-20 rounded-xl bg-white/10 border-2 border-amber-400/60 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-amber-300 transition"
-              >
-                {isValidStaffImageRef(staffProfile.avatarUrl) ? (
-                  <img
-                    src={staffProfile.avatarUrl}
-                    alt={staffProfile.nameBn}
-                    className="w-full h-full object-cover object-top"
-                  />
-                ) : (
-                  <Globe2 className="w-7 h-7 text-amber-300" />
-                )}
-              </button>
-            )}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400 text-slate-950 font-bold">
-                  <Globe2 className="w-3.5 h-3.5" />
-                  প্রবাসী শিক্ষা উদ্যোক্তা পোর্টাল
-                </span>
-                <span className="font-mono text-slate-300 bg-white/10 px-2 py-0.5 rounded">
-                  আইডি: {session.staffCode || 'DL-DIR'}
-                </span>
-                {session.indexNo && (
-                  <span className="font-mono text-amber-200 bg-white/10 px-2 py-0.5 rounded">
-                    ইনডেক্স: {session.indexNo}
-                  </span>
-                )}
-                {sharePct > 0 && (
-                  <span className="font-bold text-emerald-300 bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 rounded">
-                    নির্ধারিত শেয়ার: {toBengaliNumber(sharePct)}%
-                  </span>
-                )}
-              </div>
+  const roleTheme = ROLE_DASHBOARD_THEMES.expat_entrepreneur;
 
-              <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white">
-                {staffProfile?.nameBn || session.displayName}
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-200 max-w-2xl leading-relaxed">
-                {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'} ({selectedYear}) — দূর থেকে প্রতিষ্ঠানের দৈনন্দিন একাডেমিক অগ্রগতি, উপস্থিতি, ফি আদায় ও নির্ধারিত লভ্যাংশ বণ্টন সরাসরি পর্যবেক্ষণ করুন।
-              </p>
+  return (
+    <div className="space-y-6 text-slate-900">
+      {/* 1. Expat Entrepreneur Executive Header (Aligned with Principal Dashboard Layout) */}
+      <section className={`${roleTheme.heroClass} rounded-2xl border p-5 sm:p-6 text-white transition-colors`}>
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-4 min-w-0">
+              {staffProfile && (
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(true)}
+                  title="প্রোফাইল ও ছবি দেখুন বা আপডেট করুন"
+                  className="w-16 h-20 rounded-xl bg-white/10 border-2 border-sky-300/50 overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-amber-300 transition"
+                >
+                  {isValidStaffImageRef(staffProfile.avatarUrl) ? (
+                    <img
+                      src={staffProfile.avatarUrl}
+                      alt={staffProfile.nameBn}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <Globe2 className="w-7 h-7 text-sky-200" />
+                  )}
+                </button>
+              )}
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-200 font-medium">
+                  <span className="font-bold text-amber-300">
+                    প্রবাসী শিক্ষা উদ্যোক্তা পোর্টাল
+                  </span>
+                  <span className="text-white/30">·</span>
+                  <span className="font-mono text-white/95">
+                    আইডি: {session.staffCode || 'DL-DIR'}
+                  </span>
+                  {session.indexNo && (
+                    <>
+                      <span className="text-white/30">·</span>
+                      <span className="font-mono text-sky-200">
+                        ইনডেক্স: {session.indexNo}
+                      </span>
+                    </>
+                  )}
+                  {sharePct > 0 && (
+                    <>
+                      <span className="text-white/30">·</span>
+                      <span className="font-bold text-emerald-300 tabular-nums">
+                        নির্ধারিত শেয়ার: {toBengaliNumber(sharePct)}%
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight">
+                  {staffProfile?.nameBn || session.displayName}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-200/90 max-w-3xl leading-relaxed">
+                  {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'} ({selectedYear}) — দূর থেকে প্রতিষ্ঠানের দৈনন্দিন একাডেমিক অগ্রগতি, উপস্থিতি, ফি আদায় ও নির্ধারিত লভ্যাংশ বণ্টন সরাসরি পর্যবেক্ষণ করুন।
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-4 border-t border-white/15">
             {staffProfile && (
               <>
                 <button
                   type="button"
                   onClick={() => setShowProfileModal(true)}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 cursor-pointer transition"
+                  className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0 tabular-nums"
                 >
-                  <UserCheck className="w-4 h-4" />
-                  <span>
+                  <UserCheck className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
                     আমার প্রোফাইল ({toBengaliNumber(getStaffProfileCompleteness(staffProfile).percentage)}%)
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowIdCardModal(true)}
-                  className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+                  className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
                 >
-                  <CreditCard className="w-4 h-4 text-amber-300" />
-                  <span>আইডি কার্ড</span>
+                  <CreditCard className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="truncate">আইডি কার্ড</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCertPortal(true)}
-                  className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+                  className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
                 >
-                  <Award className="w-4 h-4 text-amber-300" />
-                  <span>উদ্যোক্তা সনদ</span>
+                  <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="truncate">উদ্যোক্তা সনদ</span>
                 </button>
               </>
             )}
             <button
               type="button"
               onClick={() => onNavigate('daily_report')}
-              className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <Receipt className="w-4 h-4 text-emerald-300" />
-              <span>দৈনিক আদায় রিপোর্ট</span>
+              <Receipt className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span className="truncate">দৈনিক আদায় রিপোর্ট</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('calendar')}
-              className="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <CalendarDays className="w-4 h-4 text-amber-300" />
-              <span>একাডেমিক ক্যালেন্ডার</span>
+              <CalendarDays className="w-4 h-4 text-sky-300 shrink-0" />
+              <span className="truncate">একাডেমিক ক্যালেন্ডার</span>
             </button>
             {session.isAlsoTeacher && (
               <button
                 type="button"
                 onClick={() => onNavigate('my_dashboard')}
-                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition"
+                className="px-3.5 py-2.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-400/35 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
               >
-                <BookOpen className="w-4 h-4" />
-                <span>শিক্ষক ড্যাশবোর্ড</span>
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span className="truncate">শিক্ষক ড্যাশবোর্ড</span>
               </button>
             )}
             {linkedChildrenCount > 0 && (
               <button
                 type="button"
                 onClick={() => onNavigate('my_children')}
-                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                className="px-3.5 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0 tabular-nums"
               >
-                <Heart className="w-4 h-4 text-rose-700" />
-                <span>আমার সন্তান ({toBengaliNumber(linkedChildrenCount)})</span>
+                <Heart className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="truncate">আমার সন্তান ({toBengaliNumber(linkedChildrenCount)})</span>
               </button>
             )}
           </div>
@@ -371,7 +385,7 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
 
         <SchoolSocialLinks
           variant="dark"
-          className="mt-5 pt-4 border-t border-white/15"
+          className="mt-4 pt-3.5 border-t border-white/15"
         />
       </section>
 
@@ -381,129 +395,147 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
         onClearBlocked={onClearStaffVoiceBlocked}
       />
 
-      {/* 2. Live Progress & Profit Snapshot KPIs */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>আজকের শিক্ষার্থী উপস্থিতি</span>
-            <Users className="w-4 h-4 text-indigo-700" />
+      {/* 2. TOP 4 EXECUTIVE KPI STRIP (Matches Principal Dashboard Design) */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 tabular-nums">
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              আজকের শিক্ষার্থী উপস্থিতি
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
+            </span>
           </div>
-          <div className="text-2xl font-bold text-[#0F1E3D]">
-            {toBengaliNumber(todayStudentAttSummary.present)} /{' '}
-            {toBengaliNumber(todayStudentAttSummary.totalStudents)} জন
+          <div className="space-y-2">
+            <div className="text-2xl font-bold text-slate-900 font-serif">
+              {toBengaliNumber(todayStudentAttSummary.present)} /{' '}
+              {toBengaliNumber(todayStudentAttSummary.totalStudents)} জন
+            </div>
+            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-sky-600 rounded-full"
+                style={{ width: `${Math.min(100, todayStudentAttSummary.pct)}%` }}
+              />
+            </div>
           </div>
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-indigo-600 rounded-full"
-              style={{ width: `${Math.min(100, todayStudentAttSummary.pct)}%` }}
-            />
-          </div>
-          <div className="text-[11px] text-slate-500">
-            উপস্থিতির হার: <strong className="text-indigo-800">{toBengaliNumber(todayStudentAttSummary.pct)}%</strong> · তারিখ: {todayIso}
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+            <span>তারিখ: {todayIso}</span>
+            <span className="font-bold text-sky-700">
+              হার {toBengaliNumber(todayStudentAttSummary.pct)}%
+            </span>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>শিক্ষক ও স্টাফ উপস্থিতি</span>
-            <CalendarCheck className="w-4 h-4 text-teal-700" />
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              শিক্ষক ও স্টাফ উপস্থিতি
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+              <CalendarCheck className="w-5 h-5" />
+            </span>
           </div>
-          <div className="text-2xl font-bold text-teal-900">
+          <div className="text-2xl font-bold text-slate-900 font-serif">
             {toBengaliNumber(todayStaffSummary.present)} / {toBengaliNumber(todayStaffSummary.total)} জন
           </div>
-          <div className="text-[11px] text-slate-500 leading-relaxed">
-            সক্রিয় সকল শিক্ষক ও স্টাফের আজকের চেক-ইন ভিত্তিক রিয়েল-টাইম উপস্থিতি।
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+            <span>সক্রিয় শিক্ষক ও স্টাফ</span>
+            <span className="font-semibold text-teal-700">চেক-ইন লাইভ</span>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>মোট ফি আদায় ও বকেয়া</span>
-            <CreditCard className="w-4 h-4 text-emerald-700" />
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              মোট ফি আদায় ও বকেয়া
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <CreditCard className="w-5 h-5" />
+            </span>
           </div>
-          <div className="text-2xl font-bold text-emerald-800">
+          <div className="text-2xl font-bold text-slate-900 font-serif">
             ৳{toBengaliNumber(financeSummary.totalCollected)}
           </div>
-          <div className="text-[11px] text-slate-600 flex items-center justify-between pt-1 border-t border-slate-100">
-            <span>চলতি মাস আদায়:</span>
-            <strong className="text-emerald-700">৳{toBengaliNumber(financeSummary.monthCollected)}</strong>
-          </div>
-          <div className="text-[11px] text-slate-600 flex items-center justify-between">
-            <span>মোট বকেয়া:</span>
-            <strong className="text-amber-700">৳{toBengaliNumber(financeSummary.totalDue)}</strong>
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+            <span>চলতি মাস: <strong className="text-emerald-700">৳{toBengaliNumber(financeSummary.monthCollected)}</strong></span>
+            <span>বকেয়া: <strong className="text-amber-700">৳{toBengaliNumber(financeSummary.totalDue)}</strong></span>
           </div>
         </div>
 
-        <div className="bg-gradient-to-br from-emerald-950 to-slate-900 text-white rounded-xl border border-emerald-700/40 p-5 shadow-sm space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-emerald-200">
-            <span>আপনার প্রফিট শেয়ার ও প্রাপ্তি</span>
-            <Wallet className="w-4 h-4 text-amber-300" />
+        <div className="bg-white rounded-xl border border-emerald-200 hover:border-emerald-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              আপনার প্রফিট শেয়ার ও প্রাপ্তি
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5" />
+            </span>
           </div>
-          <div className="text-2xl font-bold text-amber-300">
+          <div className="text-2xl font-bold text-emerald-800 font-serif">
             ৳{toBengaliNumber(totalDisbursedToMe)}
           </div>
-          <div className="text-[11px] text-emerald-100/90 flex items-center justify-between pt-1 border-t border-white/10">
-            <span>মোট পরিশোধিত ({toBengaliNumber(myPayouts.length)} বার)</span>
-            <span className="font-bold">{toBengaliNumber(sharePct)}% শেয়ার</span>
-          </div>
-          <div className="text-[11px] text-slate-300 flex items-center justify-between">
-            <span>চলতি মাস আনুমানিক শেয়ার:</span>
-            <strong className="text-emerald-300">
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
+            <span>
+              পরিশোধ: <strong className="text-slate-900">{toBengaliNumber(myPayouts.length)} বার</strong> · {toBengaliNumber(sharePct)}% শেয়ার
+            </span>
+            <span className="font-bold text-emerald-700">
               ৳{toBengaliNumber(financeSummary.estimatedShareThisMonth)}
-            </strong>
+            </span>
           </div>
         </div>
       </section>
 
       {/* 3. Monthly Operational Cashflow Estimate + Profit Distribution Ledger */}
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-          <h2 className="font-bold text-sm text-[#0F1E3D] flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-emerald-700" />
-            চলতি মাসের আয়-ব্যয় ও প্রফিট হিসাব ({currentMonthIso})
-          </h2>
-          <div className="space-y-2.5 text-xs tabular-nums">
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50 border border-emerald-100">
-              <span className="text-slate-700">চলতি মাসে মোট ফি আদায়</span>
-              <strong className="text-emerald-800">৳{toBengaliNumber(financeSummary.monthCollected)}</strong>
-            </div>
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-rose-50 border border-rose-100">
-              <span className="text-slate-700">আনুমানিক স্টাফ বেতন-ভাতা ব্যয়</span>
-              <strong className="text-rose-800">৳{toBengaliNumber(financeSummary.estimatedMonthlyPayroll)}</strong>
-            </div>
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-900 text-white">
-              <span>আনুমানিক নিট উদ্বৃত্ত (Surplus)</span>
-              <strong className="text-amber-300">
-                ৳{toBengaliNumber(financeSummary.estimatedMonthSurplus)}
-              </strong>
-            </div>
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-indigo-50 border border-indigo-100">
-              <span className="text-indigo-950 font-semibold">
-                আপনার অংশ ({toBengaliNumber(sharePct)}%)
-              </span>
-              <strong className="text-indigo-900 text-sm">
-                ৳{toBengaliNumber(financeSummary.estimatedShareThisMonth)}
-              </strong>
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-4 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            <DashboardSectionHeader
+              title="চলতি মাসের আয়-ব্যয় হিসাব"
+              subtitle={`প্রফিট অনুমান · সময়কাল: ${currentMonthIso}`}
+            />
+            <div className="space-y-2.5 text-xs tabular-nums">
+              <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-slate-700 font-medium">চলতি মাসে মোট ফি আদায়</span>
+                <strong className="text-emerald-700">৳{toBengaliNumber(financeSummary.monthCollected)}</strong>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-slate-700 font-medium">আনুমানিক স্টাফ বেতন-ভাতা ব্যয়</span>
+                <strong className="text-rose-700">৳{toBengaliNumber(financeSummary.estimatedMonthlyPayroll)}</strong>
+              </div>
+              <div className="flex items-center justify-between p-3.5 rounded-lg bg-[#102A43] text-white">
+                <span className="font-medium">আনুমানিক নিট উদ্বৃত্ত (Surplus)</span>
+                <strong className="text-amber-300 text-sm">
+                  ৳{toBengaliNumber(financeSummary.estimatedMonthSurplus)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-lg bg-sky-50 border border-sky-200/80">
+                <span className="text-sky-950 font-semibold">
+                  আপনার অংশ ({toBengaliNumber(sharePct)}%)
+                </span>
+                <strong className="text-sky-900 text-sm font-serif">
+                  ৳{toBengaliNumber(financeSummary.estimatedShareThisMonth)}
+                </strong>
+              </div>
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
+          <p className="text-xs text-slate-500 leading-relaxed pt-3 border-t border-slate-100">
             চূড়ান্ত মাসিক সমন্বয়ের পর স্কুল প্রশাসন প্রফিট পে-আউট লেজারে অর্থ প্রেরণের তথ্য যুক্ত করলে ডানের তালিকায় সাথে সাথে দেখা যাবে।
           </p>
         </div>
 
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-sm text-[#0F1E3D] flex items-center gap-2">
-              <Award className="w-4 h-4 text-amber-600" />
-              লভ্যাংশ বণ্টন ও প্রফিট পে-আউট লেজার ({toBengaliNumber(myPayouts.length)}টি)
-            </h2>
-            <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg tabular-nums">
-              মোট প্রাপ্তি: ৳{toBengaliNumber(totalDisbursedToMe)}
-            </span>
-          </div>
+        <div className="xl:col-span-8 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <DashboardSectionHeader
+            title={`লভ্যাংশ বণ্টন ও প্রফিট পে-আউট লেজার (${toBengaliNumber(myPayouts.length)}টি)`}
+            subtitle="প্রশাসন কর্তৃক পরিশোধিত প্রতিটি লভ্যাংশের তারিখ ও মাধ্যমসহ পূর্ণ বিবরণ"
+            rightSlot={
+              <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg tabular-nums whitespace-nowrap">
+                মোট প্রাপ্তি: ৳{toBengaliNumber(totalDisbursedToMe)}
+              </span>
+            }
+          />
 
           {myPayouts.length === 0 ? (
-            <div className="p-6 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-500">
+            <div className="p-8 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-500 leading-relaxed">
               এখনো আপনার নামে কোনো প্রফিট পে-আউট এন্ট্রি রেকর্ড করা হয়নি। প্রিন্সিপাল বা অফিস থেকে নিয়মিত লভ্যাংশ প্রদান এন্ট্রি হলে এখানে তারিখ ও ট্রানজ্যাকশন রেফারেন্সসহ দেখাবে।
             </div>
           ) : (
@@ -511,29 +543,29 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
               <table className="w-full text-xs text-left tabular-nums">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3 font-semibold">তারিখ</th>
-                    <th className="py-2 px-3 font-semibold">সময়কাল / মাস</th>
-                    <th className="py-2 px-3 font-semibold">নিট মুনাফা</th>
-                    <th className="py-2 px-3 font-semibold">অংশ (%)</th>
-                    <th className="py-2 px-3 font-semibold">প্রদেয় টাকা</th>
-                    <th className="py-2 pl-3 font-semibold">মাধ্যম ও নোট</th>
+                    <th className="py-2.5 pr-3 font-semibold">তারিখ</th>
+                    <th className="py-2.5 px-3 font-semibold">সময়কাল / মাস</th>
+                    <th className="py-2.5 px-3 font-semibold">নিট মুনাফা</th>
+                    <th className="py-2.5 px-3 font-semibold">অংশ (%)</th>
+                    <th className="py-2.5 px-3 font-semibold">প্রদেয় টাকা</th>
+                    <th className="py-2.5 pl-3 font-semibold">মাধ্যম ও নোট</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {myPayouts.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 pr-3 font-mono text-slate-700 whitespace-nowrap">
+                      <td className="py-3 pr-3 font-mono text-slate-700 whitespace-nowrap">
                         {p.paidAt}
                       </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-900">{p.monthLabel}</td>
-                      <td className="py-2.5 px-3 text-slate-700">৳{toBengaliNumber(p.netProfit)}</td>
-                      <td className="py-2.5 px-3 text-indigo-700 font-semibold">
+                      <td className="py-3 px-3 font-semibold text-slate-900">{p.monthLabel}</td>
+                      <td className="py-3 px-3 text-slate-700">৳{toBengaliNumber(p.netProfit)}</td>
+                      <td className="py-3 px-3 text-sky-800 font-semibold">
                         {toBengaliNumber(p.sharePct)}%
                       </td>
-                      <td className="py-2.5 px-3 font-bold text-emerald-800 whitespace-nowrap">
+                      <td className="py-3 px-3 font-bold text-emerald-800 whitespace-nowrap">
                         ৳{toBengaliNumber(p.payoutAmount)}
                       </td>
-                      <td className="py-2.5 pl-3 text-slate-600">
+                      <td className="py-3 pl-3 text-slate-600">
                         <span className="font-semibold text-slate-800">{p.paymentMethod}</span>
                         {p.referenceNote && (
                           <span className="block text-[11px] text-slate-500">{p.referenceNote}</span>
@@ -549,38 +581,44 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
       </section>
 
       {/* 4. Class-wise Academic & Fee Progress */}
-      <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-        <h2 className="font-bold text-sm text-[#0F1E3D] flex items-center gap-2">
-          <GraduationCap className="w-4 h-4 text-indigo-700" />
-          শ্রেণিভিত্তিক প্রতিষ্ঠানের অগ্রগতি (প্লে – দশম শ্রেণি)
-        </h2>
+      <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
+        <DashboardSectionHeader
+          title="শ্রেণিভিত্তিক প্রতিষ্ঠানের অগ্রগতি (প্লে – দশম শ্রেণি)"
+          subtitle="প্রতিটি শ্রেণির মোট শিক্ষার্থী, আজকের উপস্থিতি, নম্বর এন্ট্রি ও ফি আদায়ের লাইভ চিত্র"
+          rightSlot={
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums">
+              <GraduationCap className="w-4 h-4 text-sky-700" />
+              {toBengaliNumber(classBreakdown.length)}টি শ্রেণি
+            </span>
+          }
+        />
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left tabular-nums">
+          <table className="w-full text-xs sm:text-[13px] text-left tabular-nums">
             <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2 pr-3 font-semibold">শ্রেণি</th>
-                <th className="py-2 px-3 font-semibold">মোট শিক্ষার্থী</th>
-                <th className="py-2 px-3 font-semibold">আজ উপস্থিত</th>
-                <th className="py-2 px-3 font-semibold">পরীক্ষার নম্বর এন্ট্রি</th>
-                <th className="py-2 px-3 font-semibold">মোট আদায়</th>
-                <th className="py-2 pl-3 font-semibold">বকেয়া</th>
+              <tr className="border-b border-slate-200 text-slate-500 text-xs">
+                <th className="py-2.5 pr-3 font-semibold">শ্রেণি</th>
+                <th className="py-2.5 px-3 font-semibold">মোট শিক্ষার্থী</th>
+                <th className="py-2.5 px-3 font-semibold">আজ উপস্থিত</th>
+                <th className="py-2.5 px-3 font-semibold">পরীক্ষার নম্বর এন্ট্রি</th>
+                <th className="py-2.5 px-3 font-semibold">মোট আদায়</th>
+                <th className="py-2.5 pl-3 font-semibold text-right">বকেয়া</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {classBreakdown.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50/70">
-                  <td className="py-2.5 pr-3 font-bold text-slate-900">{row.nameBn}</td>
-                  <td className="py-2.5 px-3 text-slate-700">{toBengaliNumber(row.studentCount)} জন</td>
-                  <td className="py-2.5 px-3 text-indigo-800 font-semibold">
+                  <td className="py-3 pr-3 font-bold text-slate-900">{row.nameBn}</td>
+                  <td className="py-3 px-3 text-slate-700">{toBengaliNumber(row.studentCount)} জন</td>
+                  <td className="py-3 px-3 text-sky-800 font-semibold">
                     {toBengaliNumber(row.todayPresent)} জন
                   </td>
-                  <td className="py-2.5 px-3 text-slate-700">
+                  <td className="py-3 px-3 text-slate-700">
                     {toBengaliNumber(row.markedExamStudents)} / {toBengaliNumber(row.studentCount)} জন
                   </td>
-                  <td className="py-2.5 px-3 font-semibold text-emerald-800">
+                  <td className="py-3 px-3 font-semibold text-emerald-700">
                     ৳{toBengaliNumber(row.collected)}
                   </td>
-                  <td className="py-2.5 pl-3 font-semibold text-amber-700">
+                  <td className="py-3 pl-3 font-semibold text-amber-700 text-right">
                     ৳{toBengaliNumber(row.due)}
                   </td>
                 </tr>

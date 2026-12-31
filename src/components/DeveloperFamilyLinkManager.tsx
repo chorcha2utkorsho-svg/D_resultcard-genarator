@@ -97,7 +97,7 @@ export const DeveloperFamilyLinkManager: React.FC = () => {
     const byTail = new Map<string, { phones: string[]; studentIds: Set<string>; members: Student[] }>();
 
     for (const std of sortedStudents) {
-      const candidatePhones = [std.guardianPhone, std.fatherPhone, std.motherPhone]
+      const candidatePhones = [std.guardianPhone, std.fatherPhone, std.motherPhone, std.emergencyPhone]
         .map((p) => (p || '').trim())
         .filter(Boolean);
       const seenTailsForStudent = new Set<string>();
@@ -280,13 +280,52 @@ export const DeveloperFamilyLinkManager: React.FC = () => {
           .filter((s): s is Student => Boolean(s)),
       ];
 
+      // Include any existing family members sharing this phone tail so all siblings share guardian cloud UIDs
+      const existingSameTailMembers = sortedStudents.filter((s) => {
+        if (targets.some((t) => t.id === s.id)) return false;
+        const phones = [s.guardianPhone, s.fatherPhone, s.motherPhone, s.emergencyPhone];
+        return phones.some((ph) => normalizeGuardianPhoneTail(ph) === tail);
+      });
+      const sharedFamilyPool = [...targets, ...existingSameTailMembers];
+      const sharedGuardianUidSet = new Set<string>();
+      for (const m of sharedFamilyPool) {
+        if (typeof m.guardianUid === 'string' && m.guardianUid.trim()) {
+          sharedGuardianUidSet.add(m.guardianUid.trim());
+        }
+        if (Array.isArray(m.guardianUids)) {
+          for (const u of m.guardianUids) {
+            if (typeof u === 'string' && u.trim()) sharedGuardianUidSet.add(u.trim());
+          }
+        }
+      }
+      const sharedGuardianUids = Array.from(sharedGuardianUidSet).slice(0, 10);
+
       let updatedCount = 0;
       for (const std of targets) {
         const ok = await updateStudent({
           ...std,
           guardianPhone: normalizedPhone,
+          ...(sharedGuardianUids.length > 0
+            ? {
+                guardianUid: std.guardianUid || sharedGuardianUids[0],
+                guardianUids: sharedGuardianUids,
+              }
+            : {}),
         });
         if (ok) updatedCount += 1;
+      }
+      for (const sib of existingSameTailMembers) {
+        const sibUids = Array.isArray(sib.guardianUids) ? sib.guardianUids : [];
+        const needsUidSync =
+          sharedGuardianUids.length > 0 &&
+          (sharedGuardianUids.some((u) => !sibUids.includes(u)) || !sib.guardianUid);
+        if (needsUidSync) {
+          await updateStudent({
+            ...sib,
+            guardianUid: sib.guardianUid || sharedGuardianUids[0],
+            guardianUids: sharedGuardianUids,
+          });
+        }
       }
 
       if (updatedCount === targets.length) {

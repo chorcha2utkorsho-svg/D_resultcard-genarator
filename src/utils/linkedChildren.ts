@@ -9,7 +9,12 @@ export function normalizeGuardianPhoneTail(phone?: string | null): string {
 }
 
 function getStudentParentPhoneTails(student: Student): string[] {
-  const candidates = [student.guardianPhone, student.fatherPhone, student.motherPhone];
+  const candidates = [
+    student.guardianPhone,
+    student.fatherPhone,
+    student.motherPhone,
+    student.emergencyPhone,
+  ];
   const tails = new Set<string>();
   for (const ph of candidates) {
     const tail = normalizeGuardianPhoneTail(ph);

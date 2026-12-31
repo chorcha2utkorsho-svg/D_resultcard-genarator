@@ -19,7 +19,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { DevicePresenceRecord, PortalRole, SignupInvite, StaffAccount } from '../types';
+import { DevicePresenceRecord, PortalAuthSession, PortalRole, SignupInvite, StaffAccount } from '../types';
 import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { getOfficialAuthHeaders, getStaffOrOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
 import { normalizeStaffDesignation } from '../utils/staffDesignations';
@@ -64,6 +64,7 @@ interface InviteLinkManagerProps {
   presetTrigger?: InvitePresetTrigger | null;
   onStatusMessage?: (msg: string) => void;
   studentGuardianOnly?: boolean;
+  session?: PortalAuthSession;
 }
 
 const collapseSpaces = (val: string): string => val.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -73,6 +74,7 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
   presetTrigger,
   onStatusMessage,
   studentGuardianOnly = false,
+  session,
 }) => {
   const getAuthHeaders = () =>
     studentGuardianOnly ? getStaffOrOfficialAuthHeaders() : getOfficialAuthHeaders();
@@ -165,6 +167,13 @@ export const InviteLinkManager: React.FC<InviteLinkManagerProps> = ({
       window.location.hostname === 'localhost');
 
   const getSavedOfficialIdentity = (): { staffCode: string; displayName: string; accountId: string } => {
+    if (session?.role === 'official') {
+      return {
+        staffCode: String(session.staffCode || '').trim(),
+        displayName: String(session.displayName || '').trim(),
+        accountId: String(session.accountId || '').trim(),
+      };
+    }
     try {
       const raw = localStorage.getItem('dlikon_portal_auth_session_v1');
       if (raw) {

@@ -65,6 +65,7 @@ import {
   DreamGalleryPhoto,
 } from '../types';
 import { normalizeBengaliDigits } from '../utils/bengali';
+import { normalizeGuardianPhoneTail } from '../utils/linkedChildren';
 import { normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
 
 export const DEFAULT_SCHOOL_ID = 'dlikon_academy';
@@ -534,6 +535,7 @@ export function subscribeBootstrapGuardianSubscribersMirror(
         const localList = getLocalStudents();
         const localById = new Map<string, Student>();
         const portalToStudentIds = new Map<string, string[]>();
+        const phoneTailToStudentIds = new Map<string, string[]>();
         for (const s of localList) {
           const cleanId = safeId(s.id);
           localById.set(cleanId, s);
@@ -544,10 +546,36 @@ export function subscribeBootstrapGuardianSubscribersMirror(
             arr.push(cleanId);
             portalToStudentIds.set(pKey, arr);
           }
+          const parentPhones = [s.guardianPhone, s.fatherPhone, s.motherPhone, s.emergencyPhone];
+          const seenTails = new Set<string>();
+          for (const ph of parentPhones) {
+            const tail = normalizeGuardianPhoneTail(ph);
+            if (!tail || seenTails.has(tail)) continue;
+            seenTails.add(tail);
+            const arr = phoneTailToStudentIds.get(tail) || [];
+            arr.push(cleanId);
+            phoneTailToStudentIds.set(tail, arr);
+          }
         }
 
         const byStudent = new Map<string, Set<string>>();
         const byPortal = new Map<string, Set<string>>();
+        const addUidToStudentAndSiblings = (sid: string, gUid: string) => {
+          if (!byStudent.has(sid)) byStudent.set(sid, new Set<string>());
+          byStudent.get(sid)!.add(gUid);
+          const stu = localById.get(sid);
+          if (!stu) return;
+          const parentPhones = [stu.guardianPhone, stu.fatherPhone, stu.motherPhone, stu.emergencyPhone];
+          for (const ph of parentPhones) {
+            const tail = normalizeGuardianPhoneTail(ph);
+            if (!tail) continue;
+            const sibIds = phoneTailToStudentIds.get(tail) || [];
+            for (const sibId of sibIds) {
+              if (!byStudent.has(sibId)) byStudent.set(sibId, new Set<string>());
+              byStudent.get(sibId)!.add(gUid);
+            }
+          }
+        };
         for (const d of snapshot.docs) {
           const data = d.data();
           const gUid =
@@ -557,8 +585,7 @@ export function subscribeBootstrapGuardianSubscribersMirror(
           if (!gUid) continue;
           if (typeof data.studentId === 'string' && data.studentId.trim()) {
             const sid = safeId(data.studentId.trim());
-            if (!byStudent.has(sid)) byStudent.set(sid, new Set<string>());
-            byStudent.get(sid)!.add(gUid);
+            addUidToStudentAndSiblings(sid, gUid);
           }
           if (typeof data.portalUserId === 'string' && data.portalUserId.trim()) {
             const pKey = data.portalUserId.trim().toUpperCase();
@@ -566,8 +593,7 @@ export function subscribeBootstrapGuardianSubscribersMirror(
             byPortal.get(pKey)!.add(gUid);
             const matchedSids = portalToStudentIds.get(pKey) || [];
             for (const sid of matchedSids) {
-              if (!byStudent.has(sid)) byStudent.set(sid, new Set<string>());
-              byStudent.get(sid)!.add(gUid);
+              addUidToStudentAndSiblings(sid, gUid);
             }
           }
         }
@@ -897,7 +923,8 @@ export async function ensureGuardianAccessLinksInFirestore(
     const linkRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'guardianClassLinks', linkDocId);
     const linkSnap = await getDoc(linkRef).catch(() => null);
     const existingLink = linkSnap?.exists() ? (linkSnap.data() as Record<string, any>) : undefined;
-    if (!linkSnap?.exists() || existingLink?.studentId !== cleanStudentId) {
+    // For twins in the same class, keep the existing valid class link instead of overwriting back and forth
+    if (!linkSnap?.exists() || existingLink?.classId !== cleanClassId) {
       const linkPayload: Record<string, any> = {
         id: linkDocId,
         classId: cleanClassId,
@@ -1313,6 +1340,11 @@ function buildStudentFirestorePayload(
 
   const mergedGuardianUids = new Set<string>();
   if (resolvedGuardianUid) mergedGuardianUids.add(resolvedGuardianUid);
+  if (Array.isArray(student.guardianUids)) {
+    student.guardianUids.forEach((u: unknown) => {
+      if (typeof u === 'string' && u.trim()) mergedGuardianUids.add(safeId(u.trim()));
+    });
+  }
   if (Array.isArray(existingData?.guardianUids)) {
     existingData.guardianUids.forEach((u: unknown) => {
       if (typeof u === 'string' && u.trim()) mergedGuardianUids.add(safeId(u.trim()));
@@ -1320,6 +1352,9 @@ function buildStudentFirestorePayload(
   }
   if (mergedGuardianUids.size > 0) {
     payload.guardianUids = Array.from(mergedGuardianUids).slice(0, 10);
+    if (!payload.guardianUid) {
+      payload.guardianUid = payload.guardianUids[0];
+    }
   }
 
   const isCleared = (field: 'avatarUrl' | 'fatherAvatarUrl' | 'motherAvatarUrl' | 'parentsCoupleAvatarUrl') =>

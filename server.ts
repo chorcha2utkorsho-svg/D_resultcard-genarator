@@ -1581,6 +1581,7 @@ async function startServer() {
       const {
         signupInvites: _omittedInvites,
         devicePresence: _omittedPresence,
+        passwordResetRequests: _omittedResetRequests,
         _sessionSecret: _omittedSecret,
         ...publicDbSnapshot
       } = memoryDb;
@@ -4637,6 +4638,239 @@ async function startServer() {
     }
   });
 
+  // 3a) Public Password Reset Request Submission (neutral response; never leaks account existence)
+  app.post('/api/auth/request-password-reset', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const rawPortal = String(req.body?.portalRole || 'employee').trim();
+      const portalRole =
+        rawPortal === 'student' || rawPortal === 'official' ? rawPortal : 'employee';
+      const identifier = String(req.body?.identifier || '').trim().slice(0, 120);
+      const contactPhone = normalizeDigitsServer(String(req.body?.contactPhone || ''))
+        .replace(/[^\d+\-\s()]/g, '')
+        .trim()
+        .slice(0, 32);
+      const note = String(req.body?.note || '').trim().slice(0, 300);
+
+      if (identifier.length < 2) {
+        return res.status(400).json({
+          success: false,
+          message: 'অনুগ্রহ করে আপনার আইডি, নাম অথবা মোবাইল নম্বর লিখুন।',
+        });
+      }
+
+      const neutralMessage =
+        'আপনার পাসওয়ার্ড রিসেটের অনুরোধটি অফিস অ্যাডমিনের কাছে পাঠানো হয়েছে। যাচাই শেষে দ্রুত নতুন রিসেট লিংক বা পিন জানানো হবে।';
+
+      const normId = collapseSpacesServer(normalizeDigitsServer(identifier)).toLowerCase();
+      const phoneTail = contactPhone.replace(/\D/g, '').slice(-10);
+      const idPhoneTail = normalizeDigitsServer(identifier).replace(/\D/g, '').slice(-10);
+
+      const existingReqs: any[] = Array.isArray(memoryDb?.passwordResetRequests)
+        ? memoryDb.passwordResetRequests
+        : [];
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      // Basic dedupe/rate-limit: ignore duplicate pending request for same identifier within 15 minutes
+      const hasRecentDuplicate = existingReqs.some(
+        (r: any) =>
+          r &&
+          r.status === 'pending' &&
+          r.portalRole === portalRole &&
+          collapseSpacesServer(normalizeDigitsServer(String(r.identifier || ''))).toLowerCase() ===
+            normId &&
+          nowMs - (Date.parse(String(r.createdAt || '')) || 0) < 15 * 60 * 1000
+      );
+      if (hasRecentDuplicate) {
+        return res.json({ success: true, message: neutralMessage });
+      }
+
+      // Soft global cap on pending submissions per hour from unauthenticated route
+      const recentHourCount = existingReqs.filter(
+        (r: any) => r && nowMs - (Date.parse(String(r.createdAt || '')) || 0) < 60 * 60 * 1000
+      ).length;
+      if (recentHourCount >= 40) {
+        return res.status(429).json({
+          success: false,
+          message:
+            'এই মুহূর্তে অনেকগুলো অনুরোধ জমা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন অথবা সরাসরি অফিসে কল করুন।',
+        });
+      }
+
+      // Best-effort server-side account match for admin convenience only (never returned to caller)
+      let matchedAccountType: 'staff' | 'student' | undefined;
+      let matchedAccountId: string | undefined;
+      let matchedNameBn: string | undefined;
+      let matchedAccountCode: string | undefined;
+      let matchedRole: 'employee' | 'official' | 'student' | undefined;
+
+      if (portalRole === 'employee' || portalRole === 'official') {
+        const staffPool = ensureStarterStaffAccounts(memoryDb);
+        const matchStaff = staffPool.find((a: any) => {
+          if (!a) return false;
+          const code = String(a.staffCode || '').trim().toLowerCase();
+          const idx = String(a.indexNo || '').trim().toLowerCase();
+          const name = collapseSpacesServer(String(a.nameBn || '')).toLowerCase();
+          const sPhone = normalizeDigitsServer(String(a.phone || '')).replace(/\D/g, '').slice(-10);
+          return Boolean(
+            (code && code === normId) ||
+              (idx && idx === normId) ||
+              (name && name === normId) ||
+              (idPhoneTail.length >= 10 && sPhone && sPhone === idPhoneTail) ||
+              (phoneTail.length >= 10 && sPhone && sPhone === phoneTail)
+          );
+        });
+        if (matchStaff) {
+          matchedAccountType = 'staff';
+          matchedAccountId = matchStaff.id;
+          matchedNameBn = matchStaff.nameBn;
+          matchedAccountCode = matchStaff.staffCode;
+          matchedRole = matchStaff.role === 'official' ? 'official' : 'employee';
+        }
+      } else {
+        const studentsList: any[] = ensureUniqueStudentCredentials(
+          Array.isArray(memoryDb?.students) ? memoryDb.students : []
+        );
+        const matchStd = studentsList.find((s: any) => {
+          if (!s) return false;
+          const pCode = getStudentPortalIdServer(s).toLowerCase();
+          const idx = String(s.indexNo || '').trim().toLowerCase();
+          const name = collapseSpacesServer(String(s.nameBn || '')).toLowerCase();
+          const gPhone = normalizeDigitsServer(
+            String(s.guardianPhone || s.fatherPhone || s.motherPhone || '')
+          )
+            .replace(/\D/g, '')
+            .slice(-10);
+          return Boolean(
+            (pCode && pCode === normId) ||
+              (idx && idx === normId) ||
+              (name && name === normId) ||
+              (idPhoneTail.length >= 10 && gPhone && gPhone === idPhoneTail) ||
+              (phoneTail.length >= 10 && gPhone && gPhone === phoneTail)
+          );
+        });
+        if (matchStd) {
+          matchedAccountType = 'student';
+          matchedAccountId = matchStd.id;
+          matchedNameBn = matchStd.nameBn;
+          matchedAccountCode = getStudentPortalIdServer(matchStd);
+          matchedRole = 'student';
+        }
+      }
+
+      const newReq = {
+        id: `pwreq_${nowMs}_${crypto.randomBytes(3).toString('hex')}`,
+        portalRole,
+        identifier,
+        ...(contactPhone ? { contactPhone } : {}),
+        ...(note ? { note } : {}),
+        ...(matchedAccountType ? { matchedAccountType } : {}),
+        ...(matchedAccountId ? { matchedAccountId } : {}),
+        ...(matchedNameBn ? { matchedNameBn } : {}),
+        ...(matchedAccountCode ? { matchedAccountCode } : {}),
+        ...(matchedRole ? { matchedRole } : {}),
+        status: 'pending',
+        createdAt: nowIso,
+      };
+
+      const nextReqs = [newReq, ...existingReqs].slice(0, 200);
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        passwordResetRequests: nextReqs,
+        _lastUpdated: nowIso,
+      });
+
+      return res.json({ success: true, message: neutralMessage });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: 'অনুরোধ পাঠাতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন বা অফিসে যোগাযোগ করুন।',
+      });
+    }
+  });
+
+  // 3a-ii) Official List Password Reset Requests
+  app.get('/api/auth/password-reset-requests', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok || authCheck.role !== 'official') {
+        return res.status(authCheck.ok ? 403 : 401).json({
+          success: false,
+          code: authCheck.ok ? 'OFFICIAL_REQUIRED' : 'AUTH_REQUIRED',
+          message: 'শুধুমাত্র অফিসিয়াল অ্যাডমিন পাসওয়ার্ড রিসেট অনুরোধ দেখতে পারবেন।',
+        });
+      }
+      const requests: any[] = Array.isArray(memoryDb?.passwordResetRequests)
+        ? memoryDb.passwordResetRequests
+        : [];
+      return res.json({
+        success: true,
+        requests: requests.slice(0, 100),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Error loading password reset requests',
+      });
+    }
+  });
+
+  // 3a-iii) Official Resolve / Dismiss Password Reset Request
+  app.post('/api/auth/password-reset-requests/resolve', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok || authCheck.role !== 'official') {
+        return res.status(authCheck.ok ? 403 : 401).json({
+          success: false,
+          code: authCheck.ok ? 'OFFICIAL_REQUIRED' : 'AUTH_REQUIRED',
+          message: 'শুধুমাত্র অফিসিয়াল অ্যাডমিন অনুরোধ নিষ্পত্তি করতে পারবেন।',
+        });
+      }
+      const requestId = String(req.body?.requestId || '').trim();
+      const nextStatus = req.body?.status === 'dismissed' ? 'dismissed' : 'resolved';
+      if (!requestId) {
+        return res.status(400).json({ success: false, message: 'requestId required' });
+      }
+      const actor = staffPool.find((a: any) => a && a.id === authCheck.accountId);
+      const nowIso = new Date().toISOString();
+      const existingReqs: any[] = Array.isArray(memoryDb?.passwordResetRequests)
+        ? memoryDb.passwordResetRequests
+        : [];
+      let found = false;
+      const nextReqs = existingReqs.map((r: any) => {
+        if (r && r.id === requestId) {
+          found = true;
+          return {
+            ...r,
+            status: nextStatus,
+            resolvedAt: nowIso,
+            resolvedByName: actor?.nameBn || 'অফিস অ্যাডমিন',
+          };
+        }
+        return r;
+      });
+      if (!found) {
+        return res.status(404).json({ success: false, message: 'অনুরোধটি পাওয়া যায়নি।' });
+      }
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        passwordResetRequests: nextReqs,
+        _lastUpdated: nowIso,
+      });
+      return res.json({ success: true, requests: nextReqs.slice(0, 100) });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Error resolving password reset request',
+      });
+    }
+  });
+
   // 3b) Admin Sync Local / Cloud / Imported Invites into Server Database
   app.post('/api/auth/invites/sync', (req, res) => {
     try {
@@ -5037,11 +5271,26 @@ async function startServer() {
           ...prevPresence.filter((p: any) => p?.id !== presenceKey),
         ].slice(0, 600);
 
+        const prevResetReqs: any[] = Array.isArray(memoryDb?.passwordResetRequests)
+          ? memoryDb.passwordResetRequests
+          : [];
+        const nextResetReqs = prevResetReqs.map((r: any) =>
+          r && r.status === 'pending' && r.matchedAccountId === updatedStaff.id
+            ? {
+                ...r,
+                status: 'resolved',
+                resolvedAt: nowIso,
+                resolvedByName: 'রিসেট লিংক ব্যবহৃত',
+              }
+            : r
+        );
+
         saveDatabaseToFile({
           ...(memoryDb || {}),
           staffAccounts: nextAccounts,
           signupInvites: nextInvites,
           devicePresence: nextPresence,
+          passwordResetRequests: nextResetReqs,
           _lastUpdated: nowIso,
         });
 
@@ -5123,11 +5372,26 @@ async function startServer() {
         ...prevPresence.filter((p: any) => p?.id !== presenceKey),
       ].slice(0, 600);
 
+      const prevStdResetReqs: any[] = Array.isArray(memoryDb?.passwordResetRequests)
+        ? memoryDb.passwordResetRequests
+        : [];
+      const nextStdResetReqs = prevStdResetReqs.map((r: any) =>
+        r && r.status === 'pending' && r.matchedAccountId === updatedStd.id
+          ? {
+              ...r,
+              status: 'resolved',
+              resolvedAt: nowIso,
+              resolvedByName: 'রিসেট লিংক ব্যবহৃত',
+            }
+          : r
+      );
+
       saveDatabaseToFile({
         ...(memoryDb || {}),
         students: nextStudents,
         signupInvites: nextInvites,
         devicePresence: nextPresence,
+        passwordResetRequests: nextStdResetReqs,
         _lastUpdated: nowIso,
       });
 

@@ -91,8 +91,11 @@ import {
   BellRing,
   BookOpen,
   Briefcase,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Eye,
+  EyeOff,
   Globe,
   Lock,
   ShieldCheck,
@@ -250,6 +253,9 @@ function MainContent() {
     mode: DevPreviewMode;
     targetId?: string;
   }>({ mode: 'developer' });
+  const [isDevSwitcherCollapsed, setIsDevSwitcherCollapsed] = useState<boolean>(false);
+  const [isDevToolbarHidden, setIsDevToolbarHidden] = useState<boolean>(false);
+  const [previewSimulateLock, setPreviewSimulateLock] = useState<'auto' | 'locked' | 'unlocked'>('auto');
 
   const realSignedInStaffObj =
     authSession && authSession.role !== 'student'
@@ -285,6 +291,16 @@ function MainContent() {
           !isPrincipalAccount(s)
       ),
     [staffAccounts]
+  );
+
+  const previewLocalEntrepreneurs = React.useMemo(
+    () => previewEntrepreneurs.filter((s) => !s.isExpatInvestor),
+    [previewEntrepreneurs]
+  );
+
+  const previewExpatEntrepreneurs = React.useMemo(
+    () => previewEntrepreneurs.filter((s) => Boolean(s.isExpatInvestor)),
+    [previewEntrepreneurs]
   );
 
   const previewTeachers = React.useMemo(
@@ -330,6 +346,13 @@ function MainContent() {
     if (!isTrueDeveloper) return;
     setDevPreview({ mode, targetId });
     setCurrentTab('dashboard');
+    if (mode === 'developer') {
+      setIsDevSwitcherCollapsed(false);
+      setIsDevToolbarHidden(false);
+      setPreviewSimulateLock('auto');
+    } else if (typeof window !== 'undefined' && window.innerWidth < 768 && !targetId) {
+      setIsDevSwitcherCollapsed(true);
+    }
   };
 
   const effectiveSession: PortalAuthSession | null = React.useMemo(() => {
@@ -367,13 +390,22 @@ function MainContent() {
 
     if (devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') {
       const forceExpat = devPreview.mode === 'expat_entrepreneur';
+      const preferredPool = forceExpat
+        ? previewExpatEntrepreneurs.length > 0
+          ? previewExpatEntrepreneurs
+          : previewEntrepreneurs
+        : previewLocalEntrepreneurs.length > 0
+        ? previewLocalEntrepreneurs
+        : previewEntrepreneurs;
       const target =
-        previewEntrepreneurs.find((e) => e.id === devPreview.targetId) ||
-        (forceExpat
-          ? previewEntrepreneurs.find((e) => e.isExpatInvestor)
-          : previewEntrepreneurs.find((e) => !e.isExpatInvestor)) ||
-        previewEntrepreneurs[0];
+        (devPreview.targetId
+          ? previewEntrepreneurs.find((e) => e.id === devPreview.targetId)
+          : undefined) || preferredPool[0];
       if (target) {
+        const resolvedIsExpat =
+          forceExpat && previewExpatEntrepreneurs.length === 0 && !devPreview.targetId
+            ? true
+            : Boolean(target.isExpatInvestor);
         return {
           role: 'official',
           accountId: target.id,
@@ -384,7 +416,7 @@ function MainContent() {
           staffCode: target.staffCode,
           indexNo: target.indexNo,
           isAlsoTeacher: target.isAlsoTeacher,
-          isExpatInvestor: forceExpat || Boolean(target.isExpatInvestor),
+          isExpatInvestor: resolvedIsExpat,
           ...(typeof target.profitSharePct === 'number'
             ? { profitSharePct: target.profitSharePct }
             : {}),
@@ -508,6 +540,8 @@ function MainContent() {
     devPreview.targetId,
     previewPrincipals,
     previewEntrepreneurs,
+    previewLocalEntrepreneurs,
+    previewExpatEntrepreneurs,
     previewTeachers,
     previewEmployees,
     previewStudents,
@@ -572,9 +606,54 @@ function MainContent() {
             classes,
             staffAccount: signedInStaffObj || null,
           });
-    if (resolved.length > 0) return resolved;
-    return Array.isArray(effectiveSession.linkedChildren) ? effectiveSession.linkedChildren : [];
+    const sessionList = Array.isArray(effectiveSession.linkedChildren)
+      ? effectiveSession.linkedChildren
+      : [];
+    const mergedMap = new Map<string, LinkedChildSummary>();
+    for (const child of resolved) {
+      if (child?.studentId) mergedMap.set(child.studentId, child);
+    }
+    for (const child of sessionList) {
+      if (child?.studentId && !mergedMap.has(child.studentId)) {
+        const liveStd = students.find((s) => s.id === child.studentId);
+        if (liveStd) {
+          const cls = classes.find((c) => c.id === liveStd.classId);
+          mergedMap.set(child.studentId, {
+            studentId: liveStd.id,
+            nameBn: liveStd.nameBn,
+            classId: liveStd.classId,
+            classNameBn: cls?.nameBn || liveStd.classId,
+            roll: Number(liveStd.roll) || 0,
+            portalCode: getStudentPortalId(liveStd),
+          });
+        } else {
+          mergedMap.set(child.studentId, child);
+        }
+      }
+    }
+    return Array.from(mergedMap.values());
   }, [effectiveSession, students, classes, signedInStudentObj, signedInStaffObj]);
+
+  // Persist newly discovered linked siblings onto the real authSession (never during preview) so offline/reloads keep both twins
+  useEffect(() => {
+    if (!authSession || isPreviewingRole || effectiveLinkedChildren.length <= 1) return;
+    const existingIds = (authSession.linkedChildren || []).map((c) => c.studentId).sort().join(',');
+    const nextIds = effectiveLinkedChildren.map((c) => c.studentId).sort().join(',');
+    if (existingIds === nextIds) return;
+    const updatedSession: PortalAuthSession = {
+      ...authSession,
+      linkedChildren: effectiveLinkedChildren,
+    };
+    setAuthSession(updatedSession);
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
+    } catch {
+      // Ignore storage quota error
+    }
+    if (isDeviceLocked) {
+      void lockDeviceToSession(updatedSession);
+    }
+  }, [authSession, isPreviewingRole, effectiveLinkedChildren, isDeviceLocked]);
 
   const effectiveLinkedIds = React.useMemo(() => {
     const ids = effectiveLinkedChildren.map((c) => c.studentId);
@@ -666,11 +745,18 @@ function MainContent() {
     signedInStaffObj?.isAlsoTeacher ?? effectiveSession?.isAlsoTeacher
   );
   const effectiveIsExpatInvestor = isPreviewingRole
-    ? devPreview.mode === 'expat_entrepreneur'
+    ? Boolean(effectiveSession?.role === 'official' && effectiveSession?.isExpatInvestor)
     : Boolean(
         effectiveSession?.role === 'official' &&
           (signedInStaffObj?.isExpatInvestor ?? effectiveSession?.isExpatInvestor)
       );
+  const effectiveIsDeviceLocked =
+    isPreviewingRole &&
+    (effectiveSession?.role === 'student' || effectiveSession?.role === 'employee')
+      ? previewSimulateLock === 'auto'
+        ? alwaysLockDevices
+        : previewSimulateLock === 'locked'
+      : isDeviceLocked;
   const isDeveloperOfficial = isTrueDeveloper && !isPreviewingRole;
   const isEffectivePrincipal = Boolean(
     effectiveSession?.role === 'official' &&
@@ -1375,10 +1461,29 @@ function MainContent() {
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        onLogout={handleLogout}
-        isDeviceLocked={isDeviceLocked}
+        onLogout={isPreviewingRole ? () => handleSelectDevPreview('developer') : handleLogout}
+        isDeviceLocked={effectiveIsDeviceLocked}
         alwaysLockDevices={alwaysLockDevices}
-        onAdminUnlockDevice={handleAdminUnlockDevice}
+        onAdminUnlockDevice={
+          isPreviewingRole
+            ? async (adminPin: string) => {
+                const cleanPin = normalizeBengaliDigits(adminPin).trim();
+                if (!cleanPin) return false;
+                const serverCheck = await safeFetchJson('/api/auth/verify-office-unlock', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ password: cleanPin }),
+                });
+                const ok = serverCheck.reachable
+                  ? Boolean(serverCheck.ok && serverCheck.data?.success)
+                  : false;
+                if (ok) {
+                  setPreviewSimulateLock('unlocked');
+                }
+                return ok;
+              }
+            : handleAdminUnlockDevice
+        }
         externalUnlockPromptNonce={unlockPromptNonce}
         linkedChildrenCount={effectiveLinkedChildren.length}
         isAlsoTeacher={effectiveIsAlsoTeacher}
@@ -1389,17 +1494,30 @@ function MainContent() {
       {/* Strictly Role-Isolated Workspace Views */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 lg:p-7">
         {/* EXCLUSIVE DEVELOPER-ONLY LIVE DASHBOARD PREVIEW & SWITCHER TOOLBAR */}
-        {isTrueDeveloper && (
+        {isTrueDeveloper && isDevToolbarHidden && (
+          <button
+            type="button"
+            data-testid="developer-preview-restore-pill"
+            onClick={() => setIsDevToolbarHidden(false)}
+            className="no-print fixed bottom-4 right-4 z-50 px-3 py-2 rounded-full bg-[#0F1E3D]/95 hover:bg-[#0F1E3D] text-amber-200 border border-amber-400/50 shadow-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <Eye className="w-3.5 h-3.5 text-amber-300" />
+            <span>রোল সুইচার</span>
+          </button>
+        )}
+        {isTrueDeveloper && !isDevToolbarHidden && (
           <div
             data-testid="developer-preview-toolbar"
-            className={`no-print mb-5 rounded-xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-colors ${
+            className={`no-print mb-4 rounded-xl border transition-colors ${
+              isDevSwitcherCollapsed ? 'px-3 py-2' : 'p-3.5 sm:p-4 flex flex-col gap-3'
+            } ${
               isPreviewingRole
                 ? `${ROLE_DASHBOARD_THEMES[devPreview.mode as DashboardRoleVisualKey]?.heroClass || 'bg-[#0F1E3D] border-slate-700/60'} text-white`
                 : 'bg-white text-slate-800 border-slate-200'
             }`}
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs min-w-0 flex-1">
                 <div
                   className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                     isPreviewingRole
@@ -1409,201 +1527,298 @@ function MainContent() {
                 >
                   <Eye className="w-4 h-4" />
                 </div>
-                <span className="font-bold whitespace-nowrap">
-                  ডেভেলপার এক্সক্লুসিভ রোল সুইচার
-                </span>
-                <span
-                  className={isPreviewingRole ? 'text-white/40' : 'text-slate-300'}
-                  aria-hidden="true"
-                >
-                  ·
-                </span>
-                <span className={`truncate ${isPreviewingRole ? 'text-amber-200 font-medium' : 'text-slate-600'}`}>
-                  {isPreviewingRole
-                    ? `বর্তমান প্রিভিউ: ${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
-                    : 'এক ক্লিকে প্রতিটি রোলের আলাদা ড্যাশবোর্ড পরীক্ষা করুন'}
-                </span>
+                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-bold whitespace-nowrap">
+                    {isDevSwitcherCollapsed && isPreviewingRole ? 'প্রিভিউ:' : 'ডেভেলপার রোল সুইচার'}
+                  </span>
+                  {!(isDevSwitcherCollapsed && isPreviewingRole) && (
+                    <span
+                      className={`hidden sm:inline ${isPreviewingRole ? 'text-white/40' : 'text-slate-300'}`}
+                      aria-hidden="true"
+                    >
+                      ·
+                    </span>
+                  )}
+                  <span className={`truncate max-w-[220px] sm:max-w-none ${isPreviewingRole ? 'text-amber-200 font-medium' : 'text-slate-600'}`}>
+                    {isPreviewingRole
+                      ? `${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
+                      : 'যেকোনো রোলের আসল মোবাইল ও ডেস্কটপ ভিউ দেখুন (কারো অ্যাকাউন্ট লগআউট হবে না)'}
+                  </span>
+                </div>
               </div>
 
-              {isPreviewingRole && (
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                {isPreviewingRole && (
+                  <button
+                    type="button"
+                    data-testid="developer-preview-hide-toolbar"
+                    onClick={() => setIsDevToolbarHidden(true)}
+                    title="টুলবার লুকিয়ে হুবহু আসল মোবাইল স্ক্রিন দেখুন"
+                    className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold border border-white/25 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">হুবহু আসল ভিউ</span>
+                    <span className="sm:hidden">আসল ভিউ</span>
+                  </button>
+                )}
+                {isPreviewingRole && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDevPreview('developer')}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">ডেভেলপার মোডে ফিরুন</span>
+                    <span className="sm:hidden">ফিরুন</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => handleSelectDevPreview('developer')}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center justify-center gap-1.5"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>ডেভেলপার মোডে ফিরুন</span>
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-              {(
-                [
-                  { id: 'developer', label: 'নিজস্ব ডেভেলপার', sub: 'সিস্টেম', icon: Code2 },
-                  { id: 'principal', label: 'প্রিন্সিপাল', sub: 'অনুমোদন', icon: ShieldCheck },
-                  { id: 'entrepreneur', label: 'শিক্ষা উদ্যোক্তা', sub: 'বোর্ড', icon: TrendingUp },
-                  { id: 'expat_entrepreneur', label: 'প্রবাসী উদ্যোক্তা', sub: 'দূরবর্তী', icon: Globe },
-                  { id: 'teacher', label: 'শিক্ষক ড্যাশবোর্ড', sub: 'পাঠদান', icon: BookOpen },
-                  { id: 'employee', label: 'অন্যান্য এমপ্লয়ী', sub: 'অফিস', icon: Briefcase },
-                  { id: 'student', label: 'অভিভাবক / শিক্ষার্থী', sub: 'পরিবার', icon: Users },
-                ] as Array<{
-                  id: DevPreviewMode;
-                  label: string;
-                  sub: string;
-                  icon: React.ComponentType<{ className?: string }>;
-                }>
-              ).map((item) => {
-                const active = devPreview.mode === item.id;
-                const RoleIcon = item.icon;
-                const roleTheme = ROLE_DASHBOARD_THEMES[item.id as DashboardRoleVisualKey];
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectDevPreview(item.id)}
-                    className={`px-2.5 py-2 rounded-lg text-left border cursor-pointer transition flex items-center gap-2 min-w-0 ${
-                      active
-                        ? isPreviewingRole
-                          ? 'bg-amber-400 text-slate-950 border-amber-300'
-                          : `${roleTheme.activeButtonClass}`
-                        : isPreviewingRole
-                        ? 'bg-white/10 text-white border-white/15 hover:bg-white/20'
-                        : 'bg-slate-50/80 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
-                    }`}
-                  >
-                    <div
-                      className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-                        active
-                          ? isPreviewingRole
-                            ? 'bg-slate-950/10 text-slate-950'
-                            : 'bg-white/15 text-amber-300'
-                          : isPreviewingRole
-                          ? 'bg-white/10 text-white'
-                          : `${roleTheme.iconBgClass} ${roleTheme.iconTextClass}`
-                      }`}
-                    >
-                      <RoleIcon className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-bold leading-tight truncate">
-                        {item.label}
-                      </div>
-                      <div
-                        className={`text-[10px] leading-tight truncate mt-0.5 ${
-                          active
-                            ? isPreviewingRole
-                              ? 'text-slate-900/75'
-                              : 'text-white/75'
-                            : isPreviewingRole
-                            ? 'text-white/65'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        {item.sub}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {((devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
-              previewEntrepreneurs.length > 0) ||
-            (devPreview.mode === 'principal' && previewPrincipals.length > 1) ||
-            (devPreview.mode === 'teacher' && previewTeachers.length > 0) ||
-            (devPreview.mode === 'employee' && previewEmployees.length > 0) ||
-            (devPreview.mode === 'student' && previewStudents.length > 0) ? (
-              <div
-                className={`flex flex-wrap items-center gap-2.5 pt-2.5 border-t text-xs ${
-                  isPreviewingRole ? 'border-white/15' : 'border-slate-100'
-                }`}
-              >
-                <span
-                  className={`font-semibold whitespace-nowrap ${
-                    isPreviewingRole ? 'text-white/80' : 'text-slate-600'
+                  onClick={() => setIsDevSwitcherCollapsed((prev) => !prev)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1 ${
+                    isPreviewingRole
+                      ? 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                   }`}
                 >
-                  প্রিভিউ অ্যাকাউন্ট নির্বাচন:
-                </span>
-
-                {(devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
-                  previewEntrepreneurs.length > 0 && (
-                    <select
-                      aria-label="উদ্যোক্তা নির্বাচন"
-                      value={effectiveSession.accountId}
-                      onChange={(e) => handleSelectDevPreview(devPreview.mode, e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[220px]"
-                    >
-                      {previewEntrepreneurs.map((ent) => (
-                        <option key={ent.id} value={ent.id}>
-                          {ent.nameBn} ({ent.staffCode}){ent.isExpatInvestor ? ' · প্রবাসী উদ্যোক্তা' : ''}
-                        </option>
-                      ))}
-                    </select>
+                  {isDevSwitcherCollapsed ? (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>রোল বদলান</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>কমপ্যাক্ট</span>
+                    </>
                   )}
-
-                {devPreview.mode === 'principal' && previewPrincipals.length > 1 && (
-                  <select
-                    aria-label="প্রিন্সিপাল নির্বাচন"
-                    value={effectiveSession.accountId}
-                    onChange={(e) => handleSelectDevPreview('principal', e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[220px]"
-                  >
-                    {previewPrincipals.map((pr) => (
-                      <option key={pr.id} value={pr.id}>
-                        {pr.nameBn} ({pr.staffCode})
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {devPreview.mode === 'teacher' && previewTeachers.length > 0 && (
-                  <select
-                    aria-label="শিক্ষক নির্বাচন"
-                    value={effectiveSession.accountId}
-                    onChange={(e) => handleSelectDevPreview('teacher', e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[240px]"
-                  >
-                    {previewTeachers.map((tch) => (
-                      <option key={tch.id} value={tch.id}>
-                        {tch.nameBn} ({normalizeStaffDesignation(tch.designationBn)})
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {devPreview.mode === 'employee' && previewEmployees.length > 0 && (
-                  <select
-                    aria-label="এমপ্লয়ী নির্বাচন"
-                    value={effectiveSession.accountId}
-                    onChange={(e) => handleSelectDevPreview('employee', e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[240px]"
-                  >
-                    {previewEmployees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.nameBn} ({normalizeStaffDesignation(emp.designationBn)})
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {devPreview.mode === 'student' && previewStudents.length > 0 && (
-                  <select
-                    aria-label="শিক্ষার্থী নির্বাচন"
-                    value={effectiveSession.accountId}
-                    onChange={(e) => handleSelectDevPreview('student', e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[220px] max-w-[300px]"
-                  >
-                    {previewStudents.slice(0, 60).map((std) => (
-                      <option key={std.id} value={std.id}>
-                        {std.nameBn} (রোল {toBengaliNumber(std.roll)})
-                      </option>
-                    ))}
-                  </select>
-                )}
+                </button>
               </div>
-            ) : null}
+            </div>
+
+            {!isDevSwitcherCollapsed && (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  {(
+                    [
+                      { id: 'developer', label: 'নিজস্ব ডেভেলপার', sub: 'সিস্টেম', icon: Code2 },
+                      { id: 'principal', label: 'প্রিন্সিপাল', sub: 'অনুমোদন', icon: ShieldCheck },
+                      { id: 'entrepreneur', label: 'শিক্ষা উদ্যোক্তা', sub: 'বোর্ড', icon: TrendingUp },
+                      { id: 'expat_entrepreneur', label: 'প্রবাসী উদ্যোক্তা', sub: 'দূরবর্তী', icon: Globe },
+                      { id: 'teacher', label: 'শিক্ষক ড্যাশবোর্ড', sub: 'পাঠদান', icon: BookOpen },
+                      { id: 'employee', label: 'অন্যান্য এমপ্লয়ী', sub: 'অফিস', icon: Briefcase },
+                      { id: 'student', label: 'অভিভাবক / শিক্ষার্থী', sub: 'পরিবার', icon: Users },
+                    ] as Array<{
+                      id: DevPreviewMode;
+                      label: string;
+                      sub: string;
+                      icon: React.ComponentType<{ className?: string }>;
+                    }>
+                  ).map((item) => {
+                    const active = devPreview.mode === item.id;
+                    const RoleIcon = item.icon;
+                    const roleTheme = ROLE_DASHBOARD_THEMES[item.id as DashboardRoleVisualKey];
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectDevPreview(item.id)}
+                        className={`px-2.5 py-2 rounded-lg text-left border cursor-pointer transition flex items-center gap-2 min-w-0 ${
+                          active
+                            ? isPreviewingRole
+                              ? 'bg-amber-400 text-slate-950 border-amber-300'
+                              : `${roleTheme.activeButtonClass}`
+                            : isPreviewingRole
+                            ? 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                            : 'bg-slate-50/80 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                        }`}
+                      >
+                        <div
+                          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+                            active
+                              ? isPreviewingRole
+                                ? 'bg-slate-950/10 text-slate-950'
+                                : 'bg-white/15 text-amber-300'
+                              : isPreviewingRole
+                              ? 'bg-white/10 text-white'
+                              : `${roleTheme.iconBgClass} ${roleTheme.iconTextClass}`
+                          }`}
+                        >
+                          <RoleIcon className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold leading-tight truncate">
+                            {item.label}
+                          </div>
+                          <div
+                            className={`text-[10px] leading-tight truncate mt-0.5 ${
+                              active
+                                ? isPreviewingRole
+                                  ? 'text-slate-900/75'
+                                  : 'text-white/75'
+                                : isPreviewingRole
+                                ? 'text-white/65'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {item.sub}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {((devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
+                  previewEntrepreneurs.length > 0) ||
+                (devPreview.mode === 'principal' && previewPrincipals.length > 1) ||
+                (devPreview.mode === 'teacher' && previewTeachers.length > 0) ||
+                (devPreview.mode === 'employee' && previewEmployees.length > 0) ||
+                (devPreview.mode === 'student' && previewStudents.length > 0) ||
+                (isPreviewingRole &&
+                  (effectiveSession.role === 'student' || effectiveSession.role === 'employee')) ? (
+                  <div
+                    className={`flex flex-wrap items-center gap-2.5 pt-2.5 border-t text-xs ${
+                      isPreviewingRole ? 'border-white/15' : 'border-slate-100'
+                    }`}
+                  >
+                    <span
+                      className={`font-semibold whitespace-nowrap ${
+                        isPreviewingRole ? 'text-white/80' : 'text-slate-600'
+                      }`}
+                    >
+                      প্রিভিউ অ্যাকাউন্ট নির্বাচন:
+                    </span>
+
+                    {(devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
+                      previewEntrepreneurs.length > 0 && (
+                        <select
+                          aria-label="উদ্যোক্তা নির্বাচন"
+                          value={effectiveSession.accountId}
+                          onChange={(e) => {
+                            const selected = previewEntrepreneurs.find((ent) => ent.id === e.target.value);
+                            const nextMode: DevPreviewMode = selected?.isExpatInvestor
+                              ? 'expat_entrepreneur'
+                              : 'entrepreneur';
+                            handleSelectDevPreview(nextMode, e.target.value);
+                          }}
+                          className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 sm:min-w-[220px]"
+                        >
+                          {(devPreview.mode === 'expat_entrepreneur'
+                            ? previewExpatEntrepreneurs.length > 0
+                              ? previewExpatEntrepreneurs
+                              : previewEntrepreneurs
+                            : previewLocalEntrepreneurs.length > 0
+                            ? previewLocalEntrepreneurs
+                            : previewEntrepreneurs
+                          ).map((ent) => (
+                            <option key={ent.id} value={ent.id}>
+                              {ent.nameBn} ({ent.staffCode}){ent.isExpatInvestor ? ' · প্রবাসী উদ্যোক্তা' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                    {devPreview.mode === 'principal' && previewPrincipals.length > 1 && (
+                      <select
+                        aria-label="প্রিন্সিপাল নির্বাচন"
+                        value={effectiveSession.accountId}
+                        onChange={(e) => handleSelectDevPreview('principal', e.target.value)}
+                        className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 sm:min-w-[220px]"
+                      >
+                        {previewPrincipals.map((pr) => (
+                          <option key={pr.id} value={pr.id}>
+                            {pr.nameBn} ({pr.staffCode})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {devPreview.mode === 'teacher' && previewTeachers.length > 0 && (
+                      <select
+                        aria-label="শিক্ষক নির্বাচন"
+                        value={effectiveSession.accountId}
+                        onChange={(e) => handleSelectDevPreview('teacher', e.target.value)}
+                        className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 sm:min-w-[240px]"
+                      >
+                        {previewTeachers.map((tch) => (
+                          <option key={tch.id} value={tch.id}>
+                            {tch.nameBn} ({normalizeStaffDesignation(tch.designationBn)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {devPreview.mode === 'employee' && previewEmployees.length > 0 && (
+                      <select
+                        aria-label="এমপ্লয়ী নির্বাচন"
+                        value={effectiveSession.accountId}
+                        onChange={(e) => handleSelectDevPreview('employee', e.target.value)}
+                        className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 sm:min-w-[240px]"
+                      >
+                        {previewEmployees.map((emp) => {
+                          const cat = resolveStaffCategoryKey(emp, emp.designationBn);
+                          const isTeacherRole = cat === 'teacher' || Boolean(emp.isAlsoTeacher);
+                          return (
+                            <option key={emp.id} value={emp.id}>
+                              {emp.nameBn} ({normalizeStaffDesignation(emp.designationBn)})
+                              {isTeacherRole ? ' · শিক্ষক' : ' · কর্মচারী'}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+
+                    {devPreview.mode === 'student' && previewStudents.length > 0 && (
+                      <select
+                        aria-label="শিক্ষার্থী নির্বাচন"
+                        value={effectiveSession.accountId}
+                        onChange={(e) => handleSelectDevPreview('student', e.target.value)}
+                        className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 sm:min-w-[240px] sm:max-w-[340px]"
+                      >
+                        {previewStudents.map((std) => {
+                          const clsName = classes.find((c) => c.id === std.classId)?.nameBn || std.classId;
+                          return (
+                            <option key={std.id} value={std.id}>
+                              {clsName} · রোল {toBengaliNumber(std.roll)} — {std.nameBn}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+
+                    {isPreviewingRole &&
+                      (effectiveSession.role === 'student' || effectiveSession.role === 'employee') && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewSimulateLock((prev) =>
+                              prev === 'auto'
+                                ? alwaysLockDevices
+                                  ? 'unlocked'
+                                  : 'locked'
+                                : prev === 'locked'
+                                ? 'unlocked'
+                                : 'locked'
+                            )
+                          }
+                          className={`sm:ml-auto px-2.5 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
+                            effectiveIsDeviceLocked
+                              ? 'bg-amber-400/20 text-amber-200 border-amber-300/45 hover:bg-amber-400/30'
+                              : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                          }`}
+                          title="আসল ইউজারের মোবাইলের লক্ড ও আনলক্ড অবস্থা নিরাপদভাবে প্রিভিউ করুন"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>
+                            {effectiveIsDeviceLocked ? 'মোবাইল ভিউ: লক্ড (আসল)' : 'মোবাইল ভিউ: আনলক্ড'}
+                          </span>
+                        </button>
+                      )}
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
         )}
 
@@ -1789,10 +2004,29 @@ function MainContent() {
                 onSendDiagnosticPing={sendDiagnosticPing}
                 onReconnectRealtime={reconnectRealtime}
                 onClearDiagnosticLogs={clearDiagnosticLogs}
-                onRoleLogout={handleLogout}
-                isDeviceLocked={isPreviewingRole ? false : isDeviceLocked}
+                onRoleLogout={isPreviewingRole ? () => handleSelectDevPreview('developer') : handleLogout}
+                isDeviceLocked={effectiveIsDeviceLocked}
                 onInstallLockedDashboard={isPreviewingRole ? undefined : handleInstallLockedDashboard}
-                onAdminUnlockDevice={handleAdminUnlockDevice}
+                onAdminUnlockDevice={
+                  isPreviewingRole
+                    ? async (adminPin: string) => {
+                        const cleanPin = normalizeBengaliDigits(adminPin).trim();
+                        if (!cleanPin) return false;
+                        const serverCheck = await safeFetchJson('/api/auth/verify-office-unlock', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ password: cleanPin }),
+                        });
+                        const ok = serverCheck.reachable
+                          ? Boolean(serverCheck.ok && serverCheck.data?.success)
+                          : false;
+                        if (ok) {
+                          setPreviewSimulateLock('unlocked');
+                        }
+                        return ok;
+                      }
+                    : handleAdminUnlockDevice
+                }
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
               />
             )}
@@ -1814,8 +2048,8 @@ function MainContent() {
               <EmployeeDashboardView
                 session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
-                isDeviceLocked={isPreviewingRole ? false : isDeviceLocked}
-                onLogout={handleLogout}
+                isDeviceLocked={effectiveIsDeviceLocked}
+                onLogout={isPreviewingRole ? () => handleSelectDevPreview('developer') : handleLogout}
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
                 readOnly={isCoreEditReadOnly}
               />
@@ -1975,7 +2209,7 @@ function MainContent() {
                   </div>
                 );
               }
-              return <InviteLinkManager studentGuardianOnly />;
+              return <InviteLinkManager studentGuardianOnly session={effectiveSession} />;
             })()}
             {currentTab === 'party_badge' && (
               <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
@@ -2096,7 +2330,7 @@ function MainContent() {
                 onClearStaffVoiceBlocked={() => setStaffVoiceAutoplayBlocked(false)}
               />
             )}
-            {currentTab === 'invite_links' && <InviteLinkManager />}
+            {currentTab === 'invite_links' && <InviteLinkManager session={effectiveSession} />}
             {currentTab === 'my_dashboard' && (
               <CategoryStaffDashboardView
                 session={effectiveSession}

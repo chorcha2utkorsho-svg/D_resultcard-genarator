@@ -2134,7 +2134,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         setGuardianLoginClassId(found.classId);
         setGuardianLoginIdentifier(String(found.roll));
         if (typeof window !== 'undefined' && !skipLocalPairing) {
-          localStorage.setItem('dlikon_guardian_paired_student_id', found.id);
+          if (!forcedStudentId || !localStorage.getItem('dlikon_guardian_paired_student_id')) {
+            localStorage.setItem('dlikon_guardian_paired_student_id', found.id);
+          }
           if (urlGuardian || forcedStudentId) {
             localStorage.setItem('dlikon_pwa_guardian_mode', 'true');
           }

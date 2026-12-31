@@ -100,6 +100,25 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
   const [invitePreset, setInvitePreset] = useState<InvitePresetTrigger | null>(null);
   const [profileModalStaff, setProfileModalStaff] = useState<StaffAccount | null>(null);
+  const [resetRequests, setResetRequests] = useState<
+    Array<{
+      id: string;
+      portalRole: 'student' | 'employee' | 'official';
+      identifier: string;
+      contactPhone?: string;
+      note?: string;
+      matchedAccountType?: 'staff' | 'student';
+      matchedAccountId?: string;
+      matchedNameBn?: string;
+      matchedAccountCode?: string;
+      matchedRole?: 'employee' | 'official' | 'student';
+      status: 'pending' | 'resolved' | 'dismissed';
+      createdAt: string;
+      resolvedAt?: string;
+      resolvedByName?: string;
+    }>
+  >([]);
+  const [busyResetId, setBusyResetId] = useState<string | null>(null);
 
   // New staff form
   const [role, setRole] = useState<'employee' | 'official'>('employee');
@@ -160,8 +179,18 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
     }
   };
 
+  const loadPasswordResetRequests = async () => {
+    const res = await safeFetchJson('/api/auth/password-reset-requests', {
+      headers: getOfficialAuthHeaders(),
+    });
+    if (res.reachable && res.ok && res.data?.success && Array.isArray(res.data.requests)) {
+      setResetRequests(res.data.requests);
+    }
+  };
+
   useEffect(() => {
     void loadOverview();
+    void loadPasswordResetRequests();
   }, []);
 
   useEffect(() => {
@@ -337,6 +366,41 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
       );
     } finally {
       setBusyStaffId(null);
+    }
+  };
+
+  const handleResolveResetRequest = async (
+    requestId: string,
+    status: 'resolved' | 'dismissed'
+  ) => {
+    setBusyResetId(requestId);
+    try {
+      const res = await safeFetchJson('/api/auth/password-reset-requests/resolve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getOfficialAuthHeaders(),
+        },
+        body: JSON.stringify({ requestId, status }),
+      });
+      if (res.reachable && res.ok && res.data?.success) {
+        if (Array.isArray(res.data.requests)) {
+          setResetRequests(res.data.requests);
+        } else {
+          setResetRequests((prev) =>
+            prev.map((r) => (r.id === requestId ? { ...r, status } : r))
+          );
+        }
+        showToast(
+          status === 'resolved'
+            ? 'পাসওয়ার্ড রিসেট অনুরোধটি সম্পন্ন হিসেবে চিহ্নিত হয়েছে।'
+            : 'পাসওয়ার্ড রিসেট অনুরোধটি বাতিল করা হয়েছে।'
+        );
+      } else {
+        showToast(res.data?.message || 'অনুরোধটি হালনাগাদ করা যায়নি।');
+      }
+    } finally {
+      setBusyResetId(null);
     }
   };
 
@@ -585,6 +649,147 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
           )}
         </button>
       </div>
+
+      {/* Pending Password Reset Requests Inbox */}
+      {(() => {
+        const pendingResetRequests = resetRequests.filter((r) => r.status === 'pending');
+        if (pendingResetRequests.length === 0) return null;
+        return (
+          <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-800 shrink-0" />
+                <h3 className="text-sm font-bold text-amber-950">
+                  অপেক্ষমান পাসওয়ার্ড রিসেট অনুরোধ ({toBengaliNumber(pendingResetRequests.length)}টি)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadPasswordResetRequests()}
+                className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                রিফ্রেশ
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pendingResetRequests.map((reqItem) => {
+                const matchedStaff =
+                  reqItem.matchedAccountType === 'staff' && reqItem.matchedAccountId
+                    ? staffAccounts.find((s) => s.id === reqItem.matchedAccountId)
+                    : undefined;
+                const matchedStudent =
+                  reqItem.matchedAccountType === 'student' && reqItem.matchedAccountId
+                    ? students.find((s) => s.id === reqItem.matchedAccountId)
+                    : undefined;
+                const portalLabel =
+                  reqItem.portalRole === 'student'
+                    ? 'শিক্ষার্থী/অভিভাবক'
+                    : reqItem.portalRole === 'official'
+                    ? 'অফিসিয়াল'
+                    : 'শিক্ষক/এমপ্লয়ী';
+                return (
+                  <div
+                    key={reqItem.id}
+                    className="rounded-lg border border-amber-200 bg-white p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 break-words">
+                          {reqItem.matchedNameBn || reqItem.identifier}
+                          {reqItem.matchedAccountCode && (
+                            <span className="ml-1.5 font-mono text-[11px] text-indigo-700">
+                              ({reqItem.matchedAccountCode})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          {portalLabel} · প্রদত্ত তথ্য: <span className="font-semibold">{reqItem.identifier}</span>
+                          {reqItem.contactPhone ? ` · মোবাইল: ${reqItem.contactPhone}` : ''}
+                        </div>
+                        {reqItem.note && (
+                          <div className="text-[11px] text-slate-700 mt-1 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                            {reqItem.note}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-slate-500 whitespace-nowrap shrink-0">
+                        {new Date(reqItem.createdAt).toLocaleDateString('bn-BD')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(matchedStaff || matchedStudent) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (matchedStaff) {
+                              setInvitePreset({
+                                role: matchedStaff.role,
+                                targetAccountId: matchedStaff.id,
+                                registeredNameBn: matchedStaff.nameBn,
+                                indexNo: matchedStaff.indexNo || matchedStaff.staffCode,
+                                phone: matchedStaff.phone,
+                                email: matchedStaff.email,
+                                nonce: Date.now(),
+                              });
+                            } else if (matchedStudent) {
+                              setInvitePreset({
+                                role: 'student',
+                                targetAccountId: matchedStudent.id,
+                                registeredNameBn: matchedStudent.nameBn,
+                                indexNo: matchedStudent.indexNo || matchedStudent.portalUserId || matchedStudent.id,
+                                phone: matchedStudent.guardianPhone || matchedStudent.fatherPhone || matchedStudent.motherPhone,
+                                nonce: Date.now(),
+                              });
+                            }
+                            document
+                              .getElementById('invite-link-generator')
+                              ?.scrollIntoView({ behavior: 'smooth' });
+                          }}
+                          className="px-2.5 py-1 rounded bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          রিসেট লিংক তৈরি
+                        </button>
+                      )}
+                      {matchedStaff &&
+                        matchedStaff.staffCode !== 'DL-PRN-01' &&
+                        matchedStaff.staffCode !== 'DL-ADMIN' && (
+                          <button
+                            type="button"
+                            disabled={busyStaffId === matchedStaff.id}
+                            onClick={() => void handleRegenerateSingleStaffPassword(matchedStaff)}
+                            className="px-2.5 py-1 rounded border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            নতুন পিন
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        disabled={busyResetId === reqItem.id}
+                        onClick={() => void handleResolveResetRequest(reqItem.id, 'resolved')}
+                        className="px-2.5 py-1 rounded border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        সম্পন্ন
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyResetId === reqItem.id}
+                        onClick={() => void handleResolveResetRequest(reqItem.id, 'dismissed')}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Personal Isolated Invite Link Generator (Role + Registered Name + Index No.) */}
       <InviteLinkManager
@@ -920,10 +1125,10 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
                                     ?.scrollIntoView({ behavior: 'smooth' });
                                 }}
                                 className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                                title="এই সদস্যের ব্যক্তিগত সাইন-আপ লিংক জেনারেট করুন"
+                                title="এই সদস্যের ব্যক্তিগত পাসওয়ার্ড রিসেট / সাইন-আপ লিংক জেনারেট করুন"
                               >
                                 <Link2 className="w-3 h-3" />
-                                লিংক
+                                রিসেট লিংক
                               </button>
                               <button
                                 type="button"

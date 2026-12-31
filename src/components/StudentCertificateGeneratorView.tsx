@@ -777,7 +777,14 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
     const el = printSheetRef.current;
     if (!el || isExportingPdf) return;
     setIsExportingPdf(true);
+    const areaEl = el.parentElement;
+    const prevTransform = areaEl ? areaEl.style.transform : '';
     try {
+      if (areaEl) areaEl.style.transform = 'none';
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
       const safeName = (formFields.studentNameBn || 'student').replace(/[^\w\u0980-\u09FF-]+/g, '_');
       const prefix = STUDENT_CERTIFICATE_META_MAP[certificateType].refPrefix;
       await exportElementToPDF(el, {
@@ -791,6 +798,7 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
     } catch {
       flashNotice('PDF তৈরিতে সমস্যা হয়েছে — প্রিন্ট থেকে Save as PDF ব্যবহার করুন');
     } finally {
+      if (areaEl) areaEl.style.transform = prevTransform;
       setIsExportingPdf(false);
     }
   };
@@ -1801,6 +1809,7 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                       <div
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.04]"
+                        style={{ zIndex: 0 }}
                       >
                         <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={320} />
                       </div>
@@ -1830,7 +1839,9 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                             </p>
                             <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
                               {schoolInfo.established
-                                ? `স্থাপিত: ${toBengaliNumber(schoolInfo.established)} · `
+                                ? `স্থাপিত: ${toBengaliNumber(
+                                    schoolInfo.established.replace(/^স্থাপিত\s*[:：]?\s*/, '').trim()
+                                  )} · `
                                 : ''}
                               মোবাইল: {toBengaliNumber(schoolInfo.phone || '')}
                               {schoolInfo.email ? ` · ইমেইল: ${schoolInfo.email}` : ''}
@@ -1858,27 +1869,56 @@ export const StudentCertificateGeneratorView: React.FC<StudentCertificateGenerat
                         <div className="flex items-center justify-between gap-4 mt-5 mb-5">
                           {formFields.includePhoto ? <div className="w-[92px] shrink-0" /> : null}
                           <div className="flex-1 text-center">
-                            <div
-                              className="inline-block px-7 py-2"
+                            <table
+                              className="mx-auto border-collapse"
                               style={{
                                 borderTop: '2px solid #9a6b25',
                                 borderBottom: '2px solid #9a6b25',
                                 backgroundColor: '#faf7f0',
+                                minWidth: '290px',
                               }}
                             >
-                              <div
-                                className="text-[22px] font-bold leading-snug"
-                                style={{ color: '#091e42' }}
-                              >
-                                {certMeta.headingBn}
-                              </div>
-                              <div
-                                className="text-[10px] font-sans font-bold tracking-[0.2em] uppercase mt-0.5"
-                                style={{ color: '#8a5a19' }}
-                              >
-                                {certMeta.subHeadingEn}
-                              </div>
-                            </div>
+                              <tbody>
+                                <tr>
+                                  <td
+                                    style={{
+                                      padding: '10px 30px',
+                                      textAlign: 'center',
+                                      backgroundColor: '#faf7f0',
+                                    }}
+                                  >
+                                    <h2
+                                      style={{
+                                        margin: 0,
+                                        padding: 0,
+                                        fontSize: '23px',
+                                        fontWeight: 700,
+                                        lineHeight: 1.35,
+                                        color: '#091e42',
+                                        fontFamily: "'Kalpurush', 'Hind Siliguri', serif",
+                                      }}
+                                    >
+                                      {certMeta.headingBn}
+                                    </h2>
+                                    <p
+                                      style={{
+                                        margin: '3px 0 0',
+                                        padding: 0,
+                                        fontSize: '10.5px',
+                                        fontWeight: 700,
+                                        lineHeight: 1.3,
+                                        letterSpacing: '0.14em',
+                                        textTransform: 'uppercase',
+                                        color: '#8a5a19',
+                                        fontFamily: "system-ui, -apple-system, 'Hind Siliguri', sans-serif",
+                                      }}
+                                    >
+                                      {certMeta.subHeadingEn}
+                                    </p>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
                           </div>
 
                           {formFields.includePhoto && (

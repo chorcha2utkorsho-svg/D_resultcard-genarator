@@ -72,6 +72,11 @@ import { TeacherStudentDevelopmentHub } from './TeacherStudentDevelopmentHub';
 import { TeacherTermPrepAndAttendancePanel } from './TeacherTermPrepAndAttendancePanel';
 import { TeacherMeritCommentsControlCard } from './TeacherMeritCommentsControlCard';
 import { DeveloperFamilyLinkManager } from './DeveloperFamilyLinkManager';
+import {
+  DashboardKpiCard,
+  DashboardSectionHeader,
+  RoleDashboardCard,
+} from './DashboardRoleCard';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   speakBengaliSpeech,
@@ -1180,13 +1185,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Executive Admin Header */}
-      <div className="bg-gradient-to-br from-[#081326] via-[#0F244A] to-[#193870] rounded-2xl p-6 sm:p-8 text-white shadow-[0_12px_32px_-12px_rgba(15,30,61,0.45)] border border-sky-400/20 relative overflow-hidden">
-        <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-sky-400/10 blur-3xl pointer-events-none" />
-        <div className="absolute left-1/3 -bottom-24 w-64 h-64 rounded-full bg-indigo-400/10 blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 min-w-0">
-            <div className="w-[90px] h-[90px] shrink-0 flex items-center justify-center">
-              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={90} variant="dark-header" />
+      <div className="bg-[#0F1E3D] rounded-2xl p-5 sm:p-7 text-white border border-slate-700/60">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 min-w-0">
+            <div className="w-[82px] h-[82px] shrink-0 flex items-center justify-center">
+              <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={82} variant="dark-header" />
             </div>
             <div className="text-center sm:text-left space-y-1.5 min-w-0">
               <p className="text-xs font-medium text-amber-300/95 tabular-nums">
@@ -1195,21 +1198,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-serif text-white">
                 {schoolInfo.name || 'ডি-লিকন মডেল একাডেমী'}
               </h1>
-              <p className="text-xs sm:text-sm text-indigo-200/90 max-w-2xl">
+              <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
                 {schoolInfo.address || 'দক্ষিণগাঁও, গণি মার্কেট, সনমানিয়া, কাপাসিয়া, গাজীপুর।'}
               </p>
-              <p className="text-xs text-indigo-200/80 tabular-nums">
+              <p className="text-xs text-slate-300/90 tabular-nums">
                 মোবাইল: {toBengaliNumber(schoolInfo.phone)} · ই-মেইল: {schoolInfo.email}
               </p>
             </div>
           </div>
 
           {/* 4 Essential Primary Actions */}
-          <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('marks_entry')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer whitespace-nowrap"
             >
               <FileCheck2 className="w-4 h-4 shrink-0" />
               <span>মার্ক এন্ট্রি</span>
@@ -1217,7 +1220,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('results')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-4 h-4 text-amber-300 shrink-0" />
               <span>রেজাল্ট কার্ড</span>
@@ -1225,7 +1228,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('daily_report')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition cursor-pointer whitespace-nowrap"
             >
               <Receipt className="w-4 h-4 text-emerald-300 shrink-0" />
               <span>দৈনিক আদায়</span>
@@ -1233,7 +1236,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={exportDatabaseBackup}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer whitespace-nowrap"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>ব্যাকআপ</span>
@@ -1242,120 +1245,147 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
         <SchoolSocialLinks
           variant="dark"
-          className="relative z-10 mt-5 pt-4 border-t border-white/15"
+          className="mt-5 pt-4 border-t border-white/15"
         />
       </div>
 
-      {/* Prominent New Academic Year & Book Distribution Quick-Action Strip */}
-      <div className="bg-gradient-to-r from-emerald-50 via-white to-amber-50 border border-emerald-200 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col gap-3.5 overflow-hidden">
-        <div className="flex items-start sm:items-center gap-3 min-w-0 w-full">
-          <div className="p-2.5 rounded-xl bg-emerald-700 text-white shrink-0">
-            <GraduationCap className="w-5 h-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug">
-              {schoolInfo.activeAcademicYear === '২০২৭'
-                ? '২০২৭ শিক্ষাবর্ষ চালু রয়েছে · বই বিতরণ ও ফলাফল প্রস্তুত'
-                : 'চূড়ান্ত ফলাফল সম্পন্ন — নতুন শিক্ষাবর্ষ (২০২৭) ও বই বিতরণ'}
+      {/* Cohesive Responsive Quick-Action Grid */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5" />
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed mt-0.5">
-              এক ক্লিকেই সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক রোলে উন্নীত করুন এবং শ্রেণিভিত্তিক বই বিতরণী তথ্যছক প্রিন্ট করুন।
-            </p>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 leading-snug">
+                {schoolInfo.activeAcademicYear === '২০২৭'
+                  ? '২০২৭ শিক্ষাবর্ষ চালু রয়েছে · বই বিতরণ ও ফলাফল প্রস্তুত'
+                  : 'চূড়ান্ত ফলাফল সম্পন্ন — নতুন শিক্ষাবর্ষ (২০২৭) ও বই বিতরণ'}
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed mt-0.5">
+                দ্রুত প্রমোশন, বই বিতরণী ছক, ছাড়পত্র, আইডি কার্ড ও প্রধান প্রশাসনিক টুলসে এক ক্লিকে প্রবেশ করুন
+              </p>
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 w-full">
-          <button
-            type="button"
-            onClick={() => onNavigate('session_rollover')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <GraduationCap className="w-4 h-4" />
-            <span>নতুন শিক্ষাবর্ষ চালু (প্রমোশন)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('book_distribution')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0F1E3D] hover:bg-slate-900 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <BookOpen className="w-4 h-4 text-amber-300" />
-            <span>বই বিতরণী তথ্যছক (A4)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('student_certificates')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <ScrollText className="w-4 h-4 text-amber-300" />
-            <span>ছাড়পত্র ও প্রশংসাপত্র</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('notice_board_result')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4" />
-            <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('student_id_cards')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-700 hover:bg-indigo-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>স্টুডেন্ট আইডি কার্ড</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('qr_scanner')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <QrCode className="w-4 h-4" />
-            <span>QR গেটপাস স্ক্যানার</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminSection('guardian_links');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-700 hover:bg-sky-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <Link2 className="w-4 h-4" />
-            <span>অভিভাবক অ্যাপ লিংক</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminSection('classroom_hub');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-purple-700 hover:bg-purple-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <ClipboardCheck className="w-4 h-4" />
-            <span>যাদুর কাগজ ও শ্রেণিকক্ষ</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminSection('id_card_designs');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-700 hover:bg-rose-800 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <Palette className="w-4 h-4" />
-            <span>আইডি কার্ড ডিজাইন</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminSection('family_links');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-800 hover:bg-emerald-900 text-white shadow-xs transition cursor-pointer whitespace-nowrap"
-          >
-            <Users className="w-4 h-4 text-amber-300" />
-            <span>পরিবার ও ভাইবোন</span>
-          </button>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {[
+            {
+              label: 'নতুন শিক্ষাবর্ষ চালু',
+              sub: 'প্রমোশন ও রোল আপডেট',
+              icon: GraduationCap,
+              primary: true,
+              iconClass: 'bg-emerald-600 text-white',
+              onClick: () => onNavigate('session_rollover'),
+            },
+            {
+              label: 'বই বিতরণী তথ্যছক',
+              sub: 'A4 প্রিন্ট শিট',
+              icon: BookOpen,
+              iconClass: 'bg-slate-100 text-[#0F1E3D]',
+              onClick: () => onNavigate('book_distribution'),
+            },
+            {
+              label: 'ছাড়পত্র ও প্রশংসাপত্র',
+              sub: 'TC ও চারিত্রিক সনদ',
+              icon: ScrollText,
+              iconClass: 'bg-amber-50 text-amber-800',
+              onClick: () => onNavigate('student_certificates'),
+            },
+            {
+              label: 'নোটিশ বোর্ড রেজাল্ট',
+              sub: 'শ্রেণিভিত্তিক ফলাফল',
+              icon: Printer,
+              iconClass: 'bg-sky-50 text-sky-800',
+              onClick: () => onNavigate('notice_board_result'),
+            },
+            {
+              label: 'স্টুডেন্ট আইডি কার্ড',
+              sub: 'প্রিন্ট ও QR কার্ড',
+              icon: CreditCard,
+              iconClass: 'bg-indigo-50 text-indigo-800',
+              onClick: () => onNavigate('student_id_cards'),
+            },
+            {
+              label: 'QR গেটপাস স্ক্যানার',
+              sub: 'হাজিরা ও অ্যালার্ট',
+              icon: QrCode,
+              iconClass: 'bg-teal-50 text-teal-800',
+              onClick: () => onNavigate('qr_scanner'),
+            },
+            {
+              label: 'অভিভাবক অ্যাপ লিংক',
+              sub: 'রেফারেল ও সাইন-আপ',
+              icon: Link2,
+              iconClass: 'bg-sky-50 text-sky-800',
+              onClick: () => {
+                setAdminSection('guardian_links');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              },
+            },
+            {
+              label: 'যাদুর কাগজ ও শ্রেণিকক্ষ',
+              sub: 'দৈনিক পাঠ মূল্যায়ন',
+              icon: ClipboardCheck,
+              iconClass: 'bg-emerald-50 text-emerald-800',
+              onClick: () => {
+                setAdminSection('classroom_hub');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              },
+            },
+            {
+              label: 'আইডি কার্ড ডিজাইন',
+              sub: 'টেমপ্লেট গ্যালারি',
+              icon: Palette,
+              iconClass: 'bg-rose-50 text-rose-800',
+              onClick: () => {
+                setAdminSection('id_card_designs');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              },
+            },
+            {
+              label: 'পরিবার ও ভাইবোন',
+              sub: 'অভিভাবক সংযোগ',
+              icon: Users,
+              iconClass: 'bg-slate-100 text-slate-800',
+              onClick: () => {
+                setAdminSection('family_links');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              },
+            },
+          ].map((action) => {
+            const ActionIcon = action.icon;
+            return (
+              <button
+                key={action.label}
+                type="button"
+                onClick={action.onClick}
+                className={`text-left rounded-xl border p-3 transition cursor-pointer flex items-center gap-2.5 min-w-0 group ${
+                  action.primary
+                    ? 'bg-[#0F1E3D] border-[#0F1E3D] text-white hover:bg-[#172C57]'
+                    : 'bg-slate-50/60 border-slate-200 text-slate-800 hover:bg-slate-100/80 hover:border-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${action.iconClass}`}
+                >
+                  <ActionIcon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate leading-tight">
+                    {action.label}
+                  </div>
+                  <div
+                    className={`text-[10px] truncate mt-0.5 leading-tight ${
+                      action.primary ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {action.sub}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1363,7 +1393,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div
         role="tablist"
         aria-label="এডমিন ড্যাশবোর্ড বিভাগসমূহ"
-        className="flex items-center gap-1.5 p-1.5 bg-gradient-to-b from-white to-blue-50/70 border border-blue-200/80 shadow-[0_6px_22px_-10px_rgba(15,30,61,0.16)] rounded-2xl overflow-x-auto scrollbar-none"
+        className="flex items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-xl overflow-x-auto scrollbar-none"
       >
         {(
           [
@@ -1467,153 +1497,196 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* ================= OVERVIEW: CLEAN KPIs + CATEGORIZED CARD MENU ================= */}
       {adminSection === 'overview' && (
-        <div className="space-y-8">
+        <div className="space-y-7">
           {/* 4-Card Summary KPI Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            <div className="bg-gradient-to-br from-white via-white to-emerald-50/70 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-semibold text-slate-500">আজ উপস্থিত শিক্ষার্থী</p>
-                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
-                  {toBengaliNumber(totalStudentsPresentToday)} / {toBengaliNumber(totalStudents)}
-                </p>
-                <p className="text-xs text-emerald-700 font-semibold tabular-nums">
-                  হার {toBengaliNumber(overallStudentAttendancePct)}% · বাকি {toBengaliNumber(totalStudentsAbsentOrPendingToday)} জন
-                </p>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-emerald-600/10 ring-1 ring-emerald-500/20 text-emerald-700 flex items-center justify-center shrink-0">
-                <GraduationCap className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="bg-gradient-to-br from-white via-white to-indigo-50/80 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-semibold text-slate-500">আজ উপস্থিত স্টাফ</p>
-                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
-                  {toBengaliNumber(presentCount)} / {toBengaliNumber(totalStaffCount)}
-                </p>
-                <p className="text-xs text-indigo-700 font-semibold tabular-nums">
-                  কর্মরত {toBengaliNumber(onDutyCount)} · অপেক্ষমান {toBengaliNumber(pendingCount)} জন
-                </p>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-indigo-600/10 ring-1 ring-indigo-500/20 text-indigo-700 flex items-center justify-center shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="bg-gradient-to-br from-white via-white to-sky-50/80 border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] rounded-2xl p-5 flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-semibold text-slate-500">প্রতিষ্ঠানের তথ্যভাণ্ডার</p>
-                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
-                  {toBengaliNumber(totalClasses)}টি শ্রেণি
-                </p>
-                <p className="text-xs text-sky-700 font-semibold tabular-nums">
-                  সিলেবাস {toBengaliNumber(totalSyllabi)} · প্রশ্নপত্র {toBengaliNumber(totalQuestionPapers)}
-                </p>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-sky-600/10 ring-1 ring-sky-500/20 text-sky-700 flex items-center justify-center shrink-0">
-                <BookOpen className="w-5 h-5" />
-              </div>
-            </div>
-
-            <button
-              type="button"
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <DashboardKpiCard
+              label="আজ উপস্থিত শিক্ষার্থী"
+              value={`${toBengaliNumber(totalStudentsPresentToday)} / ${toBengaliNumber(totalStudents)}`}
+              detail={`হার ${toBengaliNumber(overallStudentAttendancePct)}% · বাকি ${toBengaliNumber(totalStudentsAbsentOrPendingToday)} জন`}
+              icon={GraduationCap}
+              iconBgClass="bg-emerald-50"
+              iconTextClass="text-emerald-700"
+              detailClassName="text-emerald-700"
+            />
+            <DashboardKpiCard
+              label="আজ উপস্থিত স্টাফ"
+              value={`${toBengaliNumber(presentCount)} / ${toBengaliNumber(totalStaffCount)}`}
+              detail={`কর্মরত ${toBengaliNumber(onDutyCount)} · অপেক্ষমান ${toBengaliNumber(pendingCount)} জন`}
+              icon={UserCheck}
+              iconBgClass="bg-indigo-50"
+              iconTextClass="text-indigo-700"
+              detailClassName="text-indigo-700"
+            />
+            <DashboardKpiCard
+              label="প্রতিষ্ঠানের তথ্যভাণ্ডার"
+              value={`${toBengaliNumber(totalClasses)}টি শ্রেণি`}
+              detail={`সিলেবাস ${toBengaliNumber(totalSyllabi)} · প্রশ্নপত্র ${toBengaliNumber(totalQuestionPapers)}`}
+              icon={BookOpen}
+              iconBgClass="bg-sky-50"
+              iconTextClass="text-sky-700"
+              detailClassName="text-sky-700"
+            />
+            <DashboardKpiCard
+              label="আজকের কর্মঘণ্টা ও ছুটি"
+              value={formatWorkedDurationBn(todayTotalWorkedMinutes)}
+              detail={`অপেক্ষমান ছুটি: ${toBengaliNumber(pendingLeaveRequests.length)}টি →`}
+              icon={Timer}
+              iconBgClass={pendingLeaveRequests.length > 0 ? 'bg-rose-50' : 'bg-amber-50'}
+              iconTextClass={pendingLeaveRequests.length > 0 ? 'text-rose-700' : 'text-amber-700'}
+              detailClassName={pendingLeaveRequests.length > 0 ? 'text-rose-700' : 'text-amber-700'}
               onClick={openLeaveApprovalsSection}
-              className={`text-left rounded-2xl p-5 flex items-start justify-between gap-4 transition cursor-pointer shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] border ${
-                pendingLeaveRequests.length > 0
-                  ? 'bg-gradient-to-br from-white via-white to-rose-50/80 border-rose-200/80 hover:border-rose-300'
-                  : 'bg-gradient-to-br from-white via-white to-amber-50/80 border-blue-100/90 hover:border-amber-300'
-              }`}
+            />
+          </div>
+
+          {/* Role Preview Card Grid (Developer Exclusive) — surfaced prominently for quick role switching */}
+          {onSelectPreview && (
+            <section
+              data-testid="developer-dashboard-preview-launcher"
+              className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5"
             >
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-semibold text-slate-500">আজকের কর্মঘণ্টা ও ছুটি</p>
-                <p className="text-2xl font-bold text-[#0F1E3D] tabular-nums font-serif">
-                  {formatWorkedDurationBn(todayTotalWorkedMinutes)}
-                </p>
-                <p
-                  className={`text-xs font-semibold tabular-nums ${
-                    pendingLeaveRequests.length > 0 ? 'text-rose-700' : 'text-amber-700'
-                  }`}
-                >
-                  অপেক্ষমান ছুটি: {toBengaliNumber(pendingLeaveRequests.length)}টি →
-                </p>
+              <DashboardSectionHeader
+                title="সকল রোলের ড্যাশবোর্ড প্রিভিউ"
+                subtitle={`লগ-আউট ছাড়াই প্রতিটি রোলের আলাদা ড্যাশবোর্ড পরীক্ষা করুন · অপেক্ষমান রিকুইজিশন: ${toBengaliNumber(pendingRequisitionCount)}টি`}
+                rightSlot={
+                  pendingRequisitionCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPreview('principal')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+                    >
+                      <span>রিকুইজিশন পরীক্ষা করুন</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : undefined
+                }
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {[
+                  {
+                    mode: 'principal' as const,
+                    title: 'প্রিন্সিপাল ড্যাশবোর্ড',
+                    subtitle: 'ছুটি, মার্ক এন্ট্রি, রিকুইজিশন অনুমোদন ও সামগ্রিক তদারকি কেন্দ্র।',
+                    icon: ShieldCheck,
+                  },
+                  {
+                    mode: 'entrepreneur' as const,
+                    title: 'শিক্ষা উদ্যোক্তা',
+                    subtitle: 'প্রতিষ্ঠানের অগ্রগতি, আয়-ব্যয় প্রবাহ ও বোর্ড পরিচালনা পোর্টাল।',
+                    icon: TrendingUp,
+                  },
+                  {
+                    mode: 'expat_entrepreneur' as const,
+                    title: 'প্রবাসী উদ্যোক্তা',
+                    subtitle: 'বিদেশ থেকে দূরবর্তী পর্যবেক্ষণ, রিপোর্ট ও অংশীদারিত্ব ভিউ।',
+                    icon: Globe,
+                  },
+                  {
+                    mode: 'teacher' as const,
+                    title: 'শিক্ষক ড্যাশবোর্ড',
+                    subtitle: 'শ্রেণিকক্ষের হাজিরা, মার্ক এন্ট্রি ও যাদুর কাগজ মূল্যায়ন প্যানেল।',
+                    icon: BookOpen,
+                  },
+                  {
+                    mode: 'employee' as const,
+                    title: 'অন্যান্য এমপ্লয়ী',
+                    subtitle: 'ফি আদায়, বেতন বিবরণী, ছুটির আবেদন ও দাপ্তরিক দায়িত্ব।',
+                    icon: Briefcase,
+                  },
+                  {
+                    mode: 'student' as const,
+                    title: 'অভিভাবক / শিক্ষার্থী',
+                    subtitle: 'ফলাফল কার্ড, উপস্থিতি, শ্রেণি ডাইরী ও গেটপাস অ্যালার্ট।',
+                    icon: Users,
+                  },
+                ].map((roleCard) => (
+                  <RoleDashboardCard
+                    key={roleCard.mode}
+                    roleKey={roleCard.mode}
+                    title={roleCard.title}
+                    subtitle={roleCard.subtitle}
+                    icon={roleCard.icon}
+                    onClick={() => onSelectPreview(roleCard.mode)}
+                  />
+                ))}
               </div>
-              <div
-                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ring-1 ${
-                  pendingLeaveRequests.length > 0
-                    ? 'bg-rose-600/10 ring-rose-500/20 text-rose-700'
-                    : 'bg-amber-500/10 ring-amber-500/20 text-amber-700'
-                }`}
-              >
-                <Timer className="w-5 h-5" />
-              </div>
-            </button>
+            </section>
+          )}
+
+          {/* Side-by-Side Analytics & Review Inbox on Wide Screens */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <div className="xl:col-span-7 min-w-0">
+              <DashboardWidget onNavigate={onNavigate} />
+            </div>
+            <div className="xl:col-span-5 min-w-0">
+              <ResultReviewCommentsPanel
+                mode="developer_inbox"
+                title="শিক্ষকদের রেজাল্ট সংশোধনী মন্তব্য ইনবক্স"
+                subtitle="চূড়ান্ত মেধাক্রম পত্র ও নোটিশ বোর্ড রেজাল্ট দেখে শিক্ষকরা যেসব সংশোধনী মন্তব্য পাঠিয়েছেন সেগুলো এখানে দেখুন, উত্তর দিন ও সমাধান হিসেবে চিহ্নিত করুন।"
+              />
+            </div>
           </div>
 
           {/* Grouped Category Action Cards Hub */}
-          <section className="space-y-6">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 font-serif">
-                  কার্যক্রম ও বিভাগসমূহ
-                </h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  দ্রুত কাজ করার জন্য মূল মেনু ও বাটনগুলোকে লজিক্যাল ক্যাটাগরিতে সাজানো হয়েছে
-                </p>
-              </div>
+          <section className="space-y-5">
+            <DashboardSectionHeader
+              title="কার্যক্রম ও বিভাগসমূহ"
+              subtitle="দ্রুত কাজ করার জন্য মূল মেনু ও বাটনগুলোকে লজিক্যাল ক্যাটাগরিতে সাজানো হয়েছে"
+              rightSlot={
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto scrollbar-none shrink-0">
+                  {(
+                    [
+                      { id: 'all', label: 'সকল বিভাগ' },
+                      { id: 'reports', label: 'রিপোর্ট ও অর্থ' },
+                      { id: 'management', label: 'ম্যানেজমেন্ট' },
+                      { id: 'academic', label: 'একাডেমিক' },
+                      { id: 'profile', label: 'প্রোফাইল' },
+                    ] as const
+                  ).map((filterItem) => (
+                    <button
+                      key={filterItem.id}
+                      type="button"
+                      onClick={() => setActiveCategoryFilter(filterItem.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                        activeCategoryFilter === filterItem.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {filterItem.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
 
-              {/* Interactive Category Filter Segmented Control */}
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto scrollbar-none shrink-0">
-                {(
-                  [
-                    { id: 'all', label: 'সকল বিভাগ' },
-                    { id: 'reports', label: 'রিপোর্ট ও অর্থ' },
-                    { id: 'management', label: 'ম্যানেজমেন্ট' },
-                    { id: 'academic', label: 'একাডেমিক' },
-                    { id: 'profile', label: 'প্রোফাইল' },
-                  ] as const
-                ).map((filterItem) => (
-                  <button
-                    key={filterItem.id}
-                    type="button"
-                    onClick={() => setActiveCategoryFilter(filterItem.id)}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                      activeCategoryFilter === filterItem.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {filterItem.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-8">
+            <div className="space-y-5">
               {visibleActionCategories.map((category) => {
                 const CatIcon = category.icon;
                 return (
                   <div
                     key={category.id}
-                    className="rounded-2xl border border-blue-100/90 bg-gradient-to-b from-blue-50/40 via-white to-slate-50/70 shadow-[0_8px_28px_-12px_rgba(15,30,61,0.14)] overflow-hidden"
+                    className="rounded-2xl border border-slate-200 bg-white overflow-hidden"
                   >
-                    <div className="bg-gradient-to-r from-[#0F1E3D] via-[#152B56] to-[#1D3B72] text-white px-5 py-4 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-white/10 ring-1 ring-sky-300/30 text-amber-300 flex items-center justify-center shrink-0">
-                          <CatIcon className="w-5 h-5" />
+                    <div className="bg-slate-50 border-b border-slate-200 px-5 py-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-[#0F1E3D] text-amber-300 flex items-center justify-center shrink-0">
+                          <CatIcon className="w-4.5 h-4.5" />
                         </div>
                         <div className="min-w-0">
-                          <h3 className="text-base sm:text-lg font-bold text-white font-serif truncate">
+                          <h3 className="text-sm sm:text-base font-bold text-slate-900 font-serif truncate">
                             {category.title}
                           </h3>
-                          <p className="text-xs text-blue-100/80 truncate">{category.subtitle}</p>
+                          <p className="text-xs text-slate-500 truncate">{category.subtitle}</p>
                         </div>
                       </div>
-                      <span className="hidden sm:inline-block text-xs font-semibold text-sky-200 tabular-nums shrink-0">
+                      <span className="hidden sm:inline-block text-xs font-semibold text-slate-500 tabular-nums shrink-0">
                         {toBengaliNumber(category.items.length)}টি টুল
                       </span>
                     </div>
 
-                    <div className="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       {category.items.map((item) => {
                         const ItemIcon = item.icon;
                         return (
@@ -1621,12 +1694,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             key={item.id}
                             type="button"
                             onClick={item.onClick}
-                            className="text-left bg-gradient-to-br from-white via-white to-blue-50/55 rounded-2xl border border-blue-100/90 p-5 shadow-[0_4px_16px_-6px_rgba(15,30,61,0.08)] hover:border-blue-300 hover:shadow-[0_12px_26px_-8px_rgba(29,59,114,0.20)] hover:-translate-y-0.5 transition-all duration-150 flex flex-col justify-between gap-4 cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            className="text-left bg-white rounded-xl border border-slate-200 p-4 hover:border-[#0F1E3D]/40 hover:bg-slate-50/60 transition-colors duration-150 flex flex-col justify-between gap-3 cursor-pointer group h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F1E3D]/25"
                           >
-                            <div className="space-y-3">
+                            <div className="space-y-2.5">
                               <div className="flex items-start justify-between gap-3">
                                 <div
-                                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-black/5 ${category.accentBg} ${category.accentText}`}
+                                  className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${category.accentBg} ${category.accentText}`}
                                 >
                                   <ItemIcon className="w-5 h-5" />
                                 </div>
@@ -1635,18 +1708,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 </span>
                               </div>
                               <div>
-                                <h4 className="text-base font-bold text-[#0F1E3D] group-hover:text-blue-700 transition font-serif">
+                                <h4 className="text-sm font-bold text-slate-900 group-hover:text-[#0F1E3D] transition font-serif">
                                   {item.title}
                                 </h4>
-                                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                                   {item.desc}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="flex items-center text-xs font-bold text-blue-700 group-hover:translate-x-1 transition-transform duration-150">
+                            <div className="flex items-center text-xs font-semibold text-[#0F1E3D] pt-2.5 border-t border-slate-100">
                               <span>প্রবেশ করুন</span>
-                              <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                              <ArrowRight className="w-3.5 h-3.5 ml-1.5 transition-transform duration-150 group-hover:translate-x-1" />
                             </div>
                           </button>
                         );
@@ -1657,75 +1730,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })}
             </div>
           </section>
-
-          {/* Teacher Result Review Comments Inbox (Developer) */}
-          <ResultReviewCommentsPanel
-            mode="developer_inbox"
-            title="শিক্ষকদের রেজাল্ট সংশোধনী মন্তব্য ইনবক্স"
-            subtitle="চূড়ান্ত মেধাক্রম পত্র ও নোটিশ বোর্ড রেজাল্ট দেখে শিক্ষকরা যেসব সংশোধনী মন্তব্য পাঠিয়েছেন সেগুলো এখানে দেখুন, উত্তর দিন ও সমাধান হিসেবে চিহ্নিত করুন।"
-          />
-
-          {/* Student Performance Analytics Chart */}
-          <DashboardWidget onNavigate={onNavigate} />
-
-          {/* Role Preview Card Grid (Developer Exclusive) */}
-          {onSelectPreview && (
-            <section
-              data-testid="developer-dashboard-preview-launcher"
-              className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5"
-            >
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <h2 className="text-base sm:text-lg font-bold text-slate-900 font-serif flex items-center gap-2">
-                    <ShieldCheck className="w-5 h-5 text-indigo-700 shrink-0" />
-                    <span>সকল ড্যাশবোর্ড লাইভ প্রিভিউ</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    লগ-আউট ছাড়াই প্রিন্সিপাল, উদ্যোক্তা, শিক্ষক, স্টাফ বা অভিভাবকের ভিউ পরীক্ষা করুন · অপেক্ষমান রিকুইজিশন: {toBengaliNumber(pendingRequisitionCount)}টি
-                  </p>
-                </div>
-                {pendingRequisitionCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectPreview('principal')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
-                  >
-                    <span>রিকুইজিশন পরীক্ষা করুন</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {[
-                  { mode: 'principal' as const, label: 'প্রিন্সিপাল ড্যাশবোর্ড', sub: 'অনুমোদন ও তদারকি কেন্দ্র', icon: ShieldCheck },
-                  { mode: 'entrepreneur' as const, label: 'শিক্ষা উদ্যোক্তা', sub: 'উন্নয়ন ও বিনিয়োগ পোর্টাল', icon: TrendingUp },
-                  { mode: 'expat_entrepreneur' as const, label: 'প্রবাসী উদ্যোক্তা', sub: 'দূরবর্তী অগ্রগতি ভিউ', icon: Globe },
-                  { mode: 'teacher' as const, label: 'শিক্ষক ড্যাশবোর্ড', sub: 'হাজিরা, মার্ক ও জাদুর কাগজ', icon: BookOpen },
-                  { mode: 'employee' as const, label: 'অন্যান্য এমপ্লয়ী', sub: 'হিসাব ও দপ্তরী প্যানেল', icon: Briefcase },
-                  { mode: 'student' as const, label: 'অভিভাবক / শিক্ষার্থী', sub: 'ফলাফল ও গেটপাস ভিউ', icon: Users },
-                ].map((roleCard) => {
-                  const RoleIcon = roleCard.icon;
-                  return (
-                    <button
-                      key={roleCard.mode}
-                      type="button"
-                      onClick={() => onSelectPreview(roleCard.mode)}
-                      className="flex items-center gap-3.5 p-4 rounded-xl bg-slate-50/70 hover:bg-indigo-50/60 border border-slate-200 hover:border-indigo-200 text-left transition cursor-pointer group"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-700 group-hover:text-indigo-700 flex items-center justify-center shrink-0">
-                        <RoleIcon className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">{roleCard.label}</p>
-                        <p className="text-xs text-slate-500 truncate">{roleCard.sub}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
 
           {/* Quick Security & Backup Footer Card */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

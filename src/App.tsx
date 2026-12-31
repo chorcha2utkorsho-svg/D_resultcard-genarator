@@ -87,7 +87,25 @@ import {
 } from './utils/inviteToken';
 import { upsertDevicePresenceInFirestore } from './services/firestoreSyncService';
 import { isFirestoreWriteQuotaExhausted } from './firebase';
-import { BellRing, Eye, Lock, ShieldCheck, Users, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  BellRing,
+  BookOpen,
+  Briefcase,
+  Code2,
+  Eye,
+  Globe,
+  Lock,
+  ShieldCheck,
+  TrendingUp,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  DashboardRoleVisualKey,
+  ROLE_DASHBOARD_THEMES,
+} from './components/DashboardRoleCard';
 
 const SESSION_STORAGE_KEY = 'dlikon_portal_auth_session_v1';
 
@@ -1369,159 +1387,223 @@ function MainContent() {
       />
 
       {/* Strictly Role-Isolated Workspace Views */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:p-8">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 lg:p-7">
         {/* EXCLUSIVE DEVELOPER-ONLY LIVE DASHBOARD PREVIEW & SWITCHER TOOLBAR */}
         {isTrueDeveloper && (
           <div
             data-testid="developer-preview-toolbar"
-            className={`no-print mb-4 rounded-xl border px-3.5 py-2.5 flex flex-col gap-2.5 ${
+            className={`no-print mb-5 rounded-xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-colors ${
               isPreviewingRole
-                ? 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
+                ? `${ROLE_DASHBOARD_THEMES[devPreview.mode as DashboardRoleVisualKey]?.heroClass || 'bg-[#0F1E3D] border-slate-700/60'} text-white`
                 : 'bg-white text-slate-800 border-slate-200'
             }`}
           >
-            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-              <Eye
-                className={`w-4 h-4 shrink-0 ${
-                  isPreviewingRole ? 'text-amber-300' : 'text-indigo-700'
-                }`}
-              />
-              <span className="font-bold whitespace-nowrap">
-                ডেভেলপার এক্সক্লুসিভ প্রিভিউ
-              </span>
-              <span
-                className={isPreviewingRole ? 'text-slate-400' : 'text-slate-300'}
-                aria-hidden="true"
-              >
-                ·
-              </span>
-              <span className={`truncate ${isPreviewingRole ? 'text-amber-200' : 'text-slate-600'}`}>
-                {isPreviewingRole
-                  ? `বর্তমান প্রিভিউ: ${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
-                  : 'যেকোনো ড্যাশবোর্ডে সরাসরি গিয়ে UI ও ফ্লো টেস্ট করুন'}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'developer', label: 'নিজস্ব ডেভেলপার' },
-                  { id: 'principal', label: 'প্রিন্সিপাল' },
-                  { id: 'entrepreneur', label: 'শিক্ষা উদ্যোক্তা' },
-                  { id: 'expat_entrepreneur', label: 'প্রবাসী উদ্যোক্তা' },
-                  { id: 'teacher', label: 'শিক্ষক ড্যাশবোর্ড' },
-                  { id: 'employee', label: 'অন্যান্য এমপ্লয়ী' },
-                  { id: 'student', label: 'অভিভাবক / শিক্ষার্থী' },
-                ] as Array<{ id: DevPreviewMode; label: string }>
-              ).map((item) => {
-                const active = devPreview.mode === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectDevPreview(item.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 cursor-pointer transition ${
-                      active
-                        ? isPreviewingRole
-                          ? 'bg-amber-400 text-slate-950 border-amber-300'
-                          : 'bg-[#0F1E3D] text-white border-[#0F1E3D]'
-                        : isPreviewingRole
-                        ? 'bg-white/10 text-white border-white/20 hover:bg-white/20'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-
-              {(devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
-                previewEntrepreneurs.length > 0 && (
-                  <select
-                    aria-label="উদ্যোক্তা নির্বাচন"
-                    value={effectiveSession.accountId}
-                    onChange={(e) => handleSelectDevPreview(devPreview.mode, e.target.value)}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
-                  >
-                    {previewEntrepreneurs.map((ent) => (
-                      <option key={ent.id} value={ent.id}>
-                        {ent.nameBn} ({ent.staffCode}){ent.isExpatInvestor ? ' · প্রবাসী উদ্যোক্তা' : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-              {devPreview.mode === 'principal' && previewPrincipals.length > 1 && (
-                <select
-                  aria-label="প্রিন্সিপাল নির্বাচন"
-                  value={effectiveSession.accountId}
-                  onChange={(e) => handleSelectDevPreview('principal', e.target.value)}
-                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    isPreviewingRole
+                      ? 'bg-white/15 text-amber-300'
+                      : 'bg-slate-100 text-[#0F1E3D]'
+                  }`}
                 >
-                  {previewPrincipals.map((pr) => (
-                    <option key={pr.id} value={pr.id}>
-                      {pr.nameBn} ({pr.staffCode})
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {devPreview.mode === 'teacher' && previewTeachers.length > 0 && (
-                <select
-                  aria-label="শিক্ষক নির্বাচন"
-                  value={effectiveSession.accountId}
-                  onChange={(e) => handleSelectDevPreview('teacher', e.target.value)}
-                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
+                  <Eye className="w-4 h-4" />
+                </div>
+                <span className="font-bold whitespace-nowrap">
+                  ডেভেলপার এক্সক্লুসিভ রোল সুইচার
+                </span>
+                <span
+                  className={isPreviewingRole ? 'text-white/40' : 'text-slate-300'}
+                  aria-hidden="true"
                 >
-                  {previewTeachers.map((tch) => (
-                    <option key={tch.id} value={tch.id}>
-                      {tch.nameBn} ({normalizeStaffDesignation(tch.designationBn)})
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {devPreview.mode === 'employee' && previewEmployees.length > 0 && (
-                <select
-                  aria-label="এমপ্লয়ী নির্বাচন"
-                  value={effectiveSession.accountId}
-                  onChange={(e) => handleSelectDevPreview('employee', e.target.value)}
-                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300"
-                >
-                  {previewEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.nameBn} ({normalizeStaffDesignation(emp.designationBn)})
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {devPreview.mode === 'student' && previewStudents.length > 0 && (
-                <select
-                  aria-label="শিক্ষার্থী নির্বাচন"
-                  value={effectiveSession.accountId}
-                  onChange={(e) => handleSelectDevPreview('student', e.target.value)}
-                  className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-slate-900 border border-slate-300 max-w-[190px]"
-                >
-                  {previewStudents.slice(0, 60).map((std) => (
-                    <option key={std.id} value={std.id}>
-                      {std.nameBn} (রোল {toBengaliNumber(std.roll)})
-                    </option>
-                  ))}
-                </select>
-              )}
+                  ·
+                </span>
+                <span className={`truncate ${isPreviewingRole ? 'text-amber-200 font-medium' : 'text-slate-600'}`}>
+                  {isPreviewingRole
+                    ? `বর্তমান প্রিভিউ: ${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
+                    : 'এক ক্লিকে প্রতিটি রোলের আলাদা ড্যাশবোর্ড পরীক্ষা করুন'}
+                </span>
+              </div>
 
               {isPreviewingRole && (
                 <button
                   type="button"
                   onClick={() => handleSelectDevPreview('developer')}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center justify-center gap-1.5"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>ডেভেলপার মোডে ফিরুন</span>
                 </button>
               )}
             </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              {(
+                [
+                  { id: 'developer', label: 'নিজস্ব ডেভেলপার', sub: 'সিস্টেম', icon: Code2 },
+                  { id: 'principal', label: 'প্রিন্সিপাল', sub: 'অনুমোদন', icon: ShieldCheck },
+                  { id: 'entrepreneur', label: 'শিক্ষা উদ্যোক্তা', sub: 'বোর্ড', icon: TrendingUp },
+                  { id: 'expat_entrepreneur', label: 'প্রবাসী উদ্যোক্তা', sub: 'দূরবর্তী', icon: Globe },
+                  { id: 'teacher', label: 'শিক্ষক ড্যাশবোর্ড', sub: 'পাঠদান', icon: BookOpen },
+                  { id: 'employee', label: 'অন্যান্য এমপ্লয়ী', sub: 'অফিস', icon: Briefcase },
+                  { id: 'student', label: 'অভিভাবক / শিক্ষার্থী', sub: 'পরিবার', icon: Users },
+                ] as Array<{
+                  id: DevPreviewMode;
+                  label: string;
+                  sub: string;
+                  icon: React.ComponentType<{ className?: string }>;
+                }>
+              ).map((item) => {
+                const active = devPreview.mode === item.id;
+                const RoleIcon = item.icon;
+                const roleTheme = ROLE_DASHBOARD_THEMES[item.id as DashboardRoleVisualKey];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectDevPreview(item.id)}
+                    className={`px-2.5 py-2 rounded-lg text-left border cursor-pointer transition flex items-center gap-2 min-w-0 ${
+                      active
+                        ? isPreviewingRole
+                          ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : `${roleTheme.activeButtonClass}`
+                        : isPreviewingRole
+                        ? 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                        : 'bg-slate-50/80 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                    }`}
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+                        active
+                          ? isPreviewingRole
+                            ? 'bg-slate-950/10 text-slate-950'
+                            : 'bg-white/15 text-amber-300'
+                          : isPreviewingRole
+                          ? 'bg-white/10 text-white'
+                          : `${roleTheme.iconBgClass} ${roleTheme.iconTextClass}`
+                      }`}
+                    >
+                      <RoleIcon className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold leading-tight truncate">
+                        {item.label}
+                      </div>
+                      <div
+                        className={`text-[10px] leading-tight truncate mt-0.5 ${
+                          active
+                            ? isPreviewingRole
+                              ? 'text-slate-900/75'
+                              : 'text-white/75'
+                            : isPreviewingRole
+                            ? 'text-white/65'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {item.sub}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {((devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
+              previewEntrepreneurs.length > 0) ||
+            (devPreview.mode === 'principal' && previewPrincipals.length > 1) ||
+            (devPreview.mode === 'teacher' && previewTeachers.length > 0) ||
+            (devPreview.mode === 'employee' && previewEmployees.length > 0) ||
+            (devPreview.mode === 'student' && previewStudents.length > 0) ? (
+              <div
+                className={`flex flex-wrap items-center gap-2.5 pt-2.5 border-t text-xs ${
+                  isPreviewingRole ? 'border-white/15' : 'border-slate-100'
+                }`}
+              >
+                <span
+                  className={`font-semibold whitespace-nowrap ${
+                    isPreviewingRole ? 'text-white/80' : 'text-slate-600'
+                  }`}
+                >
+                  প্রিভিউ অ্যাকাউন্ট নির্বাচন:
+                </span>
+
+                {(devPreview.mode === 'entrepreneur' || devPreview.mode === 'expat_entrepreneur') &&
+                  previewEntrepreneurs.length > 0 && (
+                    <select
+                      aria-label="উদ্যোক্তা নির্বাচন"
+                      value={effectiveSession.accountId}
+                      onChange={(e) => handleSelectDevPreview(devPreview.mode, e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[220px]"
+                    >
+                      {previewEntrepreneurs.map((ent) => (
+                        <option key={ent.id} value={ent.id}>
+                          {ent.nameBn} ({ent.staffCode}){ent.isExpatInvestor ? ' · প্রবাসী উদ্যোক্তা' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                {devPreview.mode === 'principal' && previewPrincipals.length > 1 && (
+                  <select
+                    aria-label="প্রিন্সিপাল নির্বাচন"
+                    value={effectiveSession.accountId}
+                    onChange={(e) => handleSelectDevPreview('principal', e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[220px]"
+                  >
+                    {previewPrincipals.map((pr) => (
+                      <option key={pr.id} value={pr.id}>
+                        {pr.nameBn} ({pr.staffCode})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {devPreview.mode === 'teacher' && previewTeachers.length > 0 && (
+                  <select
+                    aria-label="শিক্ষক নির্বাচন"
+                    value={effectiveSession.accountId}
+                    onChange={(e) => handleSelectDevPreview('teacher', e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[240px]"
+                  >
+                    {previewTeachers.map((tch) => (
+                      <option key={tch.id} value={tch.id}>
+                        {tch.nameBn} ({normalizeStaffDesignation(tch.designationBn)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {devPreview.mode === 'employee' && previewEmployees.length > 0 && (
+                  <select
+                    aria-label="এমপ্লয়ী নির্বাচন"
+                    value={effectiveSession.accountId}
+                    onChange={(e) => handleSelectDevPreview('employee', e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[240px]"
+                  >
+                    {previewEmployees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.nameBn} ({normalizeStaffDesignation(emp.designationBn)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {devPreview.mode === 'student' && previewStudents.length > 0 && (
+                  <select
+                    aria-label="শিক্ষার্থী নির্বাচন"
+                    value={effectiveSession.accountId}
+                    onChange={(e) => handleSelectDevPreview('student', e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-slate-300 min-w-[220px] max-w-[300px]"
+                  >
+                    {previewStudents.slice(0, 60).map((std) => (
+                      <option key={std.id} value={std.id}>
+                        {std.nameBn} (রোল {toBengaliNumber(std.roll)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            ) : null}
           </div>
         )}
 

@@ -82,6 +82,7 @@ import {
   resolvePrincipalDisplayName,
   resolvePrincipalSignatureUrl,
 } from '../utils/staffProfile';
+import { ROLE_DASHBOARD_THEMES } from './DashboardRoleCard';
 
 interface OfficialExecutiveDashboardProps {
   session: PortalAuthSession;
@@ -1043,24 +1044,32 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         },
       ];
 
+  const executiveRoleTheme = isPrincipal
+    ? ROLE_DASHBOARD_THEMES.principal
+    : isEntrepreneur
+    ? ROLE_DASHBOARD_THEMES.entrepreneur
+    : ROLE_DASHBOARD_THEMES.developer;
+
   return (
     <div className="space-y-6 text-slate-900">
       {/* 1. EXECUTIVE BRIEFING HEADER (Role-Differentiated: Principal vs. Education Entrepreneur vs. VP) */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#081326] via-[#0F244A] to-[#193870] text-white rounded-2xl border border-sky-400/20 shadow-[0_12px_32px_-12px_rgba(15,30,61,0.45)] p-5 sm:p-6">
-        <div className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-sky-400/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-12 w-64 h-64 rounded-full bg-indigo-400/15 blur-3xl" />
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <section
+        className={`${executiveRoleTheme.heroClass} text-white rounded-2xl border p-5 sm:p-6 transition-colors`}
+      >
+        <div className="flex flex-col gap-5">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/90 font-medium">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-200 font-medium">
               <span className="font-bold text-amber-300">
                 {session.designationBn || 'অফিসিয়াল নির্বাহী'}
               </span>
-              <span className="text-sky-300/40">·</span>
+              <span className="text-white/30">·</span>
               <span className="font-mono text-white/95">{session.staffCode || 'DL-OFF'}</span>
-              <span className="text-sky-300/40">·</span>
+              <span className="text-white/30">·</span>
               <span
                 className={
                   isPrincipal
+                    ? 'font-bold text-amber-200'
+                    : isEntrepreneur
                     ? 'font-bold text-emerald-300'
                     : 'font-semibold text-sky-200'
                 }
@@ -1071,99 +1080,99 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                   ? 'প্রতিষ্ঠান উন্নয়ন ও বোর্ড পর্যবেক্ষণ'
                   : 'একাডেমিক সমন্বয় ও পর্যবেক্ষণ'}
               </span>
-              <span className="text-sky-300/40">·</span>
-              <span className="tabular-nums text-blue-100/85">ঢাকা সময়: {formatDhakaClockBn(nowMs)}</span>
+              <span className="text-white/30">·</span>
+              <span className="tabular-nums text-slate-200/90">ঢাকা সময়: {formatDhakaClockBn(nowMs)}</span>
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight">
               {headerTitle}
             </h1>
 
-            <p className="text-xs sm:text-sm text-blue-100/85 max-w-3xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-200/90 max-w-3xl leading-relaxed">
               {headerSubtitle}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-4 border-t border-white/15">
             <button
               type="button"
               onClick={() => onNavigate('defaulters')}
-              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-sm"
+              className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <CreditCard className="w-4 h-4 text-slate-900" />
-              <span>বকেয়া ও খেলাপি তদারকি</span>
+              <CreditCard className="w-4 h-4 text-slate-900 shrink-0" />
+              <span className="truncate">বকেয়া ও খেলাপি তদারকি</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('daily_report')}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition backdrop-blur-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <Receipt className="w-4 h-4 text-emerald-300" />
-              <span>দৈনিক আদায়</span>
+              <Receipt className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span className="truncate">দৈনিক আদায়</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('staff_profiles')}
-              className="px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-300/35 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition backdrop-blur-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <UserCheck className="w-4 h-4 text-amber-300" />
-              <span>প্রোফাইল, আইডি ও প্রত্যয়ন</span>
+              <UserCheck className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">প্রোফাইল, আইডি ও প্রত্যয়ন</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('students')}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition backdrop-blur-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <Eye className="w-4 h-4 text-sky-300" />
-              <span>শিক্ষার্থী ডিরেক্টরি</span>
+              <Eye className="w-4 h-4 text-sky-300 shrink-0" />
+              <span className="truncate">শিক্ষার্থী ডিরেক্টরি</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('session_rollover')}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-400/35 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <GraduationCap className="w-4 h-4" />
-              <span>নতুন শিক্ষাবর্ষ চালু (প্রমোশন)</span>
+              <GraduationCap className="w-4 h-4 shrink-0" />
+              <span className="truncate">নতুন শিক্ষাবর্ষ (প্রমোশন)</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('book_distribution')}
-              className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <BookOpen className="w-4 h-4" />
-              <span>বই বিতরণী তথ্যছক (A4)</span>
+              <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">বই বিতরণী তথ্যছক (A4)</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('notice_board_result')}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition backdrop-blur-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <Award className="w-4 h-4 text-amber-300" />
-              <span>নোটিশ বোর্ড রেজাল্ট (A4)</span>
+              <Award className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">নোটিশ বোর্ড রেজাল্ট (A4)</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('student_id_cards')}
-              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-400/40 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <CreditCard className="w-4 h-4 text-indigo-100" />
-              <span>স্টুডেন্ট আইডি কার্ড</span>
+              <CreditCard className="w-4 h-4 text-sky-300 shrink-0" />
+              <span className="truncate">স্টুডেন্ট আইডি কার্ড</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('qr_scanner')}
-              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white border border-teal-400/40 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition shadow-xs"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
             >
-              <QrCode className="w-4 h-4 text-teal-100" />
-              <span>QR গেটপাস স্ক্যানার</span>
+              <QrCode className="w-4 h-4 text-teal-300 shrink-0" />
+              <span className="truncate">QR গেটপাস স্ক্যানার</span>
             </button>
             {linkedChildrenCount > 0 && (
               <button
                 type="button"
                 onClick={() => onNavigate('my_children')}
-                className="px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-300/35 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
+                className="px-3.5 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-300/35 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
               >
-                <span>আমার সন্তান ({toBengaliNumber(linkedChildrenCount)})</span>
+                <span className="truncate">আমার সন্তান ({toBengaliNumber(linkedChildrenCount)})</span>
               </button>
             )}
           </div>
@@ -1910,88 +1919,96 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         </section>
       )}
 
-      {/* 2. TOP 4 EXECUTIVE KPI STRIP (Tabular Numerals, Max 2 Data Points Per Card) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
-        <div className="bg-gradient-to-br from-white via-white to-emerald-50/75 rounded-2xl border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] hover:shadow-[0_10px_26px_-10px_rgba(15,30,61,0.18)] transition p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-            <span>মোট ফি আদায় ও বকেয়া পরিস্থিতি</span>
-            <span className="p-2 rounded-xl bg-emerald-100/80 text-emerald-700">
-              <CreditCard className="w-4 h-4" />
+      {/* 2. TOP 4 EXECUTIVE KPI STRIP (Tabular Numerals, Flat Single-Elevation Surfaces) */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 tabular-nums">
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              মোট ফি আদায় ও বকেয়া পরিস্থিতি
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <CreditCard className="w-5 h-5" />
             </span>
           </div>
-          <div className="text-2xl font-bold text-[#0F1E3D]">
+          <div className="text-2xl font-bold text-slate-900 font-serif">
             ৳{toBengaliNumber(financeOverview.totalCollectedAll)}
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-emerald-100/80">
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100">
             <span className="text-slate-600">
               মোট বকেয়া: <strong className="text-rose-700">৳{toBengaliNumber(financeOverview.totalDueAll)}</strong>
             </span>
-            <span className="font-bold text-emerald-800">
+            <span className="font-bold text-emerald-700">
               আদায় {toBengaliNumber(financeOverview.collectionRate)}%
             </span>
           </div>
         </div>
 
-        <div className="bg-gradient-to-br from-white via-white to-blue-50/80 rounded-2xl border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] hover:shadow-[0_10px_26px_-10px_rgba(15,30,61,0.18)] transition p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-            <span>চলতি মাস নগদ প্রবাহ বনাম বেতন ব্যয়</span>
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              চলতি মাস নগদ প্রবাহ বনাম বেতন ব্যয়
+            </span>
             <span
-              className={`p-2 rounded-xl ${
+              className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
                 financeOverview.monthlyNetGap >= 0
-                  ? 'bg-emerald-100/80 text-emerald-700'
-                  : 'bg-rose-100/80 text-rose-700'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-rose-50 text-rose-700'
               }`}
             >
               {financeOverview.monthlyNetGap >= 0 ? (
-                <TrendingUp className="w-4 h-4" />
+                <TrendingUp className="w-5 h-5" />
               ) : (
-                <TrendingDown className="w-4 h-4" />
+                <TrendingDown className="w-5 h-5" />
               )}
             </span>
           </div>
           <div
-            className={`text-2xl font-bold ${
+            className={`text-2xl font-bold font-serif ${
               financeOverview.monthlyNetGap >= 0 ? 'text-emerald-800' : 'text-rose-700'
             }`}
           >
             {financeOverview.monthlyNetGap >= 0 ? '+' : '-'}৳
             {toBengaliNumber(Math.abs(financeOverview.monthlyNetGap))}
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-blue-100/80 text-slate-600">
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
             <span>আদায়: ৳{toBengaliNumber(financeOverview.monthCollected)}</span>
             <span>বেতন ব্যয়: ৳{toBengaliNumber(monthlyTotalPayroll)}</span>
           </div>
         </div>
 
-        <div className="bg-gradient-to-br from-white via-white to-indigo-50/80 rounded-2xl border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] hover:shadow-[0_10px_26px_-10px_rgba(15,30,61,0.18)] transition p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-            <span>তাৎক্ষণিক স্টাফ ও শিক্ষার্থী উপস্থিতি</span>
-            <span className="p-2 rounded-xl bg-indigo-100/80 text-indigo-700">
-              <CalendarCheck className="w-4 h-4" />
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              তাৎক্ষণিক স্টাফ ও শিক্ষার্থী উপস্থিতি
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+              <CalendarCheck className="w-5 h-5" />
             </span>
           </div>
-          <div className="text-2xl font-bold text-[#0F1E3D]">
+          <div className="text-2xl font-bold text-slate-900 font-serif">
             {toBengaliNumber(presentTodayCount)} / {toBengaliNumber(staffRows.length)} জন স্টাফ
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-indigo-100/80 text-slate-600">
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
             <span>আজকের শ্রম: {formatWorkedDurationBn(todayTotalWorkedMinutes)}</span>
-            <span className="font-semibold text-indigo-800">
+            <span className="font-semibold text-indigo-700">
               শিক্ষার্থী {toBengaliNumber(studentTodayAttendance.pct)}%
             </span>
           </div>
         </div>
 
-        <div className="bg-gradient-to-br from-white via-white to-rose-50/70 rounded-2xl border border-blue-100/90 shadow-[0_6px_20px_-8px_rgba(15,30,61,0.12)] hover:shadow-[0_10px_26px_-10px_rgba(15,30,61,0.18)] transition p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-            <span>একাডেমিক ও হাতের লেখার সতর্কতা</span>
-            <span className="p-2 rounded-xl bg-rose-100/80 text-rose-700">
-              <FileWarning className="w-4 h-4" />
+        <div className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="text-xs font-medium text-slate-500 leading-snug">
+              একাডেমিক ও হাতের লেখার সতর্কতা
+            </span>
+            <span className="w-10 h-10 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+              <FileWarning className="w-5 h-5" />
             </span>
           </div>
-          <div className="text-2xl font-bold text-rose-700">
-            {toBengaliNumber(handwritingReport.belowStandardList.length)} জন হাতের লেখায় পিছিয়ে
+          <div className="text-2xl font-bold text-rose-700 font-serif">
+            {toBengaliNumber(handwritingReport.belowStandardList.length)} জন পিছিয়ে
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-rose-100/80 text-slate-600">
+          <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
             <span>
               দুর্বল শিক্ষার্থী: <strong className="text-amber-800">{toBengaliNumber(weakStudentsReport.length)} জন</strong>
             </span>

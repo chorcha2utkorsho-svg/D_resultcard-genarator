@@ -500,20 +500,20 @@ export const ExpatEntrepreneurView: React.FC<ExpatEntrepreneurViewProps> = ({
               </div>
               <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200/80">
                 <span className="text-slate-700 font-medium">আনুমানিক স্টাফ বেতন-ভাতা ব্যয়</span>
-                <strong className="text-rose-700">৳{toBengaliNumber(financeSummary.estimatedMonthlyPayroll)}</strong>
+                <strong className="text-slate-500">গোপনীয় (প্রিন্সিপাল/ডেভেলপার)</strong>
               </div>
               <div className="flex items-center justify-between p-3.5 rounded-lg bg-[#102A43] text-white">
                 <span className="font-medium">আনুমানিক নিট উদ্বৃত্ত (Surplus)</span>
-                <strong className="text-amber-300 text-sm">
-                  ৳{toBengaliNumber(financeSummary.estimatedMonthSurplus)}
+                <strong className="text-amber-300 text-xs">
+                  মাসিক সমন্বয় শেষে নির্ধারিত
                 </strong>
               </div>
               <div className="flex items-center justify-between p-3 rounded-lg bg-sky-50 border border-sky-200/80">
                 <span className="text-sky-950 font-semibold">
                   আপনার অংশ ({toBengaliNumber(sharePct)}%)
                 </span>
-                <strong className="text-sky-900 text-sm font-serif">
-                  ৳{toBengaliNumber(financeSummary.estimatedShareThisMonth)}
+                <strong className="text-sky-900 text-xs font-semibold">
+                  প্রশাসনিক নিশ্চিতকরণের পর প্রদর্শিত হবে
                 </strong>
               </div>
             </div>

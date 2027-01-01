@@ -28153,9 +28153,9 @@
       "phone": "01710000101",
       "password": "DR4829",
       "department": "administration",
-      "baseMonthlySalary": 25000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 6,
-      "overtimeHourlyRate": 250,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28170,9 +28170,9 @@
       "phone": "01710000102",
       "password": "DR7391",
       "department": "administration",
-      "baseMonthlySalary": 25000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 6,
-      "overtimeHourlyRate": 250,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28187,9 +28187,9 @@
       "phone": "01710000103",
       "password": "DR5614",
       "department": "administration",
-      "baseMonthlySalary": 25000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 6,
-      "overtimeHourlyRate": 250,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28205,9 +28205,9 @@
       "phone": "01710000104",
       "password": "DR8942",
       "department": "administration",
-      "baseMonthlySalary": 25000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 6,
-      "overtimeHourlyRate": 250,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28243,9 +28243,9 @@
       "email": "contact.dlikonmodelacademy@gmail.com",
       "password": "admin123",
       "department": "administration",
-      "baseMonthlySalary": 28000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 8,
-      "overtimeHourlyRate": 250,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28260,9 +28260,9 @@
       "phone": "01710000301",
       "password": "VP6382",
       "department": "administration",
-      "baseMonthlySalary": 22000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 8,
-      "overtimeHourlyRate": 200,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28277,9 +28277,9 @@
       "phone": "01710000401",
       "password": "AC5194",
       "department": "accounts",
-      "baseMonthlySalary": 16000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 8,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z",
@@ -28306,9 +28306,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28332,9 +28332,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28358,9 +28358,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28384,9 +28384,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28410,9 +28410,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28436,9 +28436,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28462,9 +28462,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28488,9 +28488,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28514,9 +28514,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28540,9 +28540,9 @@
         "class_4",
         "class_5"
       ],
-      "baseMonthlySalary": 14000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 7,
-      "overtimeHourlyRate": 150,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28557,9 +28557,9 @@
       "phone": "01710000601",
       "password": "DP4739",
       "department": "office",
-      "baseMonthlySalary": 10000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 8,
-      "overtimeHourlyRate": 100,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28574,9 +28574,9 @@
       "phone": "01710000701",
       "password": "AY5826",
       "department": "office",
-      "baseMonthlySalary": 4000,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 8,
-      "overtimeHourlyRate": 25,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -28591,9 +28591,9 @@
       "phone": "01710000801",
       "password": "NG7195",
       "department": "security",
-      "baseMonthlySalary": 10500,
+      "baseMonthlySalary": 0,
       "dailyShiftHours": 10,
-      "overtimeHourlyRate": 90,
+      "overtimeHourlyRate": 0,
       "status": "active",
       "unlockEpoch": 0,
       "createdAt": "2026-11-27T00:00:00.000Z"
@@ -30051,7 +30051,7 @@
     }
   ],
   "_sessionSecret": "81f8fb6019359da9eaeab212e065f2025b517ceb343c59fb12b46a3e808482a3",
-  "_lastUpdated": "2026-12-23T18:44:08.852Z",
+  "_lastUpdated": "2027-01-01T13:49:36.713Z",
   "dailyDiaries": {},
   "deletedDailyDiaryIds": [],
   "resultReviewComments": []

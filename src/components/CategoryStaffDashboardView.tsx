@@ -99,10 +99,15 @@ import {
   DashboardSectionHeader,
   ROLE_DASHBOARD_THEMES,
 } from './DashboardRoleCard';
+import {
+  RoutineClassTarget,
+  TeacherRoutineReminderCard,
+} from './TeacherRoutineReminderCard';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
   onNavigate: (tab: string) => void;
+  onOpenClassroomTarget?: (target: RoutineClassTarget) => void;
   isDeviceLocked?: boolean;
   onLogout?: () => void;
   onRequestOfficeUnlock?: () => void;
@@ -492,6 +497,7 @@ function formatMonthLabelBn(monthIso: string): string {
 export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProps> = ({
   session,
   onNavigate,
+  onOpenClassroomTarget,
   isDeviceLocked = false,
   onLogout,
   onRequestOfficeUnlock,
@@ -1527,9 +1533,29 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         <InviteLinkManager studentGuardianOnly />
       )}
 
-      {/* TEACHER TAB 1: CLEAN HOME OVERVIEW (GROUPED TOOLS + RESULT REVIEW COMMENTS) */}
+      {/* TEACHER TAB 1: CLEAN HOME OVERVIEW (ROUTINE REMINDERS + GROUPED TOOLS + RESULT REVIEW COMMENTS) */}
       {isTeacherView && teacherDashTab === 'home' && (
         <div className="space-y-6">
+          <TeacherRoutineReminderCard
+            teacherName={session.displayName || ''}
+            onOpenClassPlan={(target) => {
+              if (onOpenClassroomTarget) onOpenClassroomTarget(target);
+              else onNavigate('classroom_lesson_hub');
+            }}
+            onOpenLifeReadiness={() => {
+              if (onOpenClassroomTarget) {
+                onOpenClassroomTarget({
+                  classId: assignedClasses[0]?.id || 'class_1',
+                  subjectBn: '',
+                  tab: 'life_readiness',
+                });
+              } else {
+                onNavigate('classroom_lesson_hub');
+              }
+            }}
+            onOpenFullRoutine={() => onNavigate('class_routine')}
+          />
+
           {/* Balanced Top Row: Guardian Link Feature + 3 Summary KPI Cards */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             <section className="xl:col-span-5 bg-white rounded-xl border border-teal-200/80 p-5 flex flex-col justify-between gap-4">
@@ -1968,6 +1994,12 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
             </div>
             <Wallet className="w-5 h-5 text-emerald-700 shrink-0" />
           </div>
+
+          {payroll.baseMonthlySalary === 0 && (
+            <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs leading-relaxed">
+              আপনার বেতন এখনো নির্ধারিত হয়নি — প্রিন্সিপাল বেতন ইনপুট দিলে এখানে শুধুমাত্র আপনার নিজের বেতন দেখতে পাবেন।
+            </div>
+          )}
 
           <div className="divide-y divide-slate-100 text-xs sm:text-sm tabular-nums">
             <div className="py-2.5 flex items-center justify-between">

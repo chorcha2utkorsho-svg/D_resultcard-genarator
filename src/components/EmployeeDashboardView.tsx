@@ -1,10 +1,12 @@
 import React from 'react';
 import { PortalAuthSession } from '../types';
 import { CategoryStaffDashboardView } from './CategoryStaffDashboardView';
+import { RoutineClassTarget } from './TeacherRoutineReminderCard';
 
 interface EmployeeDashboardViewProps {
   session: PortalAuthSession;
   onNavigate: (tab: string) => void;
+  onOpenClassroomTarget?: (target: RoutineClassTarget) => void;
   isDeviceLocked?: boolean;
   onLogout?: () => void;
   onRequestOfficeUnlock?: () => void;
@@ -14,6 +16,7 @@ interface EmployeeDashboardViewProps {
 export const EmployeeDashboardView: React.FC<EmployeeDashboardViewProps> = ({
   session,
   onNavigate,
+  onOpenClassroomTarget,
   isDeviceLocked = false,
   onLogout,
   onRequestOfficeUnlock,
@@ -23,6 +26,7 @@ export const EmployeeDashboardView: React.FC<EmployeeDashboardViewProps> = ({
     <CategoryStaffDashboardView
       session={session}
       onNavigate={onNavigate}
+      onOpenClassroomTarget={onOpenClassroomTarget}
       isDeviceLocked={isDeviceLocked}
       onLogout={onLogout}
       onRequestOfficeUnlock={onRequestOfficeUnlock}

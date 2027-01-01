@@ -20,6 +20,7 @@ import {
   QrCode,
   Receipt,
   RefreshCw,
+  Save,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -225,6 +226,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     reviewStaffLeave,
     reviewStaffRequisition,
     updateGateScannerDelegation,
+    updateStaffAccountConfig,
     calculateStudentAttendanceMetrics,
     handwritingAssessments,
     updateHandwritingAssessment,
@@ -268,6 +270,12 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
   const [hwDraftScores, setHwDraftScores] = useState<Record<string, string>>({});
   const [hwSaveNotice, setHwSaveNotice] = useState<string | null>(null);
 
+  // Inline salary / overtime editor state (Principal & Developer only)
+  const [salaryInputVal, setSalaryInputVal] = useState<string>('0');
+  const [otRateInputVal, setOtRateInputVal] = useState<string>('0');
+  const [salarySaveBusy, setSalarySaveBusy] = useState<boolean>(false);
+  const [salarySaveNotice, setSalarySaveNotice] = useState<string | null>(null);
+
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -296,8 +304,20 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     [session.categoryKey, session.designationBn, session.subLabel]
   );
 
+  const isDeveloper = useMemo(
+    () =>
+      isDeveloperOfficialAccount({
+        id: session.accountId,
+        staffCode: session.staffCode,
+        role: 'official',
+      }),
+    [session.accountId, session.staffCode]
+  );
+
   const isEntrepreneur = officialCategoryKey === 'education_entrepreneur';
   const canApproveRequests = isPrincipal;
+  const canViewAllSalaries = isPrincipal || isDeveloper;
+  const canEditSalaries = isPrincipal || isDeveloper;
 
   const classMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -416,6 +436,40 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     }
     return filteredStaffRows[0] || staffRows[0] || null;
   }, [staffRows, filteredStaffRows, selectedStaffId, designationFilter]);
+
+  useEffect(() => {
+    if (!inspectedStaffRow) return;
+    setSalaryInputVal(String(inspectedStaffRow.payroll.baseMonthlySalary ?? 0));
+    setOtRateInputVal(String(inspectedStaffRow.payroll.overtimeHourlyRate ?? 0));
+    setSalarySaveNotice(null);
+  }, [
+    inspectedStaffRow?.staff.id,
+    inspectedStaffRow?.payroll.baseMonthlySalary,
+    inspectedStaffRow?.payroll.overtimeHourlyRate,
+  ]);
+
+  const handleSaveInlineSalary = async () => {
+    if (!inspectedStaffRow || !canEditSalaries) return;
+    const baseMonthlySalary = Math.max(0, Number(salaryInputVal) || 0);
+    const overtimeHourlyRate = Math.max(0, Number(otRateInputVal) || 0);
+    setSalarySaveBusy(true);
+    setSalarySaveNotice(null);
+    try {
+      const updated = await updateStaffAccountConfig(inspectedStaffRow.staff.id, {
+        baseMonthlySalary,
+        overtimeHourlyRate,
+      });
+      if (updated) {
+        setSalarySaveNotice(
+          `${inspectedStaffRow.staff.nameBn}-এর বেতন ৳${toBengaliNumber(baseMonthlySalary)} ও ওটি ৳${toBengaliNumber(overtimeHourlyRate)}/ঘণ্টা সংরক্ষিত হয়েছে।`
+        );
+      } else {
+        setSalarySaveNotice('বেতন সংরক্ষণ করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।');
+      }
+    } finally {
+      setSalarySaveBusy(false);
+    }
+  };
 
   // 2) Student Today Attendance & Overall Financial Recovery (Business Loss Prevention)
   const financeOverview = useMemo(() => {
@@ -1950,29 +2004,43 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             </span>
             <span
               className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
-                financeOverview.monthlyNetGap >= 0
+                !canViewAllSalaries
+                  ? 'bg-slate-100 text-slate-500'
+                  : financeOverview.monthlyNetGap >= 0
                   ? 'bg-emerald-50 text-emerald-700'
                   : 'bg-rose-50 text-rose-700'
               }`}
             >
-              {financeOverview.monthlyNetGap >= 0 ? (
+              {!canViewAllSalaries ? (
+                <Lock className="w-5 h-5" />
+              ) : financeOverview.monthlyNetGap >= 0 ? (
                 <TrendingUp className="w-5 h-5" />
               ) : (
                 <TrendingDown className="w-5 h-5" />
               )}
             </span>
           </div>
-          <div
-            className={`text-2xl font-bold font-serif ${
-              financeOverview.monthlyNetGap >= 0 ? 'text-emerald-800' : 'text-rose-700'
-            }`}
-          >
-            {financeOverview.monthlyNetGap >= 0 ? '+' : '-'}৳
-            {toBengaliNumber(Math.abs(financeOverview.monthlyNetGap))}
-          </div>
+          {canViewAllSalaries ? (
+            <div
+              className={`text-2xl font-bold font-serif ${
+                financeOverview.monthlyNetGap >= 0 ? 'text-emerald-800' : 'text-rose-700'
+              }`}
+            >
+              {financeOverview.monthlyNetGap >= 0 ? '+' : '-'}৳
+              {toBengaliNumber(Math.abs(financeOverview.monthlyNetGap))}
+            </div>
+          ) : (
+            <div className="text-lg font-bold font-serif text-slate-500 inline-flex items-center gap-1.5">
+              <Lock className="w-4 h-4" /> গোপনীয়
+            </div>
+          )}
           <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-100 text-slate-600">
             <span>আদায়: ৳{toBengaliNumber(financeOverview.monthCollected)}</span>
-            <span>বেতন ব্যয়: ৳{toBengaliNumber(monthlyTotalPayroll)}</span>
+            <span>
+              {canViewAllSalaries
+                ? `বেতন ব্যয়: ৳${toBengaliNumber(monthlyTotalPayroll)}`
+                : 'বেতন ব্যয়: গোপনীয়'}
+            </span>
           </div>
         </div>
 
@@ -2088,6 +2156,8 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                 <tbody className="divide-y divide-slate-100">
                   {filteredStaffRows.map((row) => {
                     const isSelected = inspectedStaffRow?.staff.id === row.staff.id;
+                    const canSeeThisRowSalary =
+                      canViewAllSalaries || row.staff.id === session.accountId;
                     return (
                       <tr
                         key={row.staff.id}
@@ -2155,20 +2225,43 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                         </td>
 
                         <td className="py-2.5 px-2.5 text-right font-semibold text-slate-700 whitespace-nowrap">
-                          ৳{toBengaliNumber(row.payroll.baseMonthlySalary)}
+                          {canSeeThisRowSalary ? (
+                            <span>
+                              ৳{toBengaliNumber(row.payroll.baseMonthlySalary)}
+                              {row.payroll.baseMonthlySalary === 0 && (
+                                <span className="block text-[10px] font-medium text-amber-700">
+                                  অনির্ধারিত
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-slate-400 font-medium text-[11px]">
+                              <Lock className="w-3 h-3" /> গোপনীয়
+                            </span>
+                          )}
                         </td>
 
                         <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
-                          <div className="text-rose-700">
-                            -৳{toBengaliNumber(row.payroll.absentDeduction)}
-                          </div>
-                          <div className="text-emerald-700">
-                            +৳{toBengaliNumber(row.payroll.overtimeBonus)}
-                          </div>
+                          {canSeeThisRowSalary ? (
+                            <>
+                              <div className="text-rose-700">
+                                -৳{toBengaliNumber(row.payroll.absentDeduction)}
+                              </div>
+                              <div className="text-emerald-700">
+                                +৳{toBengaliNumber(row.payroll.overtimeBonus)}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">গোপনীয়</span>
+                          )}
                         </td>
 
                         <td className="py-2.5 px-3 text-right font-bold text-[#0F1E3D] whitespace-nowrap">
-                          ৳{toBengaliNumber(row.payroll.estimatedNetSalary)}
+                          {canSeeThisRowSalary ? (
+                            `৳${toBengaliNumber(row.payroll.estimatedNetSalary)}`
+                          ) : (
+                            <span className="text-slate-400 font-medium text-[11px]">গোপনীয়</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2187,73 +2280,138 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
                 <span className="text-[11px] font-mono text-slate-500">{selectedMonthIso}</span>
               </div>
 
-              {inspectedStaffRow ? (
-                <div className="space-y-3 text-xs">
-                  <div className="pb-2 border-b border-slate-200">
-                    <div className="font-bold text-slate-900 text-sm">
-                      {inspectedStaffRow.staff.nameBn}
+              {inspectedStaffRow ? (() => {
+                const canSeeInspectedSalary =
+                  canViewAllSalaries || inspectedStaffRow.staff.id === session.accountId;
+                return (
+                  <div className="space-y-3 text-xs">
+                    <div className="pb-2 border-b border-slate-200">
+                      <div className="font-bold text-slate-900 text-sm">
+                        {inspectedStaffRow.staff.nameBn}
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        {inspectedStaffRow.staff.role === 'employee' ? 'এমপ্লয়ী' : 'অফিসিয়াল'} ({inspectedStaffRow.normalizedDesignation}) · দৈনিক নির্ধারিত শিফট:{' '}
+                        <strong>{toBengaliNumber(inspectedStaffRow.payroll.dailyShiftHours)} ঘণ্টা</strong>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                      {inspectedStaffRow.staff.role === 'employee' ? 'এমপ্লয়ী' : 'অফিসিয়াল'} ({inspectedStaffRow.normalizedDesignation}) · দৈনিক নির্ধারিত শিফট:{' '}
-                      <strong>{toBengaliNumber(inspectedStaffRow.payroll.dailyShiftHours)} ঘণ্টা</strong>
-                    </div>
-                  </div>
 
-                  <div className="space-y-2 text-slate-700">
-                    <div className="flex items-center justify-between">
-                      <span>১. নির্ধারিত মাসিক মূল বেতন</span>
-                      <strong className="text-slate-900">
-                        ৳{toBengaliNumber(inspectedStaffRow.payroll.baseMonthlySalary)}
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>
-                        ২. মাসের কার্যদিবস (সাপ্তাহিক ও সরকারি ছুটি বাদে)
-                      </span>
-                      <strong>
-                        {toBengaliNumber(inspectedStaffRow.payroll.totalMonthlyWorkingDays)} দিন
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>৩. দৈনিক বেতনের হার (মূল ÷ কার্যদিবস)</span>
-                      <strong>
-                        ৳{toBengaliNumber(Math.round(inspectedStaffRow.payroll.perDaySalary))}/দিন
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>
-                        ৪. অনুপস্থিতি কর্তন ({toBengaliNumber(inspectedStaffRow.payroll.absentDays)} দিন × হার)
-                      </span>
-                      <strong className="text-rose-700">
-                        -৳{toBengaliNumber(inspectedStaffRow.payroll.absentDeduction)}
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>
-                        ৫. ওভারটাইম ({formatWorkedDurationBn(inspectedStaffRow.payroll.overtimeMinutes)} × ৳
-                        {toBengaliNumber(inspectedStaffRow.payroll.overtimeHourlyRate)}/ঘণ্টা)
-                      </span>
-                      <strong className="text-emerald-700">
-                        +৳{toBengaliNumber(inspectedStaffRow.payroll.overtimeBonus)}
-                      </strong>
-                    </div>
-                  </div>
+                    {canSeeInspectedSalary ? (
+                      <>
+                        <div className="space-y-2 text-slate-700">
+                          <div className="flex items-center justify-between">
+                            <span>১. নির্ধারিত মাসিক মূল বেতন</span>
+                            <strong className="text-slate-900">
+                              ৳{toBengaliNumber(inspectedStaffRow.payroll.baseMonthlySalary)}
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span>
+                              ২. মাসের কার্যদিবস (সাপ্তাহিক ও সরকারি ছুটি বাদে)
+                            </span>
+                            <strong>
+                              {toBengaliNumber(inspectedStaffRow.payroll.totalMonthlyWorkingDays)} দিন
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span>৩. দৈনিক বেতনের হার (মূল ÷ কার্যদিবস)</span>
+                            <strong>
+                              ৳{toBengaliNumber(Math.round(inspectedStaffRow.payroll.perDaySalary))}/দিন
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span>
+                              ৪. অনুপস্থিতি কর্তন ({toBengaliNumber(inspectedStaffRow.payroll.absentDays)} দিন × হার)
+                            </span>
+                            <strong className="text-rose-700">
+                              -৳{toBengaliNumber(inspectedStaffRow.payroll.absentDeduction)}
+                            </strong>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span>
+                              ৫. ওভারটাইম ({formatWorkedDurationBn(inspectedStaffRow.payroll.overtimeMinutes)} × ৳
+                              {toBengaliNumber(inspectedStaffRow.payroll.overtimeHourlyRate)}/ঘণ্টা)
+                            </span>
+                            <strong className="text-emerald-700">
+                              +৳{toBengaliNumber(inspectedStaffRow.payroll.overtimeBonus)}
+                            </strong>
+                          </div>
+                        </div>
 
-                  <div className="p-3 rounded-lg bg-[#0F1E3D] text-white flex items-center justify-between">
-                    <span className="font-semibold">চূড়ান্ত প্রাক্কলিত নিট বেতন</span>
-                    <strong className="text-base text-amber-300">
-                      ৳{toBengaliNumber(inspectedStaffRow.payroll.estimatedNetSalary)}
-                    </strong>
-                  </div>
+                        <div className="p-3 rounded-lg bg-[#0F1E3D] text-white flex items-center justify-between">
+                          <span className="font-semibold">চূড়ান্ত প্রাক্কলিত নিট বেতন</span>
+                          <strong className="text-base text-amber-300">
+                            ৳{toBengaliNumber(inspectedStaffRow.payroll.estimatedNetSalary)}
+                          </strong>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="p-4 rounded-lg border border-slate-200 bg-white text-center space-y-1.5">
+                        <Lock className="w-5 h-5 text-slate-400 mx-auto" />
+                        <div className="font-bold text-slate-700">বেতনের তথ্য গোপনীয়</div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          প্রত্যেক কর্মচারী শুধুমাত্র নিজের বেতন দেখতে পারবেন। অন্য কারো বেতন দেখার বা পরিবর্তনের অনুমতি কেবল প্রিন্সিপাল ও ডেভেলপারের রয়েছে।
+                        </p>
+                      </div>
+                    )}
 
-                  <div className="text-[11px] text-slate-600 leading-relaxed pt-1">
-                    <strong>হিসাবের নিয়ম:</strong> অনুমোদিত ছুটি ({toBengaliNumber(inspectedStaffRow.payroll.approvedLeaveDays)} দিন) ও সরকারি ছুটিতে বেতন কাটা হয় না। নির্ধারিত শিফট ঘণ্টার বেশি বা ছুটির দিনে কাজ করলে স্বয়ংক্রিয়ভাবে ওভারটাইম যোগ হয়।
-                    {investorCount > 0
-                      ? ` (বিনিয়োগকারী ${toBengaliNumber(investorCount)} জন শিক্ষা উদ্যোক্তা মাসিক বেতনভুক্ত তালিকার বাইরে রাখা হয়েছে।)`
-                      : ''}
+                    {canEditSalaries && (
+                      <div className="p-3 rounded-lg border border-indigo-200 bg-indigo-50/70 space-y-2.5">
+                        <div className="font-bold text-indigo-950 text-[11px] flex items-center gap-1.5">
+                          <PenTool className="w-3.5 h-3.5 text-indigo-700" />
+                          <span>বেতন ও ওভারটাইম ইনপুট / সম্পাদনা</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1">
+                            <span className="block text-[10px] font-semibold text-slate-700">
+                              মাসিক মূল বেতন (৳)
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={salaryInputVal}
+                              onChange={(e) => setSalaryInputVal(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-slate-900"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="block text-[10px] font-semibold text-slate-700">
+                              ওটি হার (৳/ঘণ্টা)
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={otRateInputVal}
+                              onChange={(e) => setOtRateInputVal(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-slate-900"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={salarySaveBusy}
+                          onClick={handleSaveInlineSalary}
+                          className="w-full py-2 px-3 rounded-lg bg-[#0F1E3D] hover:bg-[#1a2f59] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{salarySaveBusy ? 'সংরক্ষণ হচ্ছে...' : 'বেতন সংরক্ষণ করুন'}</span>
+                        </button>
+                        {salarySaveNotice && (
+                          <div className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1.5">
+                            {salarySaveNotice}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="text-[11px] text-slate-600 leading-relaxed pt-1">
+                      <strong>হিসাবের নিয়ম:</strong> অনুমোদিত ছুটি ({toBengaliNumber(inspectedStaffRow.payroll.approvedLeaveDays)} দিন) ও সরকারি ছুটিতে বেতন কাটা হয় না। নির্ধারিত শিফট ঘণ্টার বেশি বা ছুটির দিনে কাজ করলে স্বয়ংক্রিয়ভাবে ওভারটাইম যোগ হয়।
+                      {investorCount > 0
+                        ? ` (বিনিয়োগকারী ${toBengaliNumber(investorCount)} জন শিক্ষা উদ্যোক্তা মাসিক বেতনভুক্ত তালিকার বাইরে রাখা হয়েছে।)`
+                        : ''}
+                    </div>
                   </div>
-                </div>
-              ) : (
+                );
+              })() : (
                 <p className="text-xs text-slate-500">কোনো বেতনভুক্ত এমপ্লয়ী পাওয়া যায়নি।</p>
               )}
             </div>
@@ -2894,9 +3052,9 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             designationBn: normalizeStaffDesignation(reviewingCertReq.requestedByDesignationBn),
             phone: '',
             password: '',
-            baseMonthlySalary: 14000,
+            baseMonthlySalary: 0,
             dailyShiftHours: 7,
-            overtimeHourlyRate: 150,
+            overtimeHourlyRate: 0,
             status: 'active',
             createdAt: reviewingCertReq.createdAt,
             updatedAt: reviewingCertReq.updatedAt,

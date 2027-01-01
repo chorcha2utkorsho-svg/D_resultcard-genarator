@@ -238,6 +238,35 @@ function isDeveloperConfirmLockedForRequest(
   };
 }
 
+function isSalaryAdminAccountServer(acc: any): boolean {
+  if (!acc) return false;
+  return Boolean(isDeveloperOfficialAccount(acc) || isPrincipalAccount(acc));
+}
+
+function redactStaffSalariesForRequest(
+  req: express.Request,
+  staffAccounts: any[]
+): any[] {
+  if (!Array.isArray(staffAccounts)) return [];
+  const caller = getAuthenticatedStaffAccountServer(req, staffAccounts);
+  if (caller && isSalaryAdminAccountServer(caller)) {
+    return staffAccounts;
+  }
+  const callerId = caller?.id || '';
+  return staffAccounts.map((acc: any) => {
+    if (!acc || typeof acc !== 'object') return acc;
+    if (callerId && acc.id === callerId) {
+      return acc;
+    }
+    const {
+      baseMonthlySalary: _omitSalary,
+      overtimeHourlyRate: _omitOt,
+      ...rest
+    } = acc;
+    return rest;
+  });
+}
+
 // In-memory cache for fast response and concurrency safety
 let memoryDb: any = null;
 
@@ -1569,7 +1598,7 @@ async function startServer() {
   });
 
   // GET complete school database
-  app.get('/api/school-data', (_req, res) => {
+  app.get('/api/school-data', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -1587,10 +1616,17 @@ async function startServer() {
         _sessionSecret: _omittedSecret,
         ...publicDbSnapshot
       } = memoryDb;
+      const safeStaff = redactStaffSalariesForRequest(
+        req,
+        Array.isArray(publicDbSnapshot.staffAccounts) ? publicDbSnapshot.staffAccounts : []
+      );
       return res.json({
         success: true,
         exists: true,
-        data: publicDbSnapshot,
+        data: {
+          ...publicDbSnapshot,
+          staffAccounts: safeStaff,
+        },
         lastUpdated: memoryDb._lastUpdated || null,
       });
     }
@@ -1792,6 +1828,7 @@ async function startServer() {
 
       const existingStaffAccounts = Array.isArray(memoryDb?.staffAccounts) ? memoryDb.staffAccounts : [];
       const incomingStaffAccounts = Array.isArray(incoming.staffAccounts) ? incoming.staffAccounts : [];
+      const callerCanEditSalaries = Boolean(callerAccount && isSalaryAdminAccountServer(callerAccount));
       const combinedStaffMap = new Map<string, any>();
       for (const prevAcc of existingStaffAccounts) {
         if (prevAcc && prevAcc.id) combinedStaffMap.set(prevAcc.id, prevAcc);
@@ -1799,9 +1836,18 @@ async function startServer() {
       for (const incAcc of incomingStaffAccounts) {
         if (!incAcc || !incAcc.id) continue;
         const prevAcc = combinedStaffMap.get(incAcc.id);
+        const safeIncoming = callerCanEditSalaries
+          ? incAcc
+          : {
+              ...incAcc,
+              baseMonthlySalary:
+                typeof prevAcc?.baseMonthlySalary === 'number' ? prevAcc.baseMonthlySalary : 0,
+              overtimeHourlyRate:
+                typeof prevAcc?.overtimeHourlyRate === 'number' ? prevAcc.overtimeHourlyRate : 0,
+            };
         combinedStaffMap.set(
           incAcc.id,
-          prevAcc ? mergeStaffProfileFields(prevAcc, incAcc) : incAcc
+          prevAcc ? mergeStaffProfileFields(prevAcc, safeIncoming) : safeIncoming
         );
       }
       const mergedStaffAccounts = mergeCanonicalStaffRoster(
@@ -5614,7 +5660,7 @@ async function startServer() {
   });
 
   // GET Staff accounts, staff attendance, leaves, activities & pending admission requests
-  app.get('/api/staff/overview', (_req, res) => {
+  app.get('/api/staff/overview', (req, res) => {
     try {
       if (!memoryDb) loadDatabaseFromFile();
       const existingRaw: any[] = Array.isArray(memoryDb?.staffAccounts) ? memoryDb.staffAccounts : [];
@@ -5632,6 +5678,7 @@ async function startServer() {
       const admissionRequests: any[] = Array.isArray(memoryDb?.admissionRequests) ? memoryDb.admissionRequests : [];
       const summary = computeStaffAttendanceSummary(accounts, staffAttendance);
       const schoolInfoObj = memoryDb?.schoolInfo && typeof memoryDb.schoolInfo === 'object' ? memoryDb.schoolInfo : {};
+      const visibleAccounts = redactStaffSalariesForRequest(req, accounts);
       return res.json({
         success: true,
         alwaysLockDevices: schoolInfoObj.alwaysLockDevices !== false,
@@ -5641,7 +5688,7 @@ async function startServer() {
         gateScannerDelegationUpdatedAt: schoolInfoObj.gateScannerDelegationUpdatedAt || '',
         gateScannerDelegationUpdatedBy: schoolInfoObj.gateScannerDelegationUpdatedBy || '',
         gateScannerDelegationNote: schoolInfoObj.gateScannerDelegationNote || '',
-        staffAccounts: accounts,
+        staffAccounts: visibleAccounts,
         staffAttendance,
         staffLeaves,
         staffRequisitions,
@@ -8174,7 +8221,18 @@ async function startServer() {
       if (type === 'upsert_staff') {
         const idx = accounts.findIndex((a: any) => a.id === payload?.id);
         const existing = idx !== -1 ? accounts[idx] : {};
-        const mergedInput = mergeStaffProfileFields(existing, payload || {});
+        const callerAcc = getAuthenticatedStaffAccountServer(req, accounts);
+        const callerCanEditSalary = Boolean(callerAcc && isSalaryAdminAccountServer(callerAcc));
+        const sanitizedIncomingPayload = callerCanEditSalary
+          ? (payload || {})
+          : {
+              ...(payload || {}),
+              baseMonthlySalary:
+                typeof existing?.baseMonthlySalary === 'number' ? existing.baseMonthlySalary : 0,
+              overtimeHourlyRate:
+                typeof existing?.overtimeHourlyRate === 'number' ? existing.overtimeHourlyRate : 0,
+            };
+        const mergedInput = mergeStaffProfileFields(existing, sanitizedIncomingPayload);
         const normalizedDes = normalizeStaffDesignation(mergedInput.designationBn);
         const desMeta = getDesignationMeta(normalizedDes);
         const enrichedPayload = {
@@ -8185,6 +8243,12 @@ async function startServer() {
           unlockEpoch: Number.isFinite(Number(mergedInput.unlockEpoch))
             ? Number(mergedInput.unlockEpoch)
             : 0,
+          ...(typeof sanitizedIncomingPayload?.baseMonthlySalary === 'number'
+            ? { baseMonthlySalary: Math.max(0, Math.round(sanitizedIncomingPayload.baseMonthlySalary)) }
+            : { baseMonthlySalary: typeof existing?.baseMonthlySalary === 'number' ? existing.baseMonthlySalary : 0 }),
+          ...(typeof sanitizedIncomingPayload?.overtimeHourlyRate === 'number'
+            ? { overtimeHourlyRate: Math.max(0, Math.round(sanitizedIncomingPayload.overtimeHourlyRate)) }
+            : { overtimeHourlyRate: typeof existing?.overtimeHourlyRate === 'number' ? existing.overtimeHourlyRate : 0 }),
           ...(typeof payload?.isAlsoTeacher === 'boolean' ? { isAlsoTeacher: payload.isAlsoTeacher } : {}),
           ...(typeof payload?.isExpatInvestor === 'boolean' ? { isExpatInvestor: payload.isExpatInvestor } : {}),
           ...(payload?.profitSharePct !== undefined && Number.isFinite(Number(payload.profitSharePct))
@@ -8198,7 +8262,10 @@ async function startServer() {
           ? accounts.map((a: any, i: number) => (i === idx ? enrichedPayload : a))
           : [...accounts, enrichedPayload];
         saveDatabaseToFile({ ...(memoryDb || {}), staffAccounts: nextAccounts, _lastUpdated: new Date().toISOString() });
-        return res.json({ success: true, staffAccounts: nextAccounts });
+        return res.json({
+          success: true,
+          staffAccounts: redactStaffSalariesForRequest(req, nextAccounts),
+        });
       }
 
       if (type === 'delete_staff') {

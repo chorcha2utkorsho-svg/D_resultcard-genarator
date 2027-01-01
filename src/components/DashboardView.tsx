@@ -56,6 +56,7 @@ import {
   ClipboardCheck,
   FileText,
   ScrollText,
+  Wallet,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { SchoolSocialLinks } from './SchoolSocialLinks';
@@ -77,6 +78,10 @@ import {
   DashboardSectionHeader,
   RoleDashboardCard,
 } from './DashboardRoleCard';
+import {
+  RoutineClassTarget,
+  TeacherRoutineReminderCard,
+} from './TeacherRoutineReminderCard';
 import { toBengaliNumber } from '../utils/bengali';
 import {
   MASTER_CLASS_ROUTINE,
@@ -94,6 +99,7 @@ import {
   STAFF_DESIGNATIONS,
   computeStaffWorkedMinutes,
   formatWorkedDurationBn,
+  getDesignationMeta,
   getDesignationOrder,
   getDhakaTodayIso,
   normalizeStaffDesignation,
@@ -112,6 +118,7 @@ export type DevPreviewMode =
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
   onOpenSettings: () => void;
+  onOpenClassroomTarget?: (target: RoutineClassTarget) => void;
   reviewerNameBn?: string;
   onSelectPreview?: (mode: DevPreviewMode, targetId?: string) => void;
 }
@@ -166,6 +173,7 @@ function formatShortTimeBn(timestampIso?: string, serverTimestamp?: number): str
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onOpenSettings,
+  onOpenClassroomTarget,
   reviewerNameBn = 'প্রিন্সিপাল',
   onSelectPreview,
 }) => {
@@ -249,6 +257,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<
     'all' | 'reports' | 'management' | 'academic' | 'profile'
   >('all');
+  const [showAllSalariesTable, setShowAllSalariesTable] = useState(false);
 
   const mountedAtRef = useRef<number>(Date.now());
   const spokenEventIdRef = useRef<string | null>(null);
@@ -1270,109 +1279,157 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         />
       </div>
 
-      {/* Developer's Own Teacher & ICT Classes Workspace */}
+      {/* Developer's Own Teacher & ICT Classes Workspace with Live Reminders & 66-Day Books */}
+      <div className="space-y-2.5">
+        <TeacherRoutineReminderCard
+          teacherName="প্রিন্স_আকাশমেলা"
+          variant="dark"
+          onOpenClassPlan={(target) => {
+            if (onOpenClassroomTarget) onOpenClassroomTarget(target);
+            else onNavigate('classroom_lesson_hub');
+          }}
+          onOpenLifeReadiness={() => {
+            if (onOpenClassroomTarget) {
+              onOpenClassroomTarget({
+                classId: 'class_6',
+                subjectBn: 'Com + ICT + কৃষি',
+                tab: 'life_readiness',
+              });
+            } else {
+              onNavigate('classroom_lesson_hub');
+            }
+          }}
+          onOpenFullRoutine={() => onNavigate('class_routine')}
+        />
+        <div className="bg-[#0B3235] rounded-2xl p-3 border border-teal-800/60 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+          {[
+            { label: 'ক্লাস রুটিন', icon: CalendarDays, onClick: () => onNavigate('class_routine') },
+            { label: 'রেডি বই ও প্ল্যান', icon: ClipboardCheck, onClick: () => onNavigate('classroom_lesson_hub') },
+            { label: 'হাজিরা', icon: CalendarCheck, onClick: () => onNavigate('attendance') },
+            { label: 'মার্ক এন্ট্রি', icon: FileCheck2, onClick: () => onNavigate('marks_entry') },
+            { label: 'সিলেবাস', icon: BookOpen, onClick: () => onNavigate('syllabus') },
+            { label: 'প্রশ্নপত্র', icon: HelpCircle, onClick: () => onNavigate('question_papers') },
+            { label: 'ক্লাস নোট', icon: FileText, onClick: () => onNavigate('notes') },
+            { label: 'লাইব্রেরি', icon: Library, onClick: () => onNavigate('digital_library') },
+          ].map((tool) => {
+            const Icon = tool.icon;
+            return (
+              <button
+                key={tool.label}
+                type="button"
+                onClick={tool.onClick}
+                className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+              >
+                <Icon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>{tool.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Developer Full Employee Salary Overview */}
       {(() => {
-        const myIctClasses = ROUTINE_PERIODS.filter((p) => !p.isBreak && !p.isAssembly).flatMap(
-          (p) =>
-            MASTER_CLASS_ROUTINE.flatMap((row) => {
-              const cell = row.slots[p.periodNo];
-              if (!cell || !doesRoutineCellMatchTeacher(cell.teacherBn, 'প্রিন্স_আকাশমেলা')) {
-                return [];
-              }
-              return [
-                {
-                  periodNo: p.periodNo,
-                  labelBn: p.labelBn,
-                  timeBn: p.timeBn,
-                  classNameBn: row.classNameBn,
-                  subjectBn: cell.subjectBn,
-                },
-              ];
-            })
+        const salariedStaff = staffAccounts
+          .filter((st) => getDesignationMeta(st.designationBn).key !== 'education_entrepreneur')
+          .sort(
+            (a, b) =>
+              getDesignationOrder(normalizeStaffDesignation(a.designationBn)) -
+                getDesignationOrder(normalizeStaffDesignation(b.designationBn)) ||
+              a.nameBn.localeCompare(b.nameBn, 'bn')
+          );
+        const setCount = salariedStaff.filter((s) => (Number(s.baseMonthlySalary) || 0) > 0).length;
+        const zeroCount = salariedStaff.length - setCount;
+        const totalBaseMonthly = salariedStaff.reduce(
+          (sum, s) => sum + (Number(s.baseMonthlySalary) || 0),
+          0
         );
         return (
-          <div className="bg-gradient-to-br from-[#0B3235] via-[#0F4347] to-[#135257] text-white rounded-2xl p-4 sm:p-5 border border-teal-800/60 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-amber-400/20 border border-amber-300/40 text-amber-200">
-                    শিক্ষক ও আইসিটি মডিউল
-                  </span>
-                  <span className="text-[11px] text-teal-100/90 tabular-nums">
-                    নির্ধারিত ক্লাস: {toBengaliNumber(myIctClasses.length)}টি
-                  </span>
+          <div className="bg-white border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
                 </div>
-                <h2 className="text-base sm:text-lg font-serif font-bold">
-                  আমার আইসিটি ও শিক্ষক কার্যক্রম (প্রিন্স_আকাশমেলা)
-                </h2>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                    এমপ্লয়ী বেতন তদারকি (ডেভেলপার ভিউ)
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                    বেতনভুক্ত স্টাফ: <strong>{toBengaliNumber(salariedStaff.length)} জন</strong> · নির্ধারিত:{' '}
+                    <strong className="text-emerald-700">{toBengaliNumber(setCount)} জন</strong> · অনির্ধারিত (৳০):{' '}
+                    <strong className="text-amber-700">{toBengaliNumber(zeroCount)} জন</strong> · মোট মূল বেতন:{' '}
+                    <strong className="text-[#0F1E3D]">৳{toBengaliNumber(totalBaseMonthly)}</strong>
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onNavigate('class_routine')}
-                  className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                  onClick={() => setShowAllSalariesTable((prev) => !prev)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <CalendarDays className="w-3.5 h-3.5 text-amber-300" />
-                  <span>পূর্ণ রুটিন</span>
+                  {showAllSalariesTable ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" /> সংক্ষিপ্ত করুন
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" /> সবাই দেখুন
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate('classroom_lesson_hub')}
-                  className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                  onClick={() => onNavigate('staff_management')}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F1E3D] hover:bg-[#1a2f59] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <ClipboardCheck className="w-3.5 h-3.5" />
-                  <span>লেসন প্ল্যান ও ক্লাসরুম</span>
+                  <Settings className="w-3.5 h-3.5" /> বেতন ব্যবস্থাপনা
                 </button>
               </div>
             </div>
 
-            {/* Live Assigned ICT / Teacher Periods from Master Routine */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {myIctClasses.map((cls, i) => (
-                <button
-                  key={`${cls.periodNo}_${cls.classNameBn}_${i}`}
-                  type="button"
-                  onClick={() => onNavigate('classroom_lesson_hub')}
-                  className="text-left rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 p-2.5 transition cursor-pointer space-y-0.5"
-                >
-                  <div className="flex items-center justify-between gap-1 text-[10px] text-amber-200 font-bold tabular-nums">
-                    <span>{cls.labelBn} পিরিয়ড</span>
-                    <span>{cls.timeBn.split('–')[0]}</span>
-                  </div>
-                  <div className="text-xs font-bold text-white leading-tight">
-                    {cls.classNameBn} শ্রেণি
-                  </div>
-                  <div className="text-[10.5px] text-teal-100 truncate">{cls.subjectBn}</div>
-                </button>
-              ))}
-            </div>
-
-            {/* Direct Teacher Function Buttons */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 pt-2 border-t border-white/15">
-              {[
-                { label: 'ক্লাস রুটিন', icon: CalendarDays, onClick: () => onNavigate('class_routine') },
-                { label: 'লেসন প্ল্যান', icon: ClipboardCheck, onClick: () => onNavigate('classroom_lesson_hub') },
-                { label: 'হাজিরা', icon: CalendarCheck, onClick: () => onNavigate('attendance') },
-                { label: 'মার্ক এন্ট্রি', icon: FileCheck2, onClick: () => onNavigate('marks_entry') },
-                { label: 'সিলেবাস', icon: BookOpen, onClick: () => onNavigate('syllabus') },
-                { label: 'প্রশ্নপত্র', icon: HelpCircle, onClick: () => onNavigate('question_papers') },
-                { label: 'ক্লাস নোট', icon: FileText, onClick: () => onNavigate('notes') },
-                { label: 'লাইব্রেরি', icon: Library, onClick: () => onNavigate('digital_library') },
-              ].map((tool) => {
-                const Icon = tool.icon;
-                return (
-                  <button
-                    key={tool.label}
-                    type="button"
-                    onClick={tool.onClick}
-                    className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap"
-                  >
-                    <Icon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>{tool.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {showAllSalariesTable && (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-xs text-left border-collapse tabular-nums">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                      <th className="py-2 px-3">নাম ও আইডি</th>
+                      <th className="py-2 px-3">পদবি</th>
+                      <th className="py-2 px-3 text-right">মূল বেতন</th>
+                      <th className="py-2 px-3 text-right">OT রেট</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {salariedStaff.map((st) => {
+                      const base = Number(st.baseMonthlySalary) || 0;
+                      const ot = Number(st.overtimeHourlyRate) || 0;
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50/70">
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-slate-900">{st.nameBn}</div>
+                            <div className="text-[10px] font-mono text-slate-500">{st.staffCode}</div>
+                          </td>
+                          <td className="py-2 px-3 text-slate-700">
+                            {normalizeStaffDesignation(st.designationBn)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-bold whitespace-nowrap">
+                            {base > 0 ? (
+                              <span className="text-emerald-800">৳{toBengaliNumber(base)}</span>
+                            ) : (
+                              <span className="text-amber-700">৳০ (অনির্ধারিত)</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right text-slate-700 whitespace-nowrap">
+                            ৳{toBengaliNumber(ot)}/ঘণ্টা
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         );
       })()}

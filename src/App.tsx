@@ -247,6 +247,23 @@ function MainContent() {
   });
 
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [classroomTarget, setClassroomTarget] = useState<{
+    classId?: string;
+    subjectBn?: string;
+    tab?: 'books_sprint' | 'lesson_plans' | 'life_readiness';
+  } | null>(null);
+  const handleOpenClassroomTarget = (target: {
+    classId: string;
+    subjectBn: string;
+    tab?: 'books_sprint' | 'lesson_plans' | 'life_readiness';
+  }) => {
+    setClassroomTarget({
+      classId: target.classId,
+      subjectBn: target.subjectBn,
+      tab: target.tab || 'books_sprint',
+    });
+    setCurrentTab('classroom_lesson_hub');
+  };
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [unlockPromptNonce, setUnlockPromptNonce] = useState<number>(0);
 
@@ -2050,6 +2067,7 @@ function MainContent() {
               <EmployeeDashboardView
                 session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
+                onOpenClassroomTarget={handleOpenClassroomTarget}
                 isDeviceLocked={effectiveIsDeviceLocked}
                 onLogout={isPreviewingRole ? () => handleSelectDevPreview('developer') : handleLogout}
                 onRequestOfficeUnlock={() => setUnlockPromptNonce((n) => n + 1)}
@@ -2101,6 +2119,9 @@ function MainContent() {
                 session={effectiveSession}
                 onBack={() => setCurrentTab('dashboard')}
                 isPreviewMode={isPreviewingRole}
+                initialTab={classroomTarget?.tab || 'books_sprint'}
+                initialClassId={classroomTarget?.classId}
+                initialSubjectBn={classroomTarget?.subjectBn}
               />
             )}
             {currentTab === 'class_routine' && (
@@ -2318,6 +2339,7 @@ function MainContent() {
               ) : isDeveloperOfficial ? (
                 <DashboardView
                   onNavigate={(tab) => setCurrentTab(tab)}
+                  onOpenClassroomTarget={handleOpenClassroomTarget}
                   onOpenSettings={() => setIsSettingsOpen(true)}
                   onSelectPreview={isTrueDeveloper ? handleSelectDevPreview : undefined}
                   reviewerNameBn={
@@ -2351,6 +2373,7 @@ function MainContent() {
               <CategoryStaffDashboardView
                 session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
+                onOpenClassroomTarget={handleOpenClassroomTarget}
               />
             )}
             {currentTab === 'my_children' && effectiveLinkedChildren.length > 0 && (
@@ -2405,7 +2428,11 @@ function MainContent() {
               </div>
             )}
             {currentTab === 'staff_management' && (
-              <StaffManagementView canApproveLeaves={isEffectivePrincipal} />
+              <StaffManagementView
+                canApproveLeaves={isEffectivePrincipal}
+                canViewAllSalaries={isEffectivePrincipal || isDeveloperOfficial}
+                canEditSalaries={isEffectivePrincipal || isDeveloperOfficial}
+              />
             )}
             {currentTab === 'staff_profiles' && (
               <StaffProfileDirectoryView
@@ -2463,6 +2490,9 @@ function MainContent() {
                 session={effectiveSession}
                 onBack={() => setCurrentTab('dashboard')}
                 isPreviewMode={isPreviewingRole}
+                initialTab={classroomTarget?.tab || 'books_sprint'}
+                initialClassId={classroomTarget?.classId}
+                initialSubjectBn={classroomTarget?.subjectBn}
               />
             )}
             {currentTab === 'class_routine' && (

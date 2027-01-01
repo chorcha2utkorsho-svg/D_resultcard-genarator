@@ -6931,7 +6931,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const refreshStaffOverview = useCallback(async () => {
-    const res = await safeFetchJson('/api/staff/overview');
+    const res = await safeFetchJson('/api/staff/overview', {
+      headers: getStaffOrOfficialAuthHeaders(),
+    });
     if (res.reachable && res.ok && res.data?.success) {
       if (Array.isArray(res.data.staffAccounts)) {
         const merged = mergeCanonicalStaffRoster(res.data.staffAccounts);
@@ -8471,6 +8473,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const res = await fetch('/api/school-data', {
           credentials: 'same-origin',
           cache: 'no-store',
+          headers: getStaffOrOfficialAuthHeaders(),
         });
         const parsedFetch = await parseJsonApiResponse<any>(res);
         if (parsedFetch.ok && parsedFetch.data) {

@@ -4,7 +4,7 @@ import {
   TeacherLessonPlan,
   TeacherMasteryServerState,
 } from '../types/teacherMastery';
-import { getOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
+import { getStaffOrOfficialAuthHeaders, safeFetchJson } from '../utils/portalAuthFallback';
 
 const LOCAL_KEY_PLANS = 'dlikon_teacher_lesson_plans_v1';
 const LOCAL_KEY_PROGRESS = 'dlikon_teacher_classroom_progress_v1';
@@ -89,7 +89,7 @@ export async function fetchTeacherMasteryState(): Promise<{
   const localProgress = readLocalProgressMap();
 
   const res = await safeFetchJson('/api/teacher-mastery/state', {
-    headers: getOfficialAuthHeaders(),
+    headers: getStaffOrOfficialAuthHeaders(),
   });
 
   if (res.reachable && res.ok && res.data?.success) {
@@ -145,7 +145,7 @@ export async function saveTeacherLessonPlan(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getOfficialAuthHeaders(),
+      ...getStaffOrOfficialAuthHeaders(),
     },
     body: JSON.stringify({ plan: nextPlan }),
   });
@@ -174,7 +174,7 @@ export async function deleteTeacherLessonPlan(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getOfficialAuthHeaders(),
+      ...getStaffOrOfficialAuthHeaders(),
     },
     body: JSON.stringify({ planId }),
   });
@@ -215,7 +215,7 @@ export async function reviewTeacherLessonPlan(params: {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getOfficialAuthHeaders(),
+      ...getStaffOrOfficialAuthHeaders(),
     },
     body: JSON.stringify({
       planId: params.planId,
@@ -253,7 +253,7 @@ export async function saveTeacherClassroomProgress(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...getOfficialAuthHeaders(),
+      ...getStaffOrOfficialAuthHeaders(),
     },
     body: JSON.stringify({ progress: nextProgress }),
   });

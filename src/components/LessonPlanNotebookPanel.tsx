@@ -39,6 +39,8 @@ interface LessonPlanNotebookPanelProps {
   isOfficial: boolean;
   preselectedStrategyId?: string | null;
   onClearPreselectedStrategy?: () => void;
+  prefilledDraft?: TeacherLessonPlan | null;
+  onClearPrefilledDraft?: () => void;
   onSavePlan: (plan: TeacherLessonPlan) => Promise<void>;
   onDeletePlan: (planId: string) => Promise<void>;
   onReviewPlan: (planId: string, status: LessonPlanReviewStatus, feedbackBn: string) => Promise<void>;
@@ -67,6 +69,8 @@ export const LessonPlanNotebookPanel: React.FC<LessonPlanNotebookPanelProps> = (
   isOfficial,
   preselectedStrategyId,
   onClearPreselectedStrategy,
+  prefilledDraft,
+  onClearPrefilledDraft,
   onSavePlan,
   onDeletePlan,
   onReviewPlan,
@@ -135,6 +139,15 @@ export const LessonPlanNotebookPanel: React.FC<LessonPlanNotebookPanelProps> = (
       onClearPreselectedStrategy?.();
     }
   }, [preselectedStrategyId]);
+
+  // Receive ready-made 15-min core + activity draft from 66-day sprint or Life Readiness tab
+  React.useEffect(() => {
+    if (prefilledDraft) {
+      setDraft(prefilledDraft);
+      setMode('form');
+      onClearPrefilledDraft?.();
+    }
+  }, [prefilledDraft]);
 
   const teacherOptions = useMemo(() => {
     const map = new Map<string, string>();

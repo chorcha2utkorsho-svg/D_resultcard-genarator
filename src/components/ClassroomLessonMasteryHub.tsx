@@ -42,21 +42,33 @@ import { toBengaliNumber } from '../utils/bengali';
 import { getDhakaTodayIso } from '../utils/staffDesignations';
 import { LessonPlanNotebookPanel } from './LessonPlanNotebookPanel';
 import { ClassroomTimerWidget } from './ClassroomTimerWidget';
+import { RoutineBooksAndSprintPanel } from './RoutineBooksAndSprintPanel';
+import { LifeReadinessCurriculumPanel } from './LifeReadinessCurriculumPanel';
 
-type HubTab = 'lesson_plans' | 'playbook' | 'rescue_timer' | 'team_progress';
+type HubTab =
+  | 'books_sprint'
+  | 'lesson_plans'
+  | 'life_readiness'
+  | 'playbook'
+  | 'rescue_timer'
+  | 'team_progress';
 
 interface ClassroomLessonMasteryHubProps {
   session: PortalAuthSession;
   onBack?: () => void;
   isPreviewMode?: boolean;
   initialTab?: HubTab;
+  initialClassId?: string;
+  initialSubjectBn?: string;
 }
 
 export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps> = ({
   session,
   onBack,
   isPreviewMode = false,
-  initialTab = 'lesson_plans',
+  initialTab = 'books_sprint',
+  initialClassId,
+  initialSubjectBn,
 }) => {
   const { schoolInfo, classes, staffAccounts } = useSchool();
   const isOfficial = session.role === 'official';
@@ -71,6 +83,17 @@ export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps>
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [preselectedStrategyId, setPreselectedStrategyId] = useState<string | null>(null);
+  const [prefilledDraft, setPrefilledDraft] = useState<TeacherLessonPlan | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, initialClassId, initialSubjectBn]);
+
+  const handleSendToNotebook = (plan: TeacherLessonPlan) => {
+    setPrefilledDraft(plan);
+    setActiveTab('lesson_plans');
+    showToast('রেডি ১৫-মিনিট ক্লাস প্ল্যানটি নোটবুকে নিয়ে আসা হয়েছে — প্রয়োজনে এডিট করে সংরক্ষণ করুন।');
+  };
 
   // Playbook filters & practice log state
   const [selectedModule, setSelectedModule] = useState<ClassroomModuleKey | 'all' | 'bookmarked'>(
@@ -403,12 +426,14 @@ export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps>
         </div>
       </div>
 
-      {/* Main 4-Tab Bar */}
+      {/* Main Hub Tab Bar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-1.5 grid grid-cols-2 lg:flex lg:flex-wrap gap-1.5">
         {(
           [
+            { id: 'books_sprint', label: 'রেডি বই ও ৬৬-দিন প্ল্যান', icon: BookOpen },
             { id: 'lesson_plans', label: 'লেসন প্ল্যান নোটবুক', icon: NotebookPen },
-            { id: 'playbook', label: 'ক্লাসরুম ম্যানেজমেন্ট বই', icon: BookOpen },
+            { id: 'life_readiness', label: '৯-মাস লাইফ রেডিনেস', icon: Sparkles },
+            { id: 'playbook', label: 'ক্লাসরুম ম্যানেজমেন্ট বই', icon: Award },
             { id: 'rescue_timer', label: 'জরুরি রেসকিউ ও টাইমার', icon: Timer },
             ...(isOfficial
               ? [{ id: 'team_progress', label: 'শিক্ষকদের অগ্রগতি', icon: Users }]
@@ -441,6 +466,17 @@ export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps>
         </div>
       ) : (
         <>
+          {/* TAB 0: ROUTINE-ALIGNED READY BOOKS, 66-DAY SPRINT & 15-MIN LESSON BUILDER */}
+          {activeTab === 'books_sprint' && (
+            <RoutineBooksAndSprintPanel
+              session={session}
+              initialClassId={initialClassId}
+              initialSubjectBn={initialSubjectBn}
+              onSendToNotebook={handleSendToNotebook}
+              onOpenLifeReadiness={() => setActiveTab('life_readiness')}
+            />
+          )}
+
           {/* TAB 1: DAILY LESSON PLAN NOTEBOOK */}
           {activeTab === 'lesson_plans' && (
             <LessonPlanNotebookPanel
@@ -452,9 +488,20 @@ export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps>
               isOfficial={isOfficial}
               preselectedStrategyId={preselectedStrategyId}
               onClearPreselectedStrategy={() => setPreselectedStrategyId(null)}
+              prefilledDraft={prefilledDraft}
+              onClearPrefilledDraft={() => setPrefilledDraft(null)}
               onSavePlan={handleSavePlan}
               onDeletePlan={handleDeletePlan}
               onReviewPlan={handleReviewPlan}
+            />
+          )}
+
+          {/* TAB 1.5: 9-MONTH LIFE READINESS LEARNING (MONTHS 4–12) */}
+          {activeTab === 'life_readiness' && (
+            <LifeReadinessCurriculumPanel
+              session={session}
+              initialClassId={initialClassId}
+              onSendToNotebook={handleSendToNotebook}
             />
           )}
 

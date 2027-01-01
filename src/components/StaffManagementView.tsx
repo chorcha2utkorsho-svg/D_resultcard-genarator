@@ -39,6 +39,7 @@ import {
   getLocalStaffAccounts,
   getLocalStaffAttendance,
   getOfficialAuthHeaders,
+  getStaffOrOfficialAuthHeaders,
   safeFetchJson,
   saveLocalStaffAccounts,
 } from '../utils/portalAuthFallback';
@@ -58,10 +59,14 @@ import { StaffProfileEditorModal } from './StaffProfileEditorModal';
 
 interface StaffManagementViewProps {
   canApproveLeaves?: boolean;
+  canViewAllSalaries?: boolean;
+  canEditSalaries?: boolean;
 }
 
 export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   canApproveLeaves = false,
+  canViewAllSalaries = false,
+  canEditSalaries = false,
 }) => {
   const {
     schoolInfo,
@@ -155,7 +160,9 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   const loadOverview = async () => {
     setLoading(true);
     try {
-      const res = await safeFetchJson('/api/staff/overview');
+      const res = await safeFetchJson('/api/staff/overview', {
+        headers: getStaffOrOfficialAuthHeaders(),
+      });
       if (res.reachable && res.ok && res.data?.success) {
         const accounts = mergeCanonicalStaffRoster(res.data.staffAccounts || []);
         const att: StaffAttendanceRecord[] = res.data.staffAttendance || [];
@@ -415,23 +422,27 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
   };
 
   const saveEditPayroll = async (st: StaffAccount) => {
-    const baseMonthlySalary = Math.max(0, Number(editSalary) || 0);
-    const dailyShiftHours = Math.max(1, Number(editShiftHours) || 8);
-    const overtimeHourlyRate = Math.max(0, Number(editOtRate) || 0);
     const profitSharePct = Math.max(0, Math.min(100, Number(editProfitSharePct) || 0));
-    const updated = await updateStaffAccountConfig(st.id, {
-      baseMonthlySalary,
-      dailyShiftHours,
-      overtimeHourlyRate,
+    const patch: Partial<StaffAccount> = {
+      dailyShiftHours: Math.max(1, Number(editShiftHours) || 8),
       password: editPassword.trim() || st.password,
       isAlsoTeacher: editIsAlsoTeacher,
       isExpatInvestor: editIsExpatInvestor,
       profitSharePct,
       linkedStudentIds: editLinkedStudentIds,
-    });
+    };
+    if (canEditSalaries) {
+      patch.baseMonthlySalary = Math.max(0, Number(editSalary) || 0);
+      patch.overtimeHourlyRate = Math.max(0, Number(editOtRate) || 0);
+    }
+    const updated = await updateStaffAccountConfig(st.id, patch);
     if (updated) {
       setEditingStaffId(null);
-      showToast(`${st.nameBn}-এর বেতন, ভূমিকা ও সংযুক্ত তথ্য হালনাগাদ হয়েছে।`);
+      showToast(
+        canEditSalaries
+          ? `${st.nameBn}-এর বেতন, ভূমিকা ও সংযুক্ত তথ্য হালনাগাদ হয়েছে।`
+          : `${st.nameBn}-এর ভূমিকা ও সংযুক্ত তথ্য হালনাগাদ হয়েছে।`
+      );
     }
   };
 
@@ -1038,15 +1049,27 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
                           )}
                         </td>
                         <td className="py-3 px-3 font-semibold text-emerald-800 whitespace-nowrap">
-                          {isEditing ? (
+                          {isEditing && canEditSalaries ? (
                             <input
                               type="number"
+                              min={0}
                               value={editSalary}
                               onChange={(e) => setEditSalary(e.target.value)}
                               className="w-24 px-2 py-1 rounded border border-slate-300 text-xs"
                             />
+                          ) : canViewAllSalaries ? (
+                            <span>
+                              ৳{toBengaliNumber(salaryVal)}
+                              {salaryVal === 0 && (
+                                <span className="block text-[10px] font-medium text-amber-700">
+                                  অনির্ধারিত
+                                </span>
+                              )}
+                            </span>
                           ) : (
-                            <span>৳{toBengaliNumber(salaryVal)}</span>
+                            <span className="inline-flex items-center gap-1 text-slate-400 font-medium text-[11px]">
+                              <Lock className="w-3 h-3" /> গোপনীয়
+                            </span>
                           )}
                         </td>
                         <td className="py-3 px-2 text-slate-700 leading-snug">
@@ -1059,18 +1082,27 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
                                 title="দৈনিক শিফট ঘণ্টা"
                                 className="w-14 px-1.5 py-1 rounded border border-slate-300 text-xs"
                               />
-                              <span className="text-[11px]">ঘণ্টা /</span>
-                              <input
-                                type="number"
-                                value={editOtRate}
-                                onChange={(e) => setEditOtRate(e.target.value)}
-                                title="ওভারটাইম রেট"
-                                className="w-16 px-1.5 py-1 rounded border border-slate-300 text-xs"
-                              />
+                              <span className="text-[11px]">ঘণ্টা</span>
+                              {canEditSalaries && (
+                                <>
+                                  <span className="text-[11px]">/</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={editOtRate}
+                                    onChange={(e) => setEditOtRate(e.target.value)}
+                                    title="ওভারটাইম রেট"
+                                    className="w-16 px-1.5 py-1 rounded border border-slate-300 text-xs"
+                                  />
+                                </>
+                              )}
                             </div>
                           ) : (
                             <span>
-                              {toBengaliNumber(shiftVal)} ঘণ্টা · OT ৳{toBengaliNumber(otRateVal)}/ঘণ্টা
+                              {toBengaliNumber(shiftVal)} ঘণ্টা ·{' '}
+                              {canViewAllSalaries
+                                ? `OT ৳${toBengaliNumber(otRateVal)}/ঘণ্টা`
+                                : 'OT গোপনীয়'}
                             </span>
                           )}
                         </td>

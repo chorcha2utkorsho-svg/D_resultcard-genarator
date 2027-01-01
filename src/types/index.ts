@@ -147,6 +147,7 @@ export interface Student {
   guardianNid?: string;
   emergencyPhone?: string;
   guardianPin?: string; // অভিভাবকের গোপন পিন বা পাসওয়ার্ড
+  guardianSignatureUrl?: string; // অভিভাবকের ডিজিটাল স্বাক্ষর (আঙুলে আঁকা বা আপলোড করা PNG)
   unlockEpoch?: number; // রিমোট আনলক ইপক (অফিস থেকে বাড়ানো হলে ডিভাইস আনলক হবে)
   guardianUid?: string; // অভিভাবকের গুগল অ্যাকাউন্ট UID (ঐচ্ছিক ক্লাউড সিঙ্ক)
   guardianUids?: string[]; // একাধিক অভিভাবক ডিভাইসের গুগল UID তালিকা
@@ -1266,6 +1267,7 @@ export interface StudentFinalMeritSlip {
   guardianComment?: string;
   guardianCommentAt?: string;
   guardianCommentBy?: string;
+  guardianSignatureUrl?: string; // অভিভাবকের ডিজিটাল স্বাক্ষর (চূড়ান্ত মেধাক্রম পত্রে প্রদর্শিত)
   issueDateBn?: string;
   updatedBy?: string;
   updatedAt: string;

@@ -311,6 +311,20 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
     dutySectionTitle: 'শিক্ষক শ্রেণি কার্যক্রম ও পাঠদান লগ',
     modules: [
       {
+        id: 'class_routine',
+        title: 'ক্লাস ও শিক্ষকের রুটিন',
+        desc: 'আপনার নিজস্ব পিরিয়ড তালিকা, পূর্ণ মাস্টার রুটিন (প্লে–নবম) ও মূল কপি',
+        icon: CalendarDays,
+        iconClass: 'bg-[#0F1E3D] text-amber-300',
+      },
+      {
+        id: 'classroom_lesson_hub',
+        title: 'ক্লাসরুম ম্যানেজমেন্ট ও লেসন প্ল্যান',
+        desc: '১৮টি কার্যকর কৌশল, রেডি স্ক্রিপ্ট, লাইভ টাইমার ও প্রতিদিনের ডিজিটাল লেসন প্ল্যান নোটবুক',
+        icon: ClipboardCheck,
+        iconClass: 'bg-[#0F4347] text-amber-300',
+      },
+      {
         id: 'attendance',
         title: 'শিক্ষার্থী উপস্থিতি ও হাজিরা',
         desc: 'প্রতিদিনের ক্লাস হাজিরা গ্রহণ ও মাসিক উপস্থিতি সংরক্ষণ',

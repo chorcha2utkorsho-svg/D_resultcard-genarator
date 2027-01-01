@@ -161,6 +161,10 @@ export function mergeFinalMeritSlip(
     guardianComment: guardianSrc.guardianComment ?? existing.guardianComment ?? '',
     guardianCommentAt: guardianSrc.guardianCommentAt || existing.guardianCommentAt,
     guardianCommentBy: guardianSrc.guardianCommentBy || existing.guardianCommentBy,
+    guardianSignatureUrl:
+      guardianSrc.guardianSignatureUrl !== undefined
+        ? guardianSrc.guardianSignatureUrl
+        : existing.guardianSignatureUrl,
     updatedAt:
       incomingTotalMs >= existingTotalMs
         ? incoming.updatedAt || existing.updatedAt

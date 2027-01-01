@@ -82,6 +82,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     baseMonthlySalary: 25000,
     dailyShiftHours: 6,
     overtimeHourlyRate: 250,
+    isAlsoTeacher: true,
     status: 'active',
     unlockEpoch: 0,
     createdAt: SEED_CREATED_AT,

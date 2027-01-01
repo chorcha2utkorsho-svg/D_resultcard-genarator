@@ -1386,6 +1386,12 @@ function buildStudentFirestorePayload(
   else if (isCleared('parentsCoupleAvatarUrl') && existingCouple) payload.parentsCoupleAvatarUrl = '';
   else if (existingCouple) payload.parentsCoupleAvatarUrl = existingCouple;
 
+  const guardianSig = safePhotoStr(student.guardianSignatureUrl);
+  const existingGuardianSig = safePhotoStr(existingData?.guardianSignatureUrl);
+  if (guardianSig) payload.guardianSignatureUrl = guardianSig;
+  else if (student.guardianSignatureUrl === '' && existingGuardianSig) payload.guardianSignatureUrl = '';
+  else if (existingGuardianSig) payload.guardianSignatureUrl = existingGuardianSig;
+
   const photoTimestamp = student.photoUpdatedAt || existingData?.photoUpdatedAt;
   if (photoTimestamp) payload.photoUpdatedAt = clampStr(photoTimestamp, 64);
 
@@ -1418,7 +1424,7 @@ function hasStudentRecordChangedInFirestore(
     'motherNameBn', 'motherNameEn', 'motherDob', 'motherBirthRegNo', 'motherNid', 'motherPhone', 'motherOccupation',
     'familyNameBn', 'houseNameBn', 'paraNameBn', 'villageNameBn', 'wardNoBn', 'unionNameBn', 'upazilaNameBn', 'districtNameBn',
     'presentAddress', 'permanentAddress', 'securityQrCode', 'idCardIssuedYear', 'idCardValidUntil',
-    'guardianUid', 'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl',
+    'guardianUid', 'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'guardianSignatureUrl',
     'photoUpdatedAt', 'metaUpdatedAt',
   ];
   for (const k of keysToCompare) {
@@ -1669,6 +1675,8 @@ function mapStudentDocFromFirestore(d: { id: string; data: () => Record<string, 
     motherAvatarUrl: typeof data.motherAvatarUrl === 'string' ? data.motherAvatarUrl : undefined,
     parentsCoupleAvatarUrl:
       typeof data.parentsCoupleAvatarUrl === 'string' ? data.parentsCoupleAvatarUrl : undefined,
+    guardianSignatureUrl:
+      typeof data.guardianSignatureUrl === 'string' ? data.guardianSignatureUrl : undefined,
     photoUpdatedAt: typeof data.photoUpdatedAt === 'string' ? data.photoUpdatedAt : undefined,
     metaUpdatedAt: typeof data.metaUpdatedAt === 'string' ? data.metaUpdatedAt : undefined,
   };
@@ -3989,6 +3997,10 @@ export async function upsertFinalMeritSlipInFirestore(
   if (slip.guardianCommentBy) {
     payload.guardianCommentBy = clampStr(slip.guardianCommentBy, 160);
   }
+  if (typeof slip.guardianSignatureUrl === 'string') {
+    const safeSig = safePhotoStr(slip.guardianSignatureUrl);
+    if (safeSig || slip.guardianSignatureUrl === '') payload.guardianSignatureUrl = safeSig;
+  }
   if (slip.issueDateBn) {
     payload.issueDateBn = clampStr(slip.issueDateBn, 64);
   }
@@ -4035,20 +4047,29 @@ export async function updateGuardianMeritCommentInFirestore(
   slipId: string,
   guardianComment: string,
   guardianCommentBy: string,
-  user: User
+  user: User,
+  guardianSignatureUrl?: string
 ): Promise<void> {
   if (!user.emailVerified || !slipId || isFirestoreWriteQuotaExhausted()) return;
   const cleanId = safeId(slipId);
   const path = `schools/${DEFAULT_SCHOOL_ID}/finalMeritSlips/${cleanId}`;
   const ref = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'finalMeritSlips', cleanId);
 
+  const patch: Record<string, any> = {
+    guardianComment: clampStr(guardianComment, 600),
+    guardianCommentBy: clampStr(guardianCommentBy || 'অভিভাবক', 160),
+    guardianCommentAt: new Date().toISOString().slice(0, 64),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof guardianSignatureUrl === 'string') {
+    const safeSig = safePhotoStr(guardianSignatureUrl);
+    if (safeSig || guardianSignatureUrl === '') {
+      patch.guardianSignatureUrl = safeSig;
+    }
+  }
+
   try {
-    await updateDoc(ref, {
-      guardianComment: clampStr(guardianComment, 600),
-      guardianCommentBy: clampStr(guardianCommentBy || 'অভিভাবক', 160),
-      guardianCommentAt: new Date().toISOString().slice(0, 64),
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(ref, patch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -4101,6 +4122,8 @@ export function subscribeCloudFinalMeritSlips(
       guardianComment: typeof data.guardianComment === 'string' ? data.guardianComment : '',
       guardianCommentAt: typeof data.guardianCommentAt === 'string' ? data.guardianCommentAt : undefined,
       guardianCommentBy: typeof data.guardianCommentBy === 'string' ? data.guardianCommentBy : undefined,
+      guardianSignatureUrl:
+        typeof data.guardianSignatureUrl === 'string' ? data.guardianSignatureUrl : undefined,
       issueDateBn: typeof data.issueDateBn === 'string' ? data.issueDateBn : undefined,
       updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
       updatedAt: updatedAtIso,
@@ -5596,6 +5619,8 @@ export async function pullAllAcademicDataFromFirestore(user: User): Promise<{
         guardianComment: typeof data.guardianComment === 'string' ? data.guardianComment : '',
         guardianCommentAt: typeof data.guardianCommentAt === 'string' ? data.guardianCommentAt : undefined,
         guardianCommentBy: typeof data.guardianCommentBy === 'string' ? data.guardianCommentBy : undefined,
+        guardianSignatureUrl:
+          typeof data.guardianSignatureUrl === 'string' ? data.guardianSignatureUrl : undefined,
         issueDateBn: typeof data.issueDateBn === 'string' ? data.issueDateBn : undefined,
         updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
         updatedAt: updatedAtIso,

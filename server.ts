@@ -1582,6 +1582,8 @@ async function startServer() {
         signupInvites: _omittedInvites,
         devicePresence: _omittedPresence,
         passwordResetRequests: _omittedResetRequests,
+        teacherLessonPlans: _omittedLessonPlans,
+        teacherClassroomMastery: _omittedClassroomMastery,
         _sessionSecret: _omittedSecret,
         ...publicDbSnapshot
       } = memoryDb;
@@ -2339,6 +2341,7 @@ async function startServer() {
         'achievements',
         'dreamGallery',
         'academicRoadmap',
+        'guardianSignatureUrl',
         'updatedAt',
       ]);
       const updateKeys = Object.keys(updates).filter((k) => k !== 'id');
@@ -2362,12 +2365,28 @@ async function startServer() {
         Object.prototype.hasOwnProperty.call(updates, 'motherAvatarUrl') ||
         Object.prototype.hasOwnProperty.call(updates, 'parentsCoupleAvatarUrl');
 
-      const effectiveExplicitClear = explicitPhotoClear ?? updates._explicitPhotoClear;
+      const sanitizedUpdates: Record<string, any> = { ...updates };
+      if (Object.prototype.hasOwnProperty.call(sanitizedUpdates, 'guardianSignatureUrl')) {
+        const rawSig = sanitizedUpdates.guardianSignatureUrl;
+        if (rawSig === '' || rawSig === null) {
+          sanitizedUpdates.guardianSignatureUrl = '';
+        } else if (
+          typeof rawSig === 'string' &&
+          rawSig.length <= 180000 &&
+          isValidStaffImageRef(rawSig)
+        ) {
+          sanitizedUpdates.guardianSignatureUrl = rawSig.trim();
+        } else {
+          delete sanitizedUpdates.guardianSignatureUrl;
+        }
+      }
+
+      const effectiveExplicitClear = explicitPhotoClear ?? sanitizedUpdates._explicitPhotoClear;
       const nowIsoStamp = new Date().toISOString();
       const stampedUpdates: Record<string, any> = {
-        ...updates,
-        metaUpdatedAt: updates.metaUpdatedAt || nowIsoStamp,
-        ...(hasPhotoUpdate ? { photoUpdatedAt: updates.photoUpdatedAt || nowIsoStamp } : {}),
+        ...sanitizedUpdates,
+        metaUpdatedAt: sanitizedUpdates.metaUpdatedAt || nowIsoStamp,
+        ...(hasPhotoUpdate ? { photoUpdatedAt: sanitizedUpdates.photoUpdatedAt || nowIsoStamp } : {}),
       };
       delete stampedUpdates._photosStripped;
       delete stampedUpdates._explicitPhotoClear;
@@ -7504,6 +7523,313 @@ async function startServer() {
     }
   });
 
+  // ===== TEACHER CLASSROOM MANAGEMENT & LESSON PLAN MASTERY SYSTEM =====
+  app.get('/api/teacher-mastery/state', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          message: authCheck.message,
+        });
+      }
+      const allPlans: any[] = Array.isArray(memoryDb?.teacherLessonPlans)
+        ? memoryDb.teacherLessonPlans
+        : [];
+      const allProgress: Record<string, any> =
+        memoryDb?.teacherClassroomMastery &&
+        typeof memoryDb.teacherClassroomMastery === 'object' &&
+        !Array.isArray(memoryDb.teacherClassroomMastery)
+          ? memoryDb.teacherClassroomMastery
+          : {};
+
+      const isOfficial = authCheck.role === 'official';
+      const visiblePlans = isOfficial
+        ? allPlans
+        : allPlans.filter(
+            (p: any) =>
+              p && (p.teacherId === authCheck.accountId || p.reviewStatus === 'exemplary')
+          );
+      const visibleProgress = isOfficial
+        ? allProgress
+        : allProgress[authCheck.accountId]
+        ? { [authCheck.accountId]: allProgress[authCheck.accountId] }
+        : {};
+
+      return res.json({
+        success: true,
+        lessonPlans: visiblePlans.slice(0, 400),
+        progressByTeacher: visibleProgress,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Error loading teacher mastery data',
+      });
+    }
+  });
+
+  app.post('/api/teacher-mastery/lesson-plans/save', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          message: authCheck.message,
+        });
+      }
+      const raw = req.body?.plan;
+      if (!raw || typeof raw !== 'object') {
+        return res.status(400).json({ success: false, message: 'লেসন প্ল্যানের তথ্য পাওয়া যায়নি।' });
+      }
+      const planId = String(raw.id || `lp_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`)
+        .trim()
+        .slice(0, 90);
+      const allPlans: any[] = Array.isArray(memoryDb?.teacherLessonPlans)
+        ? [...memoryDb.teacherLessonPlans]
+        : [];
+      const existingIdx = allPlans.findIndex((p: any) => p && p.id === planId);
+      const existing = existingIdx >= 0 ? allPlans[existingIdx] : null;
+      const isOfficial = authCheck.role === 'official';
+
+      if (existing && existing.teacherId !== authCheck.accountId && !isOfficial) {
+        return res.status(403).json({
+          success: false,
+          message: 'শুধুমাত্র নিজের লেসন প্ল্যান সম্পাদনা করা যাবে।',
+        });
+      }
+
+      const actor = staffPool.find((a: any) => a && a.id === authCheck.accountId);
+      const nowIso = new Date().toISOString();
+      const cleanStatus = ['planned', 'completed', 'partial', 'reteach'].includes(raw.status)
+        ? raw.status
+        : 'planned';
+
+      const sanitizedPlan = {
+        id: planId,
+        teacherId: existing?.teacherId || (isOfficial && raw.teacherId ? String(raw.teacherId).slice(0, 80) : authCheck.accountId),
+        teacherNameBn: String(
+          existing?.teacherNameBn || actor?.nameBn || raw.teacherNameBn || 'শিক্ষক'
+        )
+          .trim()
+          .slice(0, 120),
+        ...(actor?.designationBn || existing?.teacherDesignationBn
+          ? {
+              teacherDesignationBn: String(
+                existing?.teacherDesignationBn || actor?.designationBn || ''
+              ).slice(0, 80),
+            }
+          : {}),
+        date: String(raw.date || nowIso.slice(0, 10)).slice(0, 16),
+        classId: String(raw.classId || '').slice(0, 64),
+        classNameBn: String(raw.classNameBn || '').trim().slice(0, 80),
+        ...(raw.section ? { section: String(raw.section).trim().slice(0, 32) } : {}),
+        subjectNameBn: String(raw.subjectNameBn || '').trim().slice(0, 120),
+        periodNo: Math.max(1, Math.min(12, Number(raw.periodNo) || 1)),
+        durationMinutes: Math.max(15, Math.min(120, Number(raw.durationMinutes) || 40)),
+        chapterTitleBn: String(raw.chapterTitleBn || '').trim().slice(0, 220),
+        learningObjectiveBn: String(raw.learningObjectiveBn || '').trim().slice(0, 500),
+        materials: Array.isArray(raw.materials)
+          ? raw.materials.slice(0, 15).map((m: any) => String(m || '').trim().slice(0, 60)).filter(Boolean)
+          : [],
+        attachedStrategyIds: Array.isArray(raw.attachedStrategyIds)
+          ? raw.attachedStrategyIds.slice(0, 10).map((s: any) => String(s || '').trim().slice(0, 60)).filter(Boolean)
+          : [],
+        warmupMinutes: Math.max(0, Math.min(40, Number(raw.warmupMinutes) || 0)),
+        warmupPlanBn: String(raw.warmupPlanBn || '').trim().slice(0, 800),
+        instructionMinutes: Math.max(0, Math.min(80, Number(raw.instructionMinutes) || 0)),
+        instructionPlanBn: String(raw.instructionPlanBn || '').trim().slice(0, 1200),
+        practiceMinutes: Math.max(0, Math.min(80, Number(raw.practiceMinutes) || 0)),
+        practicePlanBn: String(raw.practicePlanBn || '').trim().slice(0, 1200),
+        assessmentMinutes: Math.max(0, Math.min(40, Number(raw.assessmentMinutes) || 0)),
+        assessmentPlanBn: String(raw.assessmentPlanBn || '').trim().slice(0, 800),
+        homeworkBn: String(raw.homeworkBn || '').trim().slice(0, 600),
+        supportNoteBn: String(raw.supportNoteBn || '').trim().slice(0, 600),
+        ...(raw.extensionNoteBn ? { extensionNoteBn: String(raw.extensionNoteBn).trim().slice(0, 500) } : {}),
+        status: cleanStatus,
+        ...(typeof raw.engagementRating === 'number'
+          ? { engagementRating: Math.max(1, Math.min(5, Math.round(raw.engagementRating))) }
+          : {}),
+        ...(raw.reflectionNoteBn ? { reflectionNoteBn: String(raw.reflectionNoteBn).trim().slice(0, 800) } : {}),
+        // Preserve official mentor review metadata on teacher edits
+        ...(existing?.reviewStatus ? { reviewStatus: existing.reviewStatus } : {}),
+        ...(existing?.mentorFeedbackBn ? { mentorFeedbackBn: existing.mentorFeedbackBn } : {}),
+        ...(existing?.reviewedByNameBn ? { reviewedByNameBn: existing.reviewedByNameBn } : {}),
+        ...(existing?.reviewedAt ? { reviewedAt: existing.reviewedAt } : {}),
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+
+      if (existingIdx >= 0) {
+        allPlans[existingIdx] = sanitizedPlan;
+      } else {
+        allPlans.unshift(sanitizedPlan);
+      }
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        teacherLessonPlans: allPlans.slice(0, 600),
+        _lastUpdated: nowIso,
+      });
+
+      return res.json({ success: true, plan: sanitizedPlan });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Error saving lesson plan',
+      });
+    }
+  });
+
+  app.post('/api/teacher-mastery/lesson-plans/delete', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+      const planId = String(req.body?.planId || '').trim();
+      if (!planId) {
+        return res.status(400).json({ success: false, message: 'planId required' });
+      }
+      const allPlans: any[] = Array.isArray(memoryDb?.teacherLessonPlans)
+        ? memoryDb.teacherLessonPlans
+        : [];
+      const target = allPlans.find((p: any) => p && p.id === planId);
+      if (target && target.teacherId !== authCheck.accountId && authCheck.role !== 'official') {
+        return res.status(403).json({
+          success: false,
+          message: 'শুধুমাত্র নিজের লেসন প্ল্যান মুছে ফেলা যাবে।',
+        });
+      }
+      const nextPlans = allPlans.filter((p: any) => p && p.id !== planId);
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        teacherLessonPlans: nextPlans,
+        _lastUpdated: new Date().toISOString(),
+      });
+      return res.json({ success: true, planId });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error deleting lesson plan' });
+    }
+  });
+
+  app.post('/api/teacher-mastery/lesson-plans/review', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok || authCheck.role !== 'official') {
+        return res.status(authCheck.ok ? 403 : 401).json({
+          success: false,
+          code: authCheck.ok ? 'OFFICIAL_REQUIRED' : 'AUTH_REQUIRED',
+          message: 'শুধুমাত্র প্রিন্সিপাল বা অফিসিয়াল অ্যাডমিন লেসন প্ল্যানে মেন্টর মন্তব্য দিতে পারবেন।',
+        });
+      }
+      const planId = String(req.body?.planId || '').trim();
+      const reviewStatus = ['pending', 'reviewed', 'exemplary', 'needs_followup'].includes(
+        req.body?.reviewStatus
+      )
+        ? req.body.reviewStatus
+        : 'reviewed';
+      const mentorFeedbackBn = String(req.body?.mentorFeedbackBn || '').trim().slice(0, 600);
+      const allPlans: any[] = Array.isArray(memoryDb?.teacherLessonPlans)
+        ? [...memoryDb.teacherLessonPlans]
+        : [];
+      const idx = allPlans.findIndex((p: any) => p && p.id === planId);
+      if (idx === -1) {
+        return res.status(404).json({ success: false, message: 'লেসন প্ল্যানটি পাওয়া যায়নি।' });
+      }
+      const actor = staffPool.find((a: any) => a && a.id === authCheck.accountId);
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...allPlans[idx],
+        reviewStatus,
+        mentorFeedbackBn,
+        reviewedByNameBn: actor?.nameBn || 'প্রিন্সিপাল',
+        reviewedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      allPlans[idx] = updated;
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        teacherLessonPlans: allPlans,
+        _lastUpdated: nowIso,
+      });
+      return res.json({ success: true, plan: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error reviewing lesson plan' });
+    }
+  });
+
+  app.post('/api/teacher-mastery/classroom-progress/save', (req, res) => {
+    try {
+      if (!memoryDb) loadDatabaseFromFile();
+      const staffPool = ensureStarterStaffAccounts(memoryDb);
+      const authCheck = verifyStaffSessionToken(req, staffPool);
+      if (!authCheck.ok) {
+        return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: authCheck.message });
+      }
+      const raw = req.body?.progress;
+      if (!raw || typeof raw !== 'object') {
+        return res.status(400).json({ success: false, message: 'progress object required' });
+      }
+      const actor = staffPool.find((a: any) => a && a.id === authCheck.accountId);
+      const tid = authCheck.accountId;
+      const nowIso = new Date().toISOString();
+
+      const sanitized = {
+        teacherId: tid,
+        teacherNameBn: String(actor?.nameBn || raw.teacherNameBn || 'শিক্ষক').slice(0, 120),
+        appliedIds: Array.isArray(raw.appliedIds)
+          ? Array.from(new Set(raw.appliedIds.map((x: any) => String(x || '').slice(0, 60)).filter(Boolean))).slice(0, 100)
+          : [],
+        masteredIds: Array.isArray(raw.masteredIds)
+          ? Array.from(new Set(raw.masteredIds.map((x: any) => String(x || '').slice(0, 60)).filter(Boolean))).slice(0, 100)
+          : [],
+        bookmarkedIds: Array.isArray(raw.bookmarkedIds)
+          ? Array.from(new Set(raw.bookmarkedIds.map((x: any) => String(x || '').slice(0, 60)).filter(Boolean))).slice(0, 100)
+          : [],
+        practiceLogs: Array.isArray(raw.practiceLogs)
+          ? raw.practiceLogs.slice(0, 120).map((lg: any) => ({
+              id: String(lg?.id || `pl_${Date.now()}`).slice(0, 60),
+              techniqueId: String(lg?.techniqueId || '').slice(0, 60),
+              date: String(lg?.date || nowIso.slice(0, 10)).slice(0, 16),
+              ...(lg?.classNameBn ? { classNameBn: String(lg.classNameBn).slice(0, 80) } : {}),
+              noteBn: String(lg?.noteBn || '').trim().slice(0, 500),
+              rating: Math.max(1, Math.min(5, Math.round(Number(lg?.rating) || 4))),
+            }))
+          : [],
+        updatedAt: nowIso,
+      };
+
+      const prevMap: Record<string, any> =
+        memoryDb?.teacherClassroomMastery &&
+        typeof memoryDb.teacherClassroomMastery === 'object' &&
+        !Array.isArray(memoryDb.teacherClassroomMastery)
+          ? { ...memoryDb.teacherClassroomMastery }
+          : {};
+      prevMap[tid] = sanitized;
+
+      saveDatabaseToFile({
+        ...(memoryDb || {}),
+        teacherClassroomMastery: prevMap,
+        _lastUpdated: nowIso,
+      });
+
+      return res.json({ success: true, progress: sanitized });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Error saving progress' });
+    }
+  });
+
   // POST Developer "Verify & Confirm Global Read-Only Lock" toggle
   app.post('/api/developer/confirm-lock', (req, res) => {
     try {
@@ -7770,10 +8096,21 @@ async function startServer() {
         if (actorRole === 'guardian') {
           if (!prev || !prev.guardianCommentEnabled) continue;
           const cleanGuardianComment = String(item.guardianComment || '').trim().slice(0, 600);
-          if (!cleanGuardianComment) continue;
+          const hasSigField = Object.prototype.hasOwnProperty.call(item, 'guardianSignatureUrl');
+          const cleanGuardianSig =
+            hasSigField && item.guardianSignatureUrl === ''
+              ? ''
+              : hasSigField &&
+                typeof item.guardianSignatureUrl === 'string' &&
+                item.guardianSignatureUrl.length <= 180000 &&
+                isValidStaffImageRef(item.guardianSignatureUrl)
+              ? item.guardianSignatureUrl.trim()
+              : undefined;
+          if (!cleanGuardianComment && !cleanGuardianSig) continue;
           const nextItem = mergeFinalMeritSlip(prev, {
             ...prev,
-            guardianComment: cleanGuardianComment,
+            ...(cleanGuardianComment ? { guardianComment: cleanGuardianComment } : {}),
+            ...(cleanGuardianSig !== undefined ? { guardianSignatureUrl: cleanGuardianSig } : {}),
             guardianCommentAt: item.guardianCommentAt || nowIso,
             guardianCommentBy: String(item.guardianCommentBy || updatedBy || 'অভিভাবক').slice(0, 160),
             updatedAt: nowIso,

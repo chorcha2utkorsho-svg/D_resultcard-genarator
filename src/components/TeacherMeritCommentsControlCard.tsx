@@ -21,6 +21,7 @@ import {
   formatSlipMarkDisplay,
   parseOptionalNumericInput,
 } from '../utils/finalMeritSlip';
+import { isValidStaffImageRef } from '../utils/staffProfile';
 
 interface TeacherMeritCommentsControlCardProps {
   assignedClassIds?: string[];
@@ -399,10 +400,25 @@ export const TeacherMeritCommentsControlCard: React.FC<TeacherMeritCommentsContr
                 )}
               </div>
 
-              {activeSummary.guardianComment && (
-                <div className="pt-2 border-t border-amber-200/80 text-xs text-slate-800">
-                  <span className="font-bold text-emerald-900">অভিভাবকের জমা দেওয়া মন্তব্য: </span>
-                  <span>{activeSummary.guardianComment}</span>
+              {(activeSummary.guardianComment ||
+                isValidStaffImageRef(activeSummary.slip?.guardianSignatureUrl)) && (
+                <div className="pt-2 border-t border-amber-200/80 text-xs text-slate-800 space-y-2">
+                  {activeSummary.guardianComment && (
+                    <div>
+                      <span className="font-bold text-emerald-900">অভিভাবকের জমা দেওয়া মন্তব্য: </span>
+                      <span>{activeSummary.guardianComment}</span>
+                    </div>
+                  )}
+                  {isValidStaffImageRef(activeSummary.slip?.guardianSignatureUrl) && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-700">অভিভাবকের স্বাক্ষর:</span>
+                      <img
+                        src={activeSummary.slip!.guardianSignatureUrl!}
+                        alt="অভিভাবকের স্বাক্ষর"
+                        className="h-9 max-w-[140px] object-contain bg-white border border-slate-200 rounded px-1.5 py-0.5"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

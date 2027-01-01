@@ -23,6 +23,7 @@ import {
 } from '../utils/staffProfile';
 import { STAFF_DESIGNATIONS, resolveStaffCategoryKey } from '../utils/staffDesignations';
 import { toBengaliNumber } from '../utils/bengali';
+import { SignaturePadField } from './SignaturePadField';
 
 type SaveActionMode = 'default' | 'save_and_close' | 'save_and_next' | 'save_and_new';
 
@@ -535,8 +536,8 @@ export const StaffProfileEditorModal: React.FC<StaffProfileEditorModalProps> = (
             )}
           </div>
 
-          {/* Photo & Signature Upload Section */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Photo & Signature Upload/Draw Section */}
+          <div className="space-y-4">
             {/* Portrait Photo */}
             <div className="rounded-xl border border-slate-200 p-4 flex items-center gap-4 bg-white">
               <div className="w-24 h-28 rounded-xl border-2 border-[#0F1E3D] bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
@@ -601,69 +602,27 @@ export const StaffProfileEditorModal: React.FC<StaffProfileEditorModalProps> = (
               </div>
             </div>
 
-            {/* Digital Signature */}
-            <div className="rounded-xl border border-slate-200 p-4 flex items-center gap-4 bg-white">
-              <div className="w-28 h-20 rounded-xl border border-dashed border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0 p-1.5">
-                {!clearSignature && isValidStaffImageRef(signatureUrl) ? (
-                  <img
-                    src={signatureUrl}
-                    alt="স্বাক্ষর"
-                    className="max-w-full max-h-full object-contain"
-                  />
-                ) : (
-                  <div className="text-center text-slate-400">
-                    <FileSignature className="w-6 h-6 mx-auto text-slate-300" />
-                    <span className="text-[10px] block mt-0.5">স্বাক্ষর নেই</span>
-                  </div>
-                )}
-              </div>
-              <div className="flex-1 space-y-2">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    ডিজিটাল স্বাক্ষর {isPrincipal ? '(সকল কার্ড ও সনদের জন্য)' : '(ঐচ্ছিক)'}
-                  </h3>
-                  <p className="text-[11px] text-slate-600 leading-snug">
-                    {isPrincipal
-                      ? 'প্রিন্সিপালের স্বাক্ষর সংরক্ষণ করলে সব আইডি কার্ড ও প্রত্যয়নপত্রে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
-                      : 'দাপ্তরিক নথি বা প্রত্যয়ন প্রয়োজনে ব্যক্তিগত স্বাক্ষর সংযুক্ত করতে পারেন।'}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={isCompressingPhoto}
-                    onClick={() => signatureInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{signatureUrl && !clearSignature ? 'স্বাক্ষর বদলান' : 'স্বাক্ষর আপলোড'}</span>
-                  </button>
-                  {signatureUrl && !clearSignature && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSignatureUrl('');
-                        setClearSignature(true);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>মুছুন</span>
-                    </button>
-                  )}
-                </div>
-                <input
-                  ref={signatureInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    void handlePhotoUpload(e.target.files?.[0], 'signature');
-                    e.target.value = '';
-                  }}
-                />
-              </div>
-            </div>
+            {/* Digital Signature (Finger Draw + Upload) */}
+            <SignaturePadField
+              value={clearSignature ? '' : signatureUrl}
+              onChange={(nextUrl, meta) => {
+                if (meta?.cleared || !nextUrl) {
+                  setSignatureUrl('');
+                  setClearSignature(true);
+                } else {
+                  setSignatureUrl(nextUrl);
+                  setClearSignature(false);
+                }
+              }}
+              title={`ডিজিটাল স্বাক্ষর ${isPrincipal ? '(সকল কার্ড ও সনদের জন্য)' : '(প্রোফাইলে সংরক্ষণ করুন)'}`}
+              description={
+                isPrincipal
+                  ? 'আঙুল দিয়ে আঁকুন অথবা ছবি আপলোড করুন — প্রিন্সিপালের স্বাক্ষর সব আইডি কার্ড, মেধাক্রম পত্র ও প্রত্যয়নপত্রে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
+                  : 'মোবাইলে আঙুল দিয়ে অথবা কম্পিউটারে মাউস দিয়ে সরাসরি স্বাক্ষর করে প্রোফাইলে সংরক্ষণ করুন।'
+              }
+              allowUpload
+              accentColor="navy"
+            />
           </div>
 
           {/* Section 1: Basic & Official Identity */}

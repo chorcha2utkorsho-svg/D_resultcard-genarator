@@ -113,7 +113,7 @@ service cloud.firestore {
           'familyNameBn', 'houseNameBn', 'paraNameBn', 'villageNameBn', 'wardNoBn', 'unionNameBn', 'upazilaNameBn', 'districtNameBn',
           'presentAddress', 'permanentAddress',
           'securityQrCode', 'idCardIssuedYear', 'idCardValidUntil',
-          'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt', 'metaUpdatedAt',
+          'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'guardianSignatureUrl', 'photoUpdatedAt', 'metaUpdatedAt',
           'ownerUid', 'guardianUid', 'guardianUids', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -168,6 +168,7 @@ service cloud.firestore {
         (!('fatherAvatarUrl' in data) || (data.fatherAvatarUrl is string && data.fatherAvatarUrl.size() <= 180000)) &&
         (!('motherAvatarUrl' in data) || (data.motherAvatarUrl is string && data.motherAvatarUrl.size() <= 180000)) &&
         (!('parentsCoupleAvatarUrl' in data) || (data.parentsCoupleAvatarUrl is string && data.parentsCoupleAvatarUrl.size() <= 180000)) &&
+        (!('guardianSignatureUrl' in data) || (data.guardianSignatureUrl is string && data.guardianSignatureUrl.size() <= 180000)) &&
         (!('photoUpdatedAt' in data) || (data.photoUpdatedAt is string && data.photoUpdatedAt.size() <= 64)) &&
         (!('metaUpdatedAt' in data) || (data.metaUpdatedAt is string && data.metaUpdatedAt.size() <= 64)) &&
         isValidId(data.ownerUid) &&
@@ -547,7 +548,7 @@ service cloud.firestore {
           'meritPositionOverride', 'nextClassNameBn', 'nextRollOverride',
           'teacherComment', 'teacherCommentUpdatedAt', 'teacherCommentUpdatedBy',
           'guardianCommentEnabled', 'guardianCommentEnabledAt', 'guardianCommentEnabledBy',
-          'guardianComment', 'guardianCommentAt', 'guardianCommentBy',
+          'guardianComment', 'guardianCommentAt', 'guardianCommentBy', 'guardianSignatureUrl',
           'issueDateBn', 'updatedBy', 'ownerUid', 'guardianUid', 'guardianUids',
           'createdAt', 'updatedAt'
         ]) &&
@@ -584,6 +585,7 @@ service cloud.firestore {
         (!('guardianComment' in data) || (data.guardianComment is string && data.guardianComment.size() <= 600)) &&
         (!('guardianCommentAt' in data) || (data.guardianCommentAt is string && data.guardianCommentAt.size() <= 64)) &&
         (!('guardianCommentBy' in data) || (data.guardianCommentBy is string && data.guardianCommentBy.size() <= 160)) &&
+        (!('guardianSignatureUrl' in data) || (data.guardianSignatureUrl is string && data.guardianSignatureUrl.size() <= 180000)) &&
         (!('issueDateBn' in data) || (data.issueDateBn is string && data.issueDateBn.size() <= 64)) &&
         (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
         isValidId(data.ownerUid) &&
@@ -912,7 +914,7 @@ service cloud.firestore {
                   'familyNameBn', 'houseNameBn', 'paraNameBn', 'villageNameBn', 'wardNoBn', 'unionNameBn', 'upazilaNameBn', 'districtNameBn',
                   'presentAddress', 'permanentAddress',
                   'securityQrCode', 'idCardIssuedYear', 'idCardValidUntil',
-                  'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'photoUpdatedAt', 'metaUpdatedAt',
+                  'avatarUrl', 'fatherAvatarUrl', 'motherAvatarUrl', 'parentsCoupleAvatarUrl', 'guardianSignatureUrl', 'photoUpdatedAt', 'metaUpdatedAt',
                   'guardianUid', 'guardianUids', 'updatedAt'
                 ])
               )
@@ -1395,7 +1397,7 @@ service cloud.firestore {
                   'meritPositionOverride', 'nextClassNameBn', 'nextRollOverride',
                   'teacherComment', 'teacherCommentUpdatedAt', 'teacherCommentUpdatedBy',
                   'guardianCommentEnabled', 'guardianCommentEnabledAt', 'guardianCommentEnabledBy',
-                  'guardianComment', 'guardianCommentAt', 'guardianCommentBy',
+                  'guardianComment', 'guardianCommentAt', 'guardianCommentBy', 'guardianSignatureUrl',
                   'issueDateBn', 'updatedBy', 'guardianUid', 'guardianUids', 'updatedAt'
                 ])
               )
@@ -1405,7 +1407,7 @@ service cloud.firestore {
               ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids)) &&
             existing().guardianCommentEnabled == true &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'guardianComment', 'guardianCommentBy', 'guardianCommentAt', 'updatedAt'
+              'guardianComment', 'guardianCommentBy', 'guardianCommentAt', 'guardianSignatureUrl', 'updatedAt'
             ])
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(slipId);

@@ -1164,6 +1164,7 @@ interface SchoolContextType {
     academicYear: string;
     guardianComment: string;
     guardianCommentBy?: string;
+    guardianSignatureUrl?: string;
   }) => Promise<{ ok: boolean; message: string; slip?: StudentFinalMeritSlip }>;
   markEntrySubmissions: Record<string, MarkEntrySubmission>;
   upsertMarkSubmissionsFromServer: (
@@ -4363,6 +4364,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       academicYear: string;
       guardianComment: string;
       guardianCommentBy?: string;
+      guardianSignatureUrl?: string;
     }): Promise<{ ok: boolean; message: string; slip?: StudentFinalMeritSlip }> => {
       const slipId = buildFinalMeritSlipId(params.studentId, params.academicYear);
       const existing = latestStateRef.current.finalMeritSlips[slipId];
@@ -4373,10 +4375,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       }
       const cleanComment = (params.guardianComment || '').trim().slice(0, 600);
-      if (!cleanComment) {
+      const cleanSig =
+        typeof params.guardianSignatureUrl === 'string' && params.guardianSignatureUrl.trim()
+          ? params.guardianSignatureUrl.trim()
+          : '';
+      if (!cleanComment && !cleanSig) {
         return {
           ok: false,
-          message: 'অনুগ্রহ করে অভিভাবকের মন্তব্য লিখুন।',
+          message: 'অনুগ্রহ করে অভিভাবকের মন্তব্য লিখুন অথবা আঙুল দিয়ে স্বাক্ষর করুন।',
         };
       }
 
@@ -4390,7 +4396,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...(params.section ? { section: params.section } : {}),
         academicYear: params.academicYear,
         guardianCommentEnabled: true,
-        guardianComment: cleanComment,
+        guardianComment: cleanComment || existing.guardianComment || '',
+        ...(params.guardianSignatureUrl !== undefined
+          ? { guardianSignatureUrl: cleanSig }
+          : {}),
         guardianCommentAt: nowIso,
         guardianCommentBy: actorName,
         updatedAt: nowIso,
@@ -4416,15 +4425,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (cloudUser?.emailVerified) {
         void updateGuardianMeritCommentInFirestore(
           slipId,
-          cleanComment,
+          nextSlip.guardianComment || '',
           actorName,
-          cloudUser
+          cloudUser,
+          params.guardianSignatureUrl !== undefined ? cleanSig : undefined
         ).catch(() => {});
       }
 
       return {
         ok: true,
-        message: 'অভিভাবকের মন্তব্য সফলভাবে সংরক্ষিত হয়েছে ও শ্রেণি শিক্ষকের নিকট পৌঁছে গেছে।',
+        message: cleanSig
+          ? 'অভিভাবকের মন্তব্য ও স্বাক্ষর সফলভাবে সংরক্ষিত হয়েছে ও শ্রেণি শিক্ষকের নিকট পৌঁছে গেছে।'
+          : 'অভিভাবকের মন্তব্য সফলভাবে সংরক্ষিত হয়েছে ও শ্রেণি শিক্ষকের নিকট পৌঁছে গেছে।',
         slip: nextSlip,
       };
     },

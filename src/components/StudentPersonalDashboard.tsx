@@ -108,6 +108,8 @@ import {
   computeClassFinalMeritSummaries,
   formatSlipMarkDisplay,
 } from '../utils/finalMeritSlip';
+import { isValidStaffImageRef } from '../utils/staffProfile';
+import { SignaturePadField } from './SignaturePadField';
 import {
   getGuardianAudioStatus,
   getSharedAudioContext,
@@ -676,6 +678,18 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
   const [guardianMeritCommentDraft, setGuardianMeritCommentDraft] = useState<string>(
     studentFinalMeritSummary?.guardianComment || ''
   );
+  const [guardianMeritSignatureDraft, setGuardianMeritSignatureDraft] = useState<string>(
+    studentFinalMeritSummary?.slip?.guardianSignatureUrl || student.guardianSignatureUrl || ''
+  );
+  const [saveSigToProfile, setSaveSigToProfile] = useState<boolean>(true);
+  const [guardianProfileSigDraft, setGuardianProfileSigDraft] = useState<string>(
+    student.guardianSignatureUrl || ''
+  );
+  const [guardianProfileSigFeedback, setGuardianProfileSigFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [guardianProfileSigSaving, setGuardianProfileSigSaving] = useState<boolean>(false);
   const [guardianMeritSaving, setGuardianMeritSaving] = useState<boolean>(false);
   const [guardianMeritFeedback, setGuardianMeritFeedback] = useState<{
     ok: boolean;
@@ -684,7 +698,48 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
 
   useEffect(() => {
     setGuardianMeritCommentDraft(studentFinalMeritSummary?.guardianComment || '');
-  }, [student.id, studentFinalMeritSummary?.guardianComment]);
+    setGuardianMeritSignatureDraft(
+      studentFinalMeritSummary?.slip?.guardianSignatureUrl || student.guardianSignatureUrl || ''
+    );
+  }, [
+    student.id,
+    studentFinalMeritSummary?.guardianComment,
+    studentFinalMeritSummary?.slip?.guardianSignatureUrl,
+    student.guardianSignatureUrl,
+  ]);
+
+  useEffect(() => {
+    setGuardianProfileSigDraft(student.guardianSignatureUrl || '');
+  }, [student.id, student.guardianSignatureUrl]);
+
+  const handleSaveGuardianProfileSignature = async (nextSigUrl: string) => {
+    setGuardianProfileSigSaving(true);
+    setGuardianProfileSigFeedback(null);
+    try {
+      updateStudent({
+        ...student,
+        guardianSignatureUrl: nextSigUrl || '',
+        metaUpdatedAt: new Date().toISOString(),
+      });
+      setGuardianProfileSigDraft(nextSigUrl || '');
+      if (nextSigUrl) {
+        setGuardianMeritSignatureDraft((prev) => prev || nextSigUrl);
+      }
+      setGuardianProfileSigFeedback({
+        ok: true,
+        text: nextSigUrl
+          ? '✓ আপনার ডিজিটাল স্বাক্ষর প্রোফাইলে সংরক্ষিত হয়েছে!'
+          : '✓ প্রোফাইল থেকে স্বাক্ষর মুছে ফেলা হয়েছে।',
+      });
+    } catch {
+      setGuardianProfileSigFeedback({
+        ok: false,
+        text: 'স্বাক্ষর সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+      });
+    } finally {
+      setGuardianProfileSigSaving(false);
+    }
+  };
 
   const handleGuardianMeritCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -692,6 +747,9 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
     setGuardianMeritSaving(true);
     setGuardianMeritFeedback(null);
     try {
+      const sigToSend = isValidStaffImageRef(guardianMeritSignatureDraft)
+        ? guardianMeritSignatureDraft
+        : undefined;
       const res = await submitGuardianFinalMeritComment({
         studentId: student.id,
         classId: student.classId,
@@ -699,12 +757,20 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
         academicYear: meritAcademicYear,
         guardianComment: guardianMeritCommentDraft,
         guardianCommentBy: student.guardianName ? `${student.guardianName} (অভিভাবক)` : 'অভিভাবক',
+        ...(sigToSend !== undefined ? { guardianSignatureUrl: sigToSend } : {}),
       });
+      if (res.ok && saveSigToProfile && sigToSend) {
+        updateStudent({
+          ...student,
+          guardianSignatureUrl: sigToSend,
+          metaUpdatedAt: new Date().toISOString(),
+        });
+      }
       setGuardianMeritFeedback({ ok: res.ok, text: res.message });
     } catch {
       setGuardianMeritFeedback({
         ok: false,
-        text: 'মন্তব্য সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+        text: 'মন্তব্য ও স্বাক্ষর সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
       });
     } finally {
       setGuardianMeritSaving(false);
@@ -3075,19 +3141,19 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                       </div>
                     )}
 
-                    {/* GUARDIAN COMMENT SECTION — VISIBLE ONLY WHEN TEACHER ENABLES IT OR READ-ONLY IF SAVED */}
+                    {/* GUARDIAN COMMENT & SIGNATURE SECTION — VISIBLE ONLY WHEN TEACHER ENABLES IT OR READ-ONLY IF SAVED */}
                     {studentFinalMeritSummary.guardianCommentEnabled ? (
                       <form
                         onSubmit={handleGuardianMeritCommentSubmit}
-                        className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2.5"
+                        className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-3"
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <label
                             htmlFor="guardian-merit-comment-input"
                             className="text-xs font-bold text-emerald-950 flex items-center gap-1.5"
                           >
                             <MessageSquare className="w-4 h-4 text-emerald-700" />
-                            <span>অভিভাবকের মন্তব্য (চূড়ান্ত মেধাক্রম পত্রের জন্য)</span>
+                            <span>অভিভাবকের মন্তব্য ও স্বাক্ষর (চূড়ান্ত মেধাক্রম পত্রের জন্য)</span>
                           </label>
                           {studentFinalMeritSummary.slip?.guardianCommentAt && (
                             <span className="text-[11px] text-emerald-800 font-medium">
@@ -3106,6 +3172,32 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                           className="w-full text-sm border border-emerald-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:border-emerald-600"
                         />
 
+                        <SignaturePadField
+                          value={guardianMeritSignatureDraft}
+                          onChange={(nextUrl) => setGuardianMeritSignatureDraft(nextUrl)}
+                          title="অভিভাবকের ডিজিটাল স্বাক্ষর (আঙুল দিয়ে স্বাক্ষর করুন)"
+                          description={
+                            isValidStaffImageRef(guardianMeritSignatureDraft)
+                              ? 'আপনার স্বাক্ষর সংযুক্ত আছে। চাইলে আঙুল দিয়ে নতুন করে স্বাক্ষর আঁকতে পারেন।'
+                              : 'মন্তব্যের সাথে নিচের বক্সে আঙুল দিয়ে স্বাক্ষর করে জমা দিন — এটি চূড়ান্ত মেধাক্রম পত্রে বসবে।'
+                          }
+                          defaultOpen={!isValidStaffImageRef(guardianMeritSignatureDraft)}
+                          compact
+                          allowUpload
+                          accentColor="emerald"
+                          heightClass="h-32 sm:h-36"
+                        />
+
+                        <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-emerald-950 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={saveSigToProfile}
+                            onChange={(e) => setSaveSigToProfile(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded border-emerald-400 text-emerald-700"
+                          />
+                          <span>এই স্বাক্ষরটি অভিভাবকের প্রোফাইলেও সংরক্ষণ করুন</span>
+                        </label>
+
                         {guardianMeritFeedback && (
                           <div
                             className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg ${
@@ -3121,20 +3213,52 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                         <div className="flex justify-end">
                           <button
                             type="submit"
-                            disabled={guardianMeritSaving || !guardianMeritCommentDraft.trim()}
+                            disabled={
+                              guardianMeritSaving ||
+                              (!guardianMeritCommentDraft.trim() &&
+                                !isValidStaffImageRef(guardianMeritSignatureDraft))
+                            }
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition disabled:opacity-50 cursor-pointer"
                           >
                             <Save className="w-3.5 h-3.5" />
                             <span>
-                              {guardianMeritSaving ? 'সংরক্ষণ হচ্ছে...' : 'মন্তব্য সংরক্ষণ ও পাঠান'}
+                              {guardianMeritSaving ? 'সংরক্ষণ হচ্ছে...' : 'মন্তব্য ও স্বাক্ষর সংরক্ষণ করুন'}
                             </span>
                           </button>
                         </div>
                       </form>
-                    ) : studentFinalMeritSummary.guardianComment ? (
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
-                        <strong className="text-slate-900">অভিভাবকের মন্তব্য: </strong>
-                        <span>{studentFinalMeritSummary.guardianComment}</span>
+                    ) : studentFinalMeritSummary.guardianComment ||
+                      isValidStaffImageRef(studentFinalMeritSummary.slip?.guardianSignatureUrl) ? (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                        <div className="space-y-1">
+                          {studentFinalMeritSummary.guardianComment && (
+                            <p>
+                              <strong className="text-slate-900">অভিভাবকের মন্তব্য: </strong>
+                              <span>{studentFinalMeritSummary.guardianComment}</span>
+                            </p>
+                          )}
+                          {(studentFinalMeritSummary.slip?.guardianCommentBy ||
+                            studentFinalMeritSummary.slip?.guardianCommentAt) && (
+                            <p className="text-[11px] text-slate-500">
+                              — {studentFinalMeritSummary.slip?.guardianCommentBy || 'অভিভাবক'}
+                              {studentFinalMeritSummary.slip?.guardianCommentAt
+                                ? ` (${new Date(studentFinalMeritSummary.slip.guardianCommentAt).toLocaleDateString('bn-BD')})`
+                                : ''}
+                            </p>
+                          )}
+                        </div>
+                        {isValidStaffImageRef(studentFinalMeritSummary.slip?.guardianSignatureUrl) && (
+                          <div className="shrink-0 text-center border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200">
+                            <img
+                              src={studentFinalMeritSummary.slip!.guardianSignatureUrl!}
+                              alt="অভিভাবকের স্বাক্ষর"
+                              className="h-10 max-w-[140px] object-contain mx-auto"
+                            />
+                            <div className="text-[10px] text-slate-500 border-t border-dotted border-slate-400 mt-0.5 pt-0.5">
+                              অভিভাবকের স্বাক্ষর
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ) : null}
                   </div>
@@ -3957,6 +4081,37 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 academicYear={selectedYear || '২০২৬'}
               />
             </div>
+          </div>
+
+          {/* Guardian Saved Digital Signature Card (Finger Draw + Upload) */}
+          <div className="space-y-2">
+            <SignaturePadField
+              value={guardianProfileSigDraft}
+              onChange={(nextUrl, meta) => {
+                setGuardianProfileSigDraft(nextUrl);
+                if (meta?.cleared) {
+                  void handleSaveGuardianProfileSignature('');
+                }
+              }}
+              onExplicitSave={(nextUrl) => handleSaveGuardianProfileSignature(nextUrl)}
+              explicitSaveLabel="প্রোফাইলে স্বাক্ষর সংরক্ষণ করুন"
+              isExplicitSaving={guardianProfileSigSaving}
+              title="অভিভাবকের ডিজিটাল স্বাক্ষর (প্রোফাইলে সংরক্ষণ করুন)"
+              description="মোবাইলে হাতের আঙুল দিয়ে স্বাক্ষর করে রাখলে চূড়ান্ত রেজাল্ট, মন্তব্য ও বিদ্যালয়ের প্রয়োজনীয় ফর্মে দ্রুত ব্যবহার করতে পারবেন।"
+              allowUpload
+              accentColor="emerald"
+            />
+            {guardianProfileSigFeedback && (
+              <div
+                className={`px-3 py-2 rounded-xl text-xs font-semibold border ${
+                  guardianProfileSigFeedback.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                {guardianProfileSigFeedback.text}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

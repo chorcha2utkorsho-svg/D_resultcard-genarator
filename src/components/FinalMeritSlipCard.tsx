@@ -4,7 +4,7 @@ import { FinalMeritStudentSummary, SchoolInfo, StaffAccount } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 import { getStudentPortalId, toBengaliNumber, toBengaliRoll } from '../utils/bengali';
 import { formatSlipMarkDisplay } from '../utils/finalMeritSlip';
-import { resolvePrincipalSignatureUrl } from '../utils/staffProfile';
+import { isValidStaffImageRef, resolvePrincipalSignatureUrl } from '../utils/staffProfile';
 
 interface FinalMeritSlipCardProps {
   summary: FinalMeritStudentSummary;
@@ -323,7 +323,16 @@ export const FinalMeritSlipCard: React.FC<FinalMeritSlipCardProps> = ({
             <span>প্রধান শিক্ষকের স্বাক্ষর</span>
           </div>
 
-          <div className="pt-12 pb-2.5 px-2 flex flex-col items-center justify-end">
+          <div className="pt-12 pb-2.5 px-2 flex flex-col items-center justify-end relative">
+            {isValidStaffImageRef(slip?.guardianSignatureUrl) ? (
+              <div className="absolute top-1 h-11 flex items-center justify-center pointer-events-none">
+                <img
+                  src={slip!.guardianSignatureUrl!}
+                  alt="অভিভাবকের স্বাক্ষর"
+                  className="max-h-10 object-contain"
+                />
+              </div>
+            ) : null}
             <div className="w-36 border-b border-dotted border-black mb-1.5"></div>
             <span>অভিভাবকের স্বাক্ষর</span>
           </div>

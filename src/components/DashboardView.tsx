@@ -79,6 +79,11 @@ import {
 } from './DashboardRoleCard';
 import { toBengaliNumber } from '../utils/bengali';
 import {
+  MASTER_CLASS_ROUTINE,
+  ROUTINE_PERIODS,
+  doesRoutineCellMatchTeacher,
+} from '../data/masterClassRoutine';
+import {
   speakBengaliSpeech,
   stopBengaliSpeech,
   subscribeSpeechPlayback,
@@ -1039,6 +1044,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick: () => onNavigate('student_certificates'),
         },
         {
+          id: 'classroom_lesson_hub',
+          title: 'ক্লাসরুম ম্যানেজমেন্ট ও লেসন প্ল্যান',
+          desc: 'সকল শিক্ষকের লেসন প্ল্যান পর্যালোচনা, মেন্টর মন্তব্য ও ১৮টি প্র্যাকটিক্যাল ক্লাসরুম কৌশল',
+          meta: 'প্লেবুক · নোটবুক · টাইমার',
+          icon: ClipboardCheck,
+          onClick: () => onNavigate('classroom_lesson_hub'),
+        },
+        {
+          id: 'class_routine',
+          title: 'প্রকাশিত ক্লাস রুটিন (প্লে–নবম)',
+          desc: 'শিক্ষকভিত্তিক পিরিয়ড তালিকা, পূর্ণ মাস্টার রুটিন, PDF ডাউনলোড ও মূল হাতে লেখা কপি',
+          meta: '১১ পিরিয়ড · A4 PDF',
+          icon: CalendarDays,
+          onClick: () => onNavigate('class_routine'),
+        },
+        {
           id: 'session_rollover',
           title: 'নতুন শিক্ষাবর্ষ চালু (প্রমোশন)',
           desc: 'চূড়ান্ত ফলাফল অনুযায়ী সকল শিক্ষার্থীকে নতুন শ্রেণি ও মেধাভিত্তিক নতুন রোলে এক ক্লিকে উন্নীত করুন',
@@ -1248,6 +1269,113 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="mt-5 pt-4 border-t border-white/15"
         />
       </div>
+
+      {/* Developer's Own Teacher & ICT Classes Workspace */}
+      {(() => {
+        const myIctClasses = ROUTINE_PERIODS.filter((p) => !p.isBreak && !p.isAssembly).flatMap(
+          (p) =>
+            MASTER_CLASS_ROUTINE.flatMap((row) => {
+              const cell = row.slots[p.periodNo];
+              if (!cell || !doesRoutineCellMatchTeacher(cell.teacherBn, 'প্রিন্স_আকাশমেলা')) {
+                return [];
+              }
+              return [
+                {
+                  periodNo: p.periodNo,
+                  labelBn: p.labelBn,
+                  timeBn: p.timeBn,
+                  classNameBn: row.classNameBn,
+                  subjectBn: cell.subjectBn,
+                },
+              ];
+            })
+        );
+        return (
+          <div className="bg-gradient-to-br from-[#0B3235] via-[#0F4347] to-[#135257] text-white rounded-2xl p-4 sm:p-5 border border-teal-800/60 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-amber-400/20 border border-amber-300/40 text-amber-200">
+                    শিক্ষক ও আইসিটি মডিউল
+                  </span>
+                  <span className="text-[11px] text-teal-100/90 tabular-nums">
+                    নির্ধারিত ক্লাস: {toBengaliNumber(myIctClasses.length)}টি
+                  </span>
+                </div>
+                <h2 className="text-base sm:text-lg font-serif font-bold">
+                  আমার আইসিটি ও শিক্ষক কার্যক্রম (প্রিন্স_আকাশমেলা)
+                </h2>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('class_routine')}
+                  className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <CalendarDays className="w-3.5 h-3.5 text-amber-300" />
+                  <span>পূর্ণ রুটিন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('classroom_lesson_hub')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>লেসন প্ল্যান ও ক্লাসরুম</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Live Assigned ICT / Teacher Periods from Master Routine */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {myIctClasses.map((cls, i) => (
+                <button
+                  key={`${cls.periodNo}_${cls.classNameBn}_${i}`}
+                  type="button"
+                  onClick={() => onNavigate('classroom_lesson_hub')}
+                  className="text-left rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 p-2.5 transition cursor-pointer space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] text-amber-200 font-bold tabular-nums">
+                    <span>{cls.labelBn} পিরিয়ড</span>
+                    <span>{cls.timeBn.split('–')[0]}</span>
+                  </div>
+                  <div className="text-xs font-bold text-white leading-tight">
+                    {cls.classNameBn} শ্রেণি
+                  </div>
+                  <div className="text-[10.5px] text-teal-100 truncate">{cls.subjectBn}</div>
+                </button>
+              ))}
+            </div>
+
+            {/* Direct Teacher Function Buttons */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 pt-2 border-t border-white/15">
+              {[
+                { label: 'ক্লাস রুটিন', icon: CalendarDays, onClick: () => onNavigate('class_routine') },
+                { label: 'লেসন প্ল্যান', icon: ClipboardCheck, onClick: () => onNavigate('classroom_lesson_hub') },
+                { label: 'হাজিরা', icon: CalendarCheck, onClick: () => onNavigate('attendance') },
+                { label: 'মার্ক এন্ট্রি', icon: FileCheck2, onClick: () => onNavigate('marks_entry') },
+                { label: 'সিলেবাস', icon: BookOpen, onClick: () => onNavigate('syllabus') },
+                { label: 'প্রশ্নপত্র', icon: HelpCircle, onClick: () => onNavigate('question_papers') },
+                { label: 'ক্লাস নোট', icon: FileText, onClick: () => onNavigate('notes') },
+                { label: 'লাইব্রেরি', icon: Library, onClick: () => onNavigate('digital_library') },
+              ].map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <button
+                    key={tool.label}
+                    type="button"
+                    onClick={tool.onClick}
+                    className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{tool.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Cohesive Responsive Quick-Action Grid */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">

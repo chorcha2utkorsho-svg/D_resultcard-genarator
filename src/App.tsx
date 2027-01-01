@@ -13,6 +13,8 @@ import { FinalMeritSlipView } from './components/FinalMeritSlipView';
 import { NoticeBoardResultView } from './components/NoticeBoardResultView';
 import { BookDistributionAndRolloverView } from './components/BookDistributionAndRolloverView';
 import { StudentCertificateGeneratorView } from './components/StudentCertificateGeneratorView';
+import { ClassroomLessonMasteryHub } from './components/ClassroomLessonMasteryHub';
+import { ClassRoutineView } from './components/ClassRoutineView';
 import { TabulationSheet } from './components/TabulationSheet';
 import { StudentManagement } from './components/StudentManagement';
 import { BulkStudentRegistration } from './components/BulkStudentRegistration';
@@ -2094,6 +2096,20 @@ function MainContent() {
                 onBack={() => setCurrentTab('dashboard')}
               />
             )}
+            {currentTab === 'classroom_lesson_hub' && (
+              <ClassroomLessonMasteryHub
+                session={effectiveSession}
+                onBack={() => setCurrentTab('dashboard')}
+                isPreviewMode={isPreviewingRole}
+              />
+            )}
+            {currentTab === 'class_routine' && (
+              <ClassRoutineView
+                session={effectiveSession}
+                onBack={() => setCurrentTab('dashboard')}
+                onOpenLessonPlan={() => setCurrentTab('classroom_lesson_hub')}
+              />
+            )}
             {currentTab === 'session_rollover' && (
               <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
                 <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center justify-center mx-auto">
@@ -2440,6 +2456,20 @@ function MainContent() {
             {currentTab === 'student_certificates' && (
               <StudentCertificateGeneratorView
                 onBack={() => setCurrentTab('dashboard')}
+              />
+            )}
+            {currentTab === 'classroom_lesson_hub' && (
+              <ClassroomLessonMasteryHub
+                session={effectiveSession}
+                onBack={() => setCurrentTab('dashboard')}
+                isPreviewMode={isPreviewingRole}
+              />
+            )}
+            {currentTab === 'class_routine' && (
+              <ClassRoutineView
+                session={effectiveSession}
+                onBack={() => setCurrentTab('dashboard')}
+                onOpenLessonPlan={() => setCurrentTab('classroom_lesson_hub')}
               />
             )}
             {currentTab === 'session_rollover' && (

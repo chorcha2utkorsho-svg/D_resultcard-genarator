@@ -39,6 +39,7 @@ import {
   TrendingUp,
   ChevronDown,
   ScrollText,
+  NotebookPen,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession } from '../types';
@@ -197,6 +198,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'notice_board_result', label: 'নোটিশ বোর্ড রেজাল্ট', icon: Printer },
     { id: 'book_distribution', label: 'বই বিতরণী তথ্যছক', icon: BookOpen },
+    { id: 'classroom_lesson_hub', label: 'ক্লাসরুম ও লেসন প্ল্যান', icon: NotebookPen },
+    { id: 'class_routine', label: 'ক্লাস রুটিন', icon: CalendarDays },
     { id: 'student_certificates', label: 'ছাড়পত্র ও প্রশংসাপত্র', icon: ScrollText },
     { id: 'session_rollover', label: 'নতুন শিক্ষাবর্ষ চালু', icon: GraduationCap },
     { id: 'admit_card', label: 'এডমিট কার্ড', icon: FileBadge },
@@ -264,6 +267,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         ]
       : [
           { id: 'dashboard', label: 'শিক্ষক ড্যাশবোর্ড ও বেতন', icon: Briefcase },
+          { id: 'class_routine', label: 'ক্লাস রুটিন', icon: CalendarDays },
+          { id: 'classroom_lesson_hub', label: 'ক্লাসরুম ও লেসন প্ল্যান', icon: NotebookPen },
           { id: 'invite_links', label: 'অভিভাবক অ্যাপ লিংক', icon: Link2 },
           ...(isDelegatedGateScanner
             ? [{ id: 'employee_scanner', label: 'গেটপাস স্ক্যানার (অনুমোদিত)', icon: QrCode }]
@@ -292,6 +297,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       : [];
 
   const teacherQuickNavItems = [
+    { id: 'class_routine', label: 'ক্লাস রুটিন', icon: CalendarDays },
+    { id: 'classroom_lesson_hub', label: 'ক্লাসরুম ও লেসন প্ল্যান', icon: NotebookPen },
     { id: 'invite_links', label: 'অভিভাবক অ্যাপ লিংক', icon: Link2 },
     { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
     { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
@@ -373,6 +380,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         label: 'একাডেমিক ও পরীক্ষা',
         icon: BookOpen,
         items: pick([
+          'class_routine',
+          'classroom_lesson_hub',
           'student_certificates',
           'marks_entry',
           'results',

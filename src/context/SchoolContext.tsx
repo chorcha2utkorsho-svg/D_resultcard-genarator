@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   SchoolInfo,
   IdCardTemplateId,
@@ -167,6 +167,7 @@ import {
   subscribeCloudStaffAttendance,
   subscribeCloudStaffLeaves,
   subscribeCloudStudents,
+  subscribeCloudLibraryMaterials,
   subscribeSchoolLockPolicy,
   syncAuthorizedStaffEmailsToFirestore,
   syncLibraryMaterialToFirestore,
@@ -193,6 +194,12 @@ import {
   upsertStudentDailyTrackerToFirestore,
   subscribeCloudStudentDailyTrackers,
   pullLatestCloudStudentDailyTrackers,
+  upsertStudentDevelopmentProfileToFirestore,
+  subscribeCloudStudentDevelopmentProfiles,
+  pullLatestCloudStudentDevelopmentProfiles,
+  createStudentTrackingEventInFirestore,
+  subscribeCloudStudentTrackingEvents,
+  pullLatestCloudStudentTrackingEvents,
   upsertDailyDiaryToFirestore,
   deleteDailyDiaryFromFirestore,
   subscribeCloudDailyDiaries,
@@ -1017,7 +1024,7 @@ interface SchoolContextType {
     syncHandwriting?: HandwritingGradeStatus | null;
     autoTarget?: StudentTargetAreaKey | null;
     autoResolveTarget?: StudentTargetAreaKey | null;
-  }) => Promise<void>;
+  }) => Promise<{ ok: boolean; cloudSynced: boolean; serverSynced: boolean; error?: string }>;
   updateStudentDevelopmentScales: (params: {
     studentId: string;
     classId: string;
@@ -1025,7 +1032,7 @@ interface SchoolContextType {
     teacherGoalNoteBn?: string;
     teacherId?: string;
     teacherNameBn: string;
-  }) => Promise<void>;
+  }) => Promise<{ ok: boolean; cloudSynced: boolean; serverSynced: boolean; error?: string }>;
   toggleStudentTargetFlag: (params: {
     studentId: string;
     classId: string;
@@ -1034,7 +1041,7 @@ interface SchoolContextType {
     noteBn?: string;
     teacherId?: string;
     teacherNameBn: string;
-  }) => Promise<void>;
+  }) => Promise<{ ok: boolean; cloudSynced: boolean; serverSynced: boolean; error?: string }>;
   applyStudentTrackingUpdateFromServer: (payload: {
     dailyEntry?: StudentDailyTrackingEntry | null;
     event?: StudentTrackingEvent | null;
@@ -4487,7 +4494,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       profile?: StudentDevelopmentProfile;
       handwritingAssessment?: StudentHandwritingAssessment;
       studentId?: string;
-    }) => {
+    }): Promise<{ ok: boolean; cloudSynced: boolean; serverSynced: boolean; error?: string }> => {
       // Classroom 4-point daily checklist stays unlocked even during Teacher Read-Only or Developer Confirm Lock
       try {
         if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -4502,28 +4509,93 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch {
         // Ignore BroadcastChannel error
       }
-      await safeFetchJson('/api/student-tracking/action', {
-        method: 'POST',
-        headers: getStaffOrOfficialAuthHeaders(),
-        body: JSON.stringify(actionPayload),
-      }).catch(() => {});
+
+      let serverSynced = false;
+      try {
+        const res = await safeFetchJson('/api/student-tracking/action', {
+          method: 'POST',
+          headers: getStaffOrOfficialAuthHeaders(),
+          body: JSON.stringify(actionPayload),
+        });
+        serverSynced = Boolean(res && (res as { ok?: boolean }).ok !== false);
+      } catch {
+        serverSynced = false;
+      }
 
       const activeCloudUser = cloudUserRef.current;
-      if (
-        activeCloudUser?.emailVerified &&
-        actionPayload.dailyEntry &&
-        !isFirestoreWriteQuotaExhausted()
-      ) {
-        const stuHint = latestStateRef.current.students.find(
-          (s) => s.id === actionPayload.dailyEntry?.studentId
-        );
-        void upsertStudentDailyTrackerToFirestore(
-          actionPayload.dailyEntry,
-          activeCloudUser,
-          latestStateRef.current.schoolInfo,
-          stuHint || null
-        ).catch(() => {});
+      let cloudSynced = false;
+      let cloudError: string | undefined;
+
+      if (!activeCloudUser?.emailVerified) {
+        cloudError = 'ক্লাউড সিঙ্কের জন্য অনুমোদিত Google (Gmail) অ্যাকাউন্টে সাইন ইন করুন।';
+      } else if (isFirestoreWriteQuotaExhausted()) {
+        cloudError = 'Firebase দৈনিক কোটা সাময়িকভাবে পূর্ণ — লোকাল ডিভাইসে সংরক্ষিত হয়েছে।';
+      } else {
+        const targetStudentId =
+          actionPayload.studentId ||
+          actionPayload.dailyEntry?.studentId ||
+          actionPayload.profile?.studentId ||
+          actionPayload.event?.studentId;
+        const stuHint = targetStudentId
+          ? latestStateRef.current.students.find((s) => s.id === targetStudentId) || null
+          : null;
+        const schoolInfoSnap = latestStateRef.current.schoolInfo;
+
+        const tasks: Array<Promise<{ ok: boolean; error?: string }>> = [];
+        if (actionPayload.dailyEntry) {
+          tasks.push(
+            upsertStudentDailyTrackerToFirestore(
+              actionPayload.dailyEntry,
+              activeCloudUser,
+              schoolInfoSnap,
+              stuHint
+            )
+          );
+        }
+        if (actionPayload.profile) {
+          tasks.push(
+            upsertStudentDevelopmentProfileToFirestore(
+              actionPayload.profile,
+              activeCloudUser,
+              schoolInfoSnap,
+              stuHint
+            )
+          );
+        }
+        if (actionPayload.event) {
+          tasks.push(
+            createStudentTrackingEventInFirestore(
+              actionPayload.event,
+              activeCloudUser,
+              schoolInfoSnap,
+              stuHint
+            )
+          );
+        }
+
+        if (tasks.length > 0) {
+          const results = await Promise.all(
+            tasks.map((p) =>
+              p.catch((err: any) => ({
+                ok: false,
+                error: err?.message || 'ক্লাউড সিঙ্ক ব্যর্থ হয়েছে।',
+              }))
+            )
+          );
+          const failed = results.find((r) => !r.ok);
+          cloudSynced = results.every((r) => r.ok);
+          if (failed) {
+            cloudError = failed.error || 'ক্লাউডে সংরক্ষণ করা যায়নি।';
+          }
+        }
       }
+
+      return {
+        ok: true,
+        cloudSynced,
+        serverSynced,
+        ...(cloudError ? { error: cloudError } : {}),
+      };
     },
     []
   );
@@ -4769,7 +4841,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }));
       }
 
-      await pushStudentTrackingAction({
+      return await pushStudentTrackingAction({
         dailyEntry: nextDaily,
         event: nextEvent,
         profile: nextProfile,
@@ -4836,7 +4908,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       setStudentTrackingEvents((prev) => [nextEvent, ...prev].slice(0, 2500));
 
-      await pushStudentTrackingAction({
+      return await pushStudentTrackingAction({
         profile: nextProfile,
         event: nextEvent,
         studentId: params.studentId,
@@ -4945,7 +5017,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       setStudentTrackingEvents((prev) => [nextEvent, ...prev].slice(0, 2500));
 
-      await pushStudentTrackingAction({
+      return await pushStudentTrackingAction({
         profile: nextProfile,
         event: nextEvent,
         handwritingAssessment: nextHandwriting,
@@ -5631,10 +5703,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
 
       const libList = (Array.isArray(snap.libraryMaterials) ? snap.libraryMaterials : []).filter(
-        (m) => Boolean(m && m.id)
+        (m) => Boolean(m && m.id && m.fileUrl && m.fileUrl.length <= 1000)
       );
       await pushBatchItem(
-        libList.map((mat) => () => syncLibraryMaterialToFirestore(mat, activeUser, nextSchoolInfo)),
+        libList.map((mat) => async () => {
+          const r = await syncLibraryMaterialToFirestore(mat, activeUser, nextSchoolInfo);
+          if (!r.ok) throw new Error(r.error || 'লাইব্রেরি সিঙ্ক ব্যর্থ');
+        }),
         'লাইব্রেরি'
       );
 
@@ -7095,6 +7170,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .then((staffAccess) => {
           if (cancelled) return;
           setCloudStaffAccess(staffAccess);
+          cloudPushAuthorizedRef.current = staffAccess.authorized;
           setCloudPushAuthorized(staffAccess.authorized);
           if (!staffAccess.authorized) {
             setCloudSyncError(
@@ -7136,8 +7212,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               })
               .catch(() => {});
 
-            if (staffAccess.isAdmin) {
-              ensureSchoolDocument(cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+            if (staffAccess.isAdmin || staffAccess.role === 'principal') {
+              if (staffAccess.isAdmin) {
+                ensureSchoolDocument(cloudUser, latestStateRef.current.schoolInfo).catch(() => {});
+              }
               void syncAuthorizedStaffEmailsToFirestore(
                 staffAccountsRef.current,
                 cloudUser,
@@ -7768,10 +7846,97 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return stu?.classId || undefined;
     };
 
+    const mergeDevelopmentProfilesIntoState = (
+      incomingMap: Record<string, StudentDevelopmentProfile>
+    ) => {
+      if (cancelled || !incomingMap || Object.keys(incomingMap).length === 0) return;
+      suppressNextAutoPushRef.current = true;
+      setStudentDevelopmentProfiles((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [k, incoming] of Object.entries(incomingMap)) {
+          if (!incoming?.studentId) continue;
+          const existing = next[k];
+          const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+          const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) || 0 : 0;
+          if (!existing || incomingMs >= existingMs) {
+            if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
+              next[k] = incoming;
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    const mergeTrackingEventsIntoState = (incomingList: StudentTrackingEvent[]) => {
+      if (cancelled || !Array.isArray(incomingList) || incomingList.length === 0) return;
+      suppressNextAutoPushRef.current = true;
+      setStudentTrackingEvents((prev) => {
+        const byId = new Map<string, StudentTrackingEvent>();
+        for (const ev of prev) if (ev?.id) byId.set(ev.id, ev);
+        let added = false;
+        for (const ev of incomingList) {
+          if (!ev?.id) continue;
+          if (!byId.has(ev.id)) {
+            byId.set(ev.id, ev);
+            added = true;
+          }
+        }
+        if (!added) return prev;
+        return Array.from(byId.values())
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+          .slice(0, 2500);
+      });
+    };
+
     const unsubDailyTrackers = subscribeCloudStudentDailyTrackers(
       cloudUser,
       (trackersMap) => mergeDailyTrackersIntoState(trackersMap),
       (err) => reportCloudReadError('দৈনিক ট্র্যাকার', err)
+    );
+
+    const unsubDevelopmentProfiles = subscribeCloudStudentDevelopmentProfiles(
+      cloudUser,
+      (profilesMap) => mergeDevelopmentProfilesIntoState(profilesMap),
+      (err) => reportCloudReadError('শিক্ষার্থী দক্ষতা প্রোফাইল', err)
+    );
+
+    const unsubTrackingEvents = subscribeCloudStudentTrackingEvents(
+      cloudUser,
+      (eventsList) => mergeTrackingEventsIntoState(eventsList),
+      (err) => reportCloudReadError('শ্রেণি ট্র্যাকিং লগ', err)
+    );
+
+    const unsubLibraryMaterials = subscribeCloudLibraryMaterials(
+      cloudUser,
+      (cloudItems) => {
+        if (cancelled || !Array.isArray(cloudItems) || cloudItems.length === 0) return;
+        suppressNextAutoPushRef.current = true;
+        setLibraryMaterials((prev) => {
+          const byId = new Map<string, LibraryMaterial>();
+          for (const item of prev) if (item?.id) byId.set(item.id, item);
+          let changed = false;
+          for (const incoming of cloudItems) {
+            if (!incoming?.id) continue;
+            const existing = byId.get(incoming.id);
+            const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+            const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) || 0 : 0;
+            if (!existing || incomingMs >= existingMs) {
+              if (JSON.stringify(existing) !== JSON.stringify(incoming)) {
+                byId.set(incoming.id, incoming);
+                changed = true;
+              }
+            }
+          }
+          if (!changed) return prev;
+          return Array.from(byId.values()).sort((a, b) =>
+            (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+          );
+        });
+      },
+      (err) => reportCloudReadError('ডিজিটাল লাইব্রেরি', err)
     );
 
     const unsubDailyDiaries = subscribeCloudDailyDiaries(
@@ -7823,6 +7988,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     pullLatestCloudStudentDailyTrackers(cloudUser)
       .then((trackersMap) => mergeDailyTrackersIntoState(trackersMap))
+      .catch(() => {});
+
+    pullLatestCloudStudentDevelopmentProfiles(cloudUser)
+      .then((profilesMap) => mergeDevelopmentProfilesIntoState(profilesMap))
+      .catch(() => {});
+
+    pullLatestCloudStudentTrackingEvents(cloudUser)
+      .then((eventsList) => mergeTrackingEventsIntoState(eventsList))
       .catch(() => {});
 
     pullLatestCloudDailyDiaries(cloudUser, resolveActiveGuardianClassId())
@@ -7915,6 +8088,12 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pullLatestCloudStudentDailyTrackers(cloudUser)
           .then((trackersMap) => mergeDailyTrackersIntoState(trackersMap))
           .catch(() => {});
+        pullLatestCloudStudentDevelopmentProfiles(cloudUser)
+          .then((profilesMap) => mergeDevelopmentProfilesIntoState(profilesMap))
+          .catch(() => {});
+        pullLatestCloudStudentTrackingEvents(cloudUser)
+          .then((eventsList) => mergeTrackingEventsIntoState(eventsList))
+          .catch(() => {});
         pullLatestCloudDailyDiaries(cloudUser, resolveActiveGuardianClassId())
           .then((diariesList) => mergeDailyDiariesListIntoState(diariesList))
           .catch(() => {});
@@ -7953,6 +8132,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubExamRecords();
       unsubMarkSubmissions();
       unsubDailyTrackers();
+      unsubDevelopmentProfiles();
+      unsubTrackingEvents();
+      unsubLibraryMaterials();
       unsubDailyDiaries();
     };
   }, [
@@ -7964,6 +8146,52 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     mergeCloudStaffAttendanceIntoState,
     recordRealtimeStaffAttendance,
   ]);
+
+  // Dedicated re-subscription for guardian daily diaries once student classId resolves after mount
+  const activeGuardianStudentClassId = useMemo(() => {
+    const sess = getActivePortalSession();
+    if (sess?.role !== 'student') return '';
+    const stu = students.find((s) => s.id === sess.accountId);
+    return stu?.classId || '';
+  }, [students]);
+
+  useEffect(() => {
+    if (!cloudUser?.emailVerified || !activeGuardianStudentClassId) return;
+    let cancelled = false;
+    const mergeDiaries = (items: DailyClassDiaryEntry[]) => {
+      if (cancelled || !Array.isArray(items) || items.length === 0) return;
+      suppressNextAutoPushRef.current = true;
+      setDailyDiaries((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const item of items) {
+          if (!item?.id || deletedDailyDiaryIdsRef.current.has(item.id)) continue;
+          const existing = next[item.id];
+          const existingMs = existing?.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+          const incomingMs = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
+          if (!existing || incomingMs >= existingMs) {
+            if (JSON.stringify(existing) !== JSON.stringify(item)) {
+              next[item.id] = item;
+              changed = true;
+            }
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+    const unsub = subscribeCloudDailyDiaries(
+      cloudUser,
+      { studentClassId: activeGuardianStudentClassId },
+      mergeDiaries
+    );
+    pullLatestCloudDailyDiaries(cloudUser, activeGuardianStudentClassId)
+      .then(mergeDiaries)
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [cloudUser, activeGuardianStudentClassId]);
 
   // Debounced push of classes, examTerms & schoolInfo config to Firestore when Admin/Principal updates them
   useEffect(() => {
@@ -13230,18 +13458,62 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addNote = (note: Omit<StudyNote, 'id' | 'createdAt'>) => {
-    if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
+    const newId = `note_${Date.now()}`;
+    const createdDate = new Date().toISOString().split('T')[0];
     const newNote: StudyNote = {
       ...note,
-      id: `note_${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0],
+      id: newId,
+      createdAt: createdDate,
     };
     setNotes((prev) => [newNote, ...prev]);
+
+    // Auto-publish submitted note into Specialized Digital Library (accessible & printable by everyone)
+    const matchedClass = latestStateRef.current.classes.find((c) => c.id === note.classId);
+    const matchedSub = matchedClass?.defaultSubjects.find((s) => s.id === note.subjectId);
+    const nowIso = new Date().toISOString();
+    const mirroredMaterial: LibraryMaterial = {
+      id: `lib_${newId}`,
+      title: note.title.trim().slice(0, 240),
+      description: String(note.content || '').trim().slice(0, 1450),
+      category: 'notes',
+      fileType: 'document',
+      classId: note.classId || 'all',
+      subjectId: note.subjectId || '',
+      subjectNameBn: matchedSub?.nameBn || '',
+      chapter: (note.chapter || '').trim().slice(0, 160),
+      fileName: `note_${newId}.txt`,
+      mimeType: 'text/plain',
+      fileSizeBytes: Math.max(0, note.content.length),
+      fileUrl: `https://d-resultcard-genarator.vercel.app/#teacher-note-${newId}`,
+      isExternalUrl: false,
+      uploadedBy: (note.authorTeacher || 'শ্রেণি শিক্ষক').trim().slice(0, 160),
+      uploadedByRole: 'employee',
+      downloadsCount: 0,
+      academicYear: selectedYear || '২০২৬',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setLibraryMaterials((prev) => [
+      mirroredMaterial,
+      ...prev.filter((m) => m.id !== mirroredMaterial.id),
+    ]);
+    if (cloudUser?.emailVerified) {
+      void syncLibraryMaterialToFirestore(
+        mirroredMaterial,
+        cloudUser,
+        latestStateRef.current.schoolInfo
+      ).catch(() => {});
+    }
   };
 
   const deleteNote = (id: string) => {
     if (isActiveSessionTeacherReadOnly() || isCoreDataLockedForActiveSession(latestStateRef.current.schoolInfo)) return;
     setNotes((prev) => prev.filter((n) => n.id !== id));
+    const mirroredId = `lib_${id}`;
+    setLibraryMaterials((prev) => prev.filter((m) => m.id !== mirroredId));
+    if (cloudUser?.emailVerified) {
+      void deleteLibraryMaterialFromFirestore(mirroredId, cloudUser).catch(() => {});
+    }
   };
 
   const addQuestionPaper = (paper: Omit<QuestionPaper, 'id' | 'createdAt'>) => {
@@ -13337,6 +13609,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: nowIso,
         };
         setLibraryMaterials((prev) => [fallbackMaterial, ...prev]);
+        if (cloudUser?.emailVerified && fallbackMaterial.fileUrl.length <= 1000) {
+          const cloudRes = await syncLibraryMaterialToFirestore(
+            fallbackMaterial,
+            cloudUser,
+            latestStateRef.current.schoolInfo
+          ).catch(() => ({ ok: false, error: 'ক্লাউড সিঙ্ক ব্যর্থ।' }));
+          if (!cloudRes.ok) {
+            return {
+              success: true,
+              material: fallbackMaterial,
+              message: `লোকালভাবে সংরক্ষিত হয়েছে, তবে ক্লাউডে সিঙ্ক হয়নি (${cloudRes.error || 'Google সাইন ইন যাচাই করুন'})।`,
+            };
+          }
+        }
         return { success: true, material: fallbackMaterial };
       }
       return {

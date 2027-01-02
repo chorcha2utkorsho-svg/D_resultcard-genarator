@@ -64,6 +64,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     baseMonthlySalary: 0,
     dailyShiftHours: 6,
     overtimeHourlyRate: 0,
+    isAlsoTeacher: true,
     status: 'active',
     unlockEpoch: 0,
     createdAt: SEED_CREATED_AT,
@@ -123,6 +124,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     baseMonthlySalary: 0,
     dailyShiftHours: 8,
     overtimeHourlyRate: 0,
+    isAlsoTeacher: true,
     status: 'active',
     unlockEpoch: 0,
     createdAt: SEED_CREATED_AT,
@@ -227,8 +229,8 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     staffCode: 'DL-TCH-04',
     role: 'employee',
     categoryKey: 'teacher',
-    nameBn: 'মাহবুব এলাহী',
-    designationBn: 'শিক্ষক',
+    nameBn: 'মোঃ মাহবুব এলাহী',
+    designationBn: 'আইসিটি শিক্ষক',
     phone: '01710000504',
     password: 'TC8417',
     department: 'academic',
@@ -349,13 +351,13 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     createdAt: SEED_CREATED_AT,
   },
 
-  // ৬। দপ্তরী (১ জন)
+  // ৬। দপ্তরি (১ জন)
   {
     id: 'staff_dpt_sohel',
     staffCode: 'DL-DPT-01',
     role: 'employee',
     categoryKey: 'office_assistant',
-    nameBn: 'সোয়েল',
+    nameBn: 'সোহেল',
     designationBn: 'দপ্তরী',
     phone: '01710000601',
     password: 'DP4739',
@@ -374,7 +376,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     staffCode: 'DL-AYA-01',
     role: 'employee',
     categoryKey: 'ayah',
-    nameBn: 'খালা',
+    nameBn: 'মকবুলেন্নেছা',
     designationBn: 'আয়া',
     phone: '01710000701',
     password: 'AY5826',
@@ -387,13 +389,13 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     createdAt: SEED_CREATED_AT,
   },
 
-  // ৮। নৈশ প্রহরী (১ জন)
+  // ৮। প্রহরী (১ জন)
   {
     id: 'staff_ng_bobul',
     staffCode: 'DL-NG-01',
     role: 'employee',
     categoryKey: 'night_guard',
-    nameBn: 'বোবুল হোসেন',
+    nameBn: 'নাঈম',
     designationBn: 'নৈশ প্রহরী',
     phone: '01710000801',
     password: 'NG7195',
@@ -624,7 +626,20 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
           ? 'মোখলেসুর রহমান'
           : seed.id === 'staff_ent_mosharraf'
             ? normalizePartnerDisplayName(seed.id, prev?.staffCode || seed.staffCode, prev?.nameBn) || seed.nameBn
-            : prev?.nameBn || seed.nameBn;
+            : seed.id === 'staff_tch_mahbub' && (!prevNameClean || prevNameClean === 'মাহবুব এলাহী')
+              ? 'মোঃ মাহবুব এলাহী'
+              : seed.id === 'staff_dpt_sohel' && (!prevNameClean || prevNameClean === 'সোয়েল')
+                ? 'সোহেল'
+                : seed.id === 'staff_aya_khala' && (!prevNameClean || prevNameClean === 'খালা')
+                  ? 'মকবুলেন্নেছা'
+                  : seed.id === 'staff_ng_bobul' && (!prevNameClean || prevNameClean === 'বোবুল হোসেন')
+                    ? 'নাঈম'
+                    : prev?.nameBn || seed.nameBn;
+    const prevDesClean = String(prev?.designationBn || '').trim();
+    const resolvedDesignationBn =
+      seed.id === 'staff_tch_mahbub' && (!prevDesClean || prevDesClean === 'শিক্ষক')
+        ? 'আইসিটি শিক্ষক'
+        : normalizeStaffDesignation(prev?.designationBn || seed.designationBn);
     const resolvedIndexNo = prev?.indexNo || seed.indexNo;
     const mergedItem: StaffAccount = prev
       ? ({
@@ -643,7 +658,7 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
             typeof prev.unlockEpoch === 'number' && Number.isFinite(prev.unlockEpoch)
               ? Math.floor(prev.unlockEpoch)
               : 0,
-          designationBn: normalizeStaffDesignation(prev.designationBn || seed.designationBn),
+          designationBn: resolvedDesignationBn,
           categoryKey: resolveStaffCategoryKey(prev, seed.designationBn),
           baseMonthlySalary:
             typeof prev.baseMonthlySalary === 'number'

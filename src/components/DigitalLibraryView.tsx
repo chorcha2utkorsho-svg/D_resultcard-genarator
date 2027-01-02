@@ -15,14 +15,16 @@ import {
   Link2,
   Plus,
   Presentation,
+  Printer,
   Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { LibraryCategory, LibraryFileType, LibraryMaterial } from '../types';
+import { LibraryCategory, LibraryFileType, LibraryMaterial, StudyNote } from '../types';
 import { formatBengaliDate, toBengaliNumber } from '../utils/bengali';
+import { SchoolLogo } from './SchoolLogo';
 
 interface DigitalLibraryViewProps {
   mode: 'manage' | 'student';
@@ -90,9 +92,11 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
   embedded = false,
 }) => {
   const {
+    schoolInfo,
     classes,
     selectedYear,
     libraryMaterials,
+    notes,
     uploadLibraryMaterial,
     updateLibraryMaterial,
     deleteLibraryMaterial,
@@ -139,6 +143,88 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [previewMaterial, setPreviewMaterial] = useState<LibraryMaterial | null>(null);
+  const [readingNote, setReadingNote] = useState<{
+    title: string;
+    classNameBn: string;
+    subjectNameBn?: string;
+    chapter?: string;
+    author: string;
+    content: string;
+    dateLabel: string;
+  } | null>(null);
+  const [printingLibraryNote, setPrintingLibraryNote] = useState<{
+    title: string;
+    classNameBn: string;
+    subjectNameBn?: string;
+    chapter?: string;
+    author: string;
+    content: string;
+    dateLabel: string;
+  } | null>(null);
+
+  // Merge teacher-submitted StudyNotes into the Specialized Library seamlessly
+  const combinedLibraryMaterials = useMemo(() => {
+    const existingIds = new Set(libraryMaterials.map((m) => m.id));
+    const extras: LibraryMaterial[] = [];
+    for (const n of notes || []) {
+      const mirrorId = `lib_${n.id}`;
+      if (existingIds.has(mirrorId)) continue;
+      const cls = classes.find((c) => c.id === n.classId);
+      const sub = cls?.defaultSubjects.find((s) => s.id === n.subjectId);
+      extras.push({
+        id: mirrorId,
+        title: n.title,
+        description: n.content,
+        category: 'notes',
+        fileType: 'document',
+        classId: n.classId || 'all',
+        subjectId: n.subjectId || '',
+        subjectNameBn: sub?.nameBn || '',
+        chapter: n.chapter || '',
+        fileName: `note_${n.id}.txt`,
+        mimeType: 'text/plain',
+        fileSizeBytes: Math.max(0, (n.content || '').length),
+        fileUrl: `https://d-resultcard-genarator.vercel.app/#teacher-note-${n.id}`,
+        isExternalUrl: false,
+        uploadedBy: n.authorTeacher || 'শ্রেণি শিক্ষক',
+        uploadedByRole: 'employee',
+        downloadsCount: 0,
+        academicYear: selectedYear || '২০২৬',
+        createdAt: n.createdAt || new Date().toISOString().split('T')[0],
+        updatedAt: n.createdAt || new Date().toISOString().split('T')[0],
+      });
+    }
+    return [...extras, ...libraryMaterials];
+  }, [libraryMaterials, notes, classes, selectedYear]);
+
+  const isTeacherNoteItem = (item: LibraryMaterial) =>
+    item.id.startsWith('lib_note_') || item.fileUrl.includes('#teacher-note-');
+
+  const resolveNotePayload = (item: LibraryMaterial) => {
+    const rawNoteId = item.id.startsWith('lib_') ? item.id.slice(4) : item.id;
+    const localMatch: StudyNote | undefined = (notes || []).find((n) => n.id === rawNoteId);
+    const fullContent = localMatch?.content || item.description || '';
+    return {
+      title: item.title,
+      classNameBn:
+        !item.classId || item.classId === 'all'
+          ? 'সকল শ্রেণি'
+          : classes.find((c) => c.id === item.classId)?.nameBn || item.classId,
+      subjectNameBn: item.subjectNameBn,
+      chapter: item.chapter,
+      author: item.uploadedBy || 'শ্রেণি শিক্ষক',
+      content: fullContent,
+      dateLabel: formatBengaliDate((item.createdAt || '').split('T')[0]),
+    };
+  };
+
+  const handlePrintLibraryNote = (item: LibraryMaterial) => {
+    const payload = resolveNotePayload(item);
+    setPrintingLibraryNote(payload);
+    setTimeout(() => {
+      window.print();
+    }, 180);
+  };
 
   const classSubjects = useMemo(() => {
     if (formClassId === 'all') {
@@ -158,17 +244,17 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
 
   const availableSubjectFilters = useMemo(() => {
     const names = new Set<string>();
-    for (const item of libraryMaterials) {
+    for (const item of combinedLibraryMaterials) {
       if (item.subjectNameBn?.trim()) {
         names.add(item.subjectNameBn.trim());
       }
     }
     return Array.from(names).sort();
-  }, [libraryMaterials]);
+  }, [combinedLibraryMaterials]);
 
   const filteredMaterials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return libraryMaterials.filter((item) => {
+    return combinedLibraryMaterials.filter((item) => {
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
 
       if (classFilter.startsWith('student_scope:')) {
@@ -188,11 +274,11 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
       }
       return true;
     });
-  }, [libraryMaterials, selectedCategory, classFilter, subjectFilter, searchQuery]);
+  }, [combinedLibraryMaterials, selectedCategory, classFilter, subjectFilter, searchQuery]);
 
   const totalDownloads = useMemo(
-    () => libraryMaterials.reduce((sum, m) => sum + (Number(m.downloadsCount) || 0), 0),
-    [libraryMaterials]
+    () => combinedLibraryMaterials.reduce((sum, m) => sum + (Number(m.downloadsCount) || 0), 0),
+    [combinedLibraryMaterials]
   );
 
   const openCreateModal = () => {
@@ -386,15 +472,15 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 font-serif">
-                ডিজিটাল লাইব্রেরি ও রিসোর্স ভান্ডার
+                বিশেষায়িত ডিজিটাল লাইব্রেরী ও রিসোর্স ভান্ডার
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                 {canManage
-                  ? 'শিক্ষার্থীদের জন্য পাঠ্যবই (ই-বুক), পিডিএফ লেকচার শিট, নোট ও প্রশ্নব্যাংক আপলোড এবং শ্রেণিবিন্যাস করুন'
-                  : 'তোমার শ্রেণির পাঠ্যবই (ই-বুক), লেকচার পিডিএফ, নোট ও প্রশ্নব্যাংক এখান থেকে সরাসরি পড়ো এবং ডাউনলোড করো'}
+                  ? 'শিক্ষকদের সাবমিট করা সকল ক্লাস নোটস, পাঠ্যবই ও লেকচার শিট এখানে স্বয়ংক্রিয়ভাবে জমা হয় — সবাই সরাসরি পড়তে ও প্রিন্ট করতে পারবেন'
+                  : 'তোমার শ্রেণি ও বিষয়ভিত্তিক পাঠ্যবই ও শিক্ষকদের সকল নোটস এখান থেকে সরাসরি পড়ো, ডাউনলোড করো এবং প্রয়োজনে প্রিন্ট দাও'}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
-                <span>মোট রিসোর্স: {toBengaliNumber(libraryMaterials.length)}টি</span>
+                <span>মোট রিসোর্স: {toBengaliNumber(combinedLibraryMaterials.length)}টি</span>
                 <span aria-hidden="true">·</span>
                 <span>মোট ডাউনলোড: {toBengaliNumber(totalDownloads)} বার</span>
                 <span aria-hidden="true">·</span>
@@ -441,10 +527,10 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            সকল ({toBengaliNumber(libraryMaterials.length)})
+            সকল ({toBengaliNumber(combinedLibraryMaterials.length)})
           </button>
           {LIBRARY_CATEGORIES.map((cat) => {
-            const count = libraryMaterials.filter((m) => m.category === cat.id).length;
+            const count = combinedLibraryMaterials.filter((m) => m.category === cat.id).length;
             const active = selectedCategory === cat.id;
             return (
               <button
@@ -635,34 +721,57 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
                     </div>
                   ) : (
                     <div className="flex items-center gap-2">
-                      {canInlinePreview(item) && (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewMaterial(item)}
-                          className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>প্রিভিউ</span>
-                        </button>
-                      )}
+                      {isTeacherNoteItem(item) ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setReadingNote(resolveNotePayload(item))}
+                            className="flex-1 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>নোট পড়ুন</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintLibraryNote(item)}
+                            className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-800 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>প্রিন্ট</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {canInlinePreview(item) && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewMaterial(item)}
+                              className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>প্রিভিউ</span>
+                            </button>
+                          )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(item)}
-                        className="flex-1 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-800 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        {item.isExternalUrl ? (
-                          <>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>বই / লিংক খুলুন</span>
-                          </>
-                        ) : (
-                          <>
-                            <Download className="w-3.5 h-3.5" />
-                            <span>ডাউনলোড করুন</span>
-                          </>
-                        )}
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownload(item)}
+                            className="flex-1 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-800 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            {item.isExternalUrl ? (
+                              <>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>বই / লিংক খুলুন</span>
+                              </>
+                            ) : (
+                              <>
+                                <Download className="w-3.5 h-3.5" />
+                                <span>ডাউনলোড করুন</span>
+                              </>
+                            )}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -793,6 +902,9 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
                         placeholder="https://drive.google.com/... অথবা NCTB ই-বুক লিংক"
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
+                      <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mt-2">
+                        টিপস: Google Drive (Anyone with the link) বা NCTB PDF লিংক দিলে বড় বই/নোটও সাথে সাথে সকল শিক্ষক ও অভিভাবকের ফোনে লাইভ পৌঁছে যাবে — কোনো ফটোকপি লাগবে না।
+                      </p>
                     </div>
                   )}
                 </>
@@ -990,6 +1102,92 @@ export const DigitalLibraryView: React.FC<DigitalLibraryViewProps> = ({
                 />
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Teacher Note Reader Modal (Universal Access + Print) */}
+      {readingNote && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setReadingNote(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] text-amber-300 font-semibold">
+                  {readingNote.classNameBn}
+                  {readingNote.subjectNameBn ? ` · ${readingNote.subjectNameBn}` : ''}
+                  {readingNote.chapter ? ` · ${readingNote.chapter}` : ''}
+                </div>
+                <h3 className="text-base font-bold font-serif truncate">{readingNote.title}</h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrintingLibraryNote(readingNote);
+                    setTimeout(() => window.print(), 180);
+                  }}
+                  className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>প্রিন্ট</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReadingNote(null)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-5 sm:p-6 max-h-[70vh] overflow-y-auto space-y-4">
+              <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <span>প্রস্তুতকারী: {readingNote.author}</span>
+                <span>প্রকাশের তারিখ: {readingNote.dateLabel}</span>
+              </div>
+              <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                {readingNote.content || 'কোনো বিস্তারিত বিবরণ পাওয়া যায়নি।'}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable A4 View for Teacher Notes from Specialized Library */}
+      {printingLibraryNote && (
+        <div className="printable-area hidden print:block bg-white p-8 text-black">
+          <div className="text-center pb-3 border-b-2 border-black mb-4 flex items-center justify-between">
+            <SchoolLogo customLogoUrl={schoolInfo.logoUrl} size={72} />
+            <div>
+              <h1 className="text-2xl font-bold font-serif">{schoolInfo.name}</h1>
+              <p className="text-xs">{schoolInfo.address}</p>
+              <h2 className="text-base font-bold font-serif mt-1">
+                বিশেষায়িত ডিজিটাল লাইব্রেরী — স্টাডি নোট
+              </h2>
+            </div>
+            <div className="w-16" />
+          </div>
+          <div className="border border-black p-3 mb-4 bg-slate-50 flex flex-wrap justify-between gap-2 text-sm font-bold">
+            <span>{printingLibraryNote.title}</span>
+            <span>
+              শ্রেণি: {printingLibraryNote.classNameBn}
+              {printingLibraryNote.subjectNameBn ? ` · ${printingLibraryNote.subjectNameBn}` : ''}
+              {printingLibraryNote.chapter ? ` (${printingLibraryNote.chapter})` : ''}
+            </span>
+          </div>
+          <div className="text-sm leading-relaxed whitespace-pre-line border border-black p-4 min-h-[480px]">
+            {printingLibraryNote.content}
+          </div>
+          <div className="pt-10 flex justify-between text-xs font-bold px-4">
+            <span>প্রস্তুতকারী: {printingLibraryNote.author}</span>
+            <span>তারিখ: {printingLibraryNote.dateLabel}</span>
+            <span>ডি-লিকন মডেল একাডেমী</span>
           </div>
         </div>
       )}

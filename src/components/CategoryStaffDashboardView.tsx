@@ -103,6 +103,7 @@ import {
   RoutineClassTarget,
   TeacherRoutineReminderCard,
 } from './TeacherRoutineReminderCard';
+import { AssemblyAndBellScheduleCard } from './AssemblyAndBellScheduleCard';
 
 interface CategoryStaffDashboardViewProps {
   session: PortalAuthSession;
@@ -342,13 +343,6 @@ const CATEGORY_VISUALS: Record<StaffCategoryKey, CategoryVisualMeta> = {
         desc: 'সাময়িক ও মাসিক পরীক্ষার নম্বর এন্ট্রি',
         icon: FileCheck2,
         iconClass: 'bg-emerald-800 text-white',
-      },
-      {
-        id: 'final_merit_slip',
-        title: 'চূড়ান্ত মেধাক্রম ও প্রমোশন পত্র',
-        desc: 'শিক্ষার্থীর ৩ সেমিস্টার নম্বর, মেধাক্রম, মন্তব্য ও অভিভাবক মন্তব্য সক্রিয় করে প্রিন্ট করুন',
-        icon: Award,
-        iconClass: 'bg-indigo-800 text-amber-300',
       },
       {
         id: 'notice_board_result',
@@ -627,6 +621,11 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         icon: QrCode,
         iconClass: 'bg-teal-800 text-amber-300',
       });
+    }
+    if (staffProfile.role === 'employee') {
+      for (const hiddenId of ['final_merit_slip', 'admit_card', 'seat_plan', 'tabulation']) {
+        map.delete(hiddenId);
+      }
     }
     return Array.from(map.values());
   }, [isDualTeacher, isDelegatedGateScanner, staffProfile.role, visualMeta.modules]);
@@ -1455,6 +1454,15 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
         );
       })()}
 
+      {/* Repeating Weekly Assembly (PT) Duty & Bell Schedule Reminder on ALL Teacher Dashboards */}
+      {isTeacherView && (
+        <AssemblyAndBellScheduleCard
+          mode="teacher_reminder"
+          currentTeacherId={staffProfile.id}
+          currentTeacherNameBn={staffProfile.nameBn}
+        />
+      )}
+
       {/* Clean 4-Tab Switcher for Teachers */}
       {isTeacherView && (
         <nav
@@ -1774,7 +1782,11 @@ export const CategoryStaffDashboardView: React.FC<CategoryStaffDashboardViewProp
               <TeacherMeritCommentsControlCard
                 assignedClassIds={assignedClassIds}
                 staffDisplayName={staffProfile.nameBn}
-                onNavigateToPrint={() => onNavigate('final_merit_slip')}
+                onNavigateToPrint={
+                  staffProfile.role === 'official'
+                    ? () => onNavigate('final_merit_slip')
+                    : () => onNavigate('notice_board_result')
+                }
                 readOnly={false}
               />
             </>

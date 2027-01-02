@@ -65,6 +65,8 @@ import {
   StaffAccount,
   StaffAttendanceRecord,
   SecurityGatepassLog,
+  GatepassEventMeta,
+  GatepassEventType,
   ScannerAuditEvent,
   ScannerAuditSource,
   ScannerAuditOutcome,
@@ -107,6 +109,7 @@ import {
   buildScannerVoiceMessage,
   DEFAULT_DAILY_SCHEDULE,
   DEFAULT_SCANNER_VOICE_SETTINGS,
+  evaluateGatepassEventMeta,
   getGuardianAudioStatus,
   getPendingBlockedSpeech,
   getSharedAudioContext,
@@ -283,6 +286,8 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   // PART 2: SMARTPHONE SCANNER & GATE AUTOMATION STATES
   // =========================================================================
   const [gateAction, setGateAction] = useState<'entry' | 'exit'>('entry');
+  const [gateEventType, setGateEventType] = useState<GatepassEventType>('entry');
+  const [autoTwoScanMode, setAutoTwoScanMode] = useState<boolean>(true);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
   const [soundBeepEnabled, setSoundBeepEnabled] = useState<boolean>(true);
   const [smsSimulationEnabled, setSmsSimulationEnabled] = useState<boolean>(true);
@@ -694,8 +699,10 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   const buildGuardianVoiceMessage = (
     student: Student,
     action: 'entry' | 'exit',
-    examDetails?: ExamAttendanceScanDetails | null
-  ) => buildGuardianVoiceMsgShared(student, action, activeDailySchedule, examDetails);
+    examDetails?: ExamAttendanceScanDetails | null,
+    gatepassMeta?: GatepassEventMeta | null
+  ) =>
+    buildGuardianVoiceMsgShared(student, action, activeDailySchedule, examDetails, gatepassMeta);
 
   // Android/iOS-safe Bengali Voice Synthesis helper (forceSpeak=true allows guardian phone playback independent of gate mute)
   const speakBengali = (
@@ -738,13 +745,53 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     const studentClass = classes.find((c) => c.id === student.classId);
     const classNameBn = studentClass?.nameBn || 'শ্রেণি';
     const isExamMode = Boolean(options.isExamAttendance);
-    const actionLabel = isExamMode
-      ? 'পরীক্ষায় উপস্থিতি নিশ্চিত'
-      : gateAction === 'entry'
-      ? 'বিদ্যালয়ে প্রবেশ'
-      : 'বিদ্যালয় থেকে প্রস্থান';
     const nowIso = new Date().toISOString();
     const portalIdCode = getStudentPortalId(student);
+
+    // 2-Scan automatic resolution (1st scan today = entry, 2nd scan today = dismissal)
+    // Explicit 'tiffin_out' and 'coaching_stay' modes are always honored verbatim.
+    const getDhakaDayKey = (ts: string) => {
+      try {
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Dhaka',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date(ts));
+      } catch {
+        return ts.split('T')[0] || '';
+      }
+    };
+    const todayKey = getDhakaDayKey(nowIso);
+    const studentTodayLogs = securityLogs.filter(
+      (l) => l.studentId === student.id && getDhakaDayKey(l.timestamp) === todayKey
+    );
+    const hasTodayEntry = studentTodayLogs.some(
+      (l) => l.action === 'entry' && l.gatepassMeta?.eventType !== 'coaching_stay'
+    );
+    let effectiveEventType: GatepassEventType = gateEventType;
+    if (!isExamMode && autoTwoScanMode && (gateEventType === 'entry' || gateEventType === 'dismissal')) {
+      effectiveEventType = hasTodayEntry ? 'dismissal' : 'entry';
+    }
+    const effectiveAction: 'entry' | 'exit' = isExamMode
+      ? 'entry'
+      : effectiveEventType === 'tiffin_out' || effectiveEventType === 'dismissal'
+      ? 'exit'
+      : 'entry';
+
+    const computedGatepassMeta: GatepassEventMeta | undefined = isExamMode
+      ? undefined
+      : evaluateGatepassEventMeta({
+          studentNameBn: student.nameBn,
+          eventType: effectiveEventType,
+          timestamp: nowIso,
+          dailySchedule: activeDailySchedule,
+        });
+
+    const actionLabel = isExamMode
+      ? 'পরীক্ষায় উপস্থিতি নিশ্চিত'
+      : computedGatepassMeta?.labelBn ||
+        (effectiveAction === 'entry' ? 'বিদ্যালয়ে প্রবেশ' : 'বিদ্যালয় থেকে প্রস্থান');
 
     const computedExamDetails = isExamMode
       ? computeExamDetailsForScan(student, examRoutines, {
@@ -756,10 +803,11 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
     const voiceMsg = isExamMode
       ? `${student.nameBn || 'শিক্ষার্থী'}, ধন্যবাদ।`
-      : buildScannerVoiceMessage(
+      : computedGatepassMeta?.announcementBn ||
+        buildScannerVoiceMessage(
           student,
           classNameBn,
-          gateAction,
+          effectiveAction,
           activeScannerVoiceSettings
         );
     const candidatePhones = [
@@ -779,7 +827,9 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     });
     const gateSmsBody = isExamMode
       ? `${schoolInfo.name}: প্রিয় অভিভাবক, আপনার সন্তান ${student.nameBn} (রোল: ${toBengaliRoll(student.roll)}, ${classNameBn}) আজ ${scanTimeBn} মিনিটে ${computedExamDetails?.subjectNameBn || 'পরীক্ষা'}-এ উপস্থিত হয়েছে।`
-      : gateAction === 'exit'
+      : computedGatepassMeta?.announcementBn
+      ? `${schoolInfo.name}: ${computedGatepassMeta.announcementBn}`
+      : effectiveAction === 'exit'
       ? `${schoolInfo.name}: প্রিয় অভিভাবক, আপনার সন্তান ${student.nameBn} (রোল: ${toBengaliRoll(student.roll)}, ${classNameBn}) আজ ${scanTimeBn} মিনিটে বিদ্যালয় থেকে নিরাপদে প্রস্থান করেছে।`
       : `${schoolInfo.name}: প্রিয় অভিভাবক, আপনার সন্তান ${student.nameBn} (রোল: ${toBengaliRoll(student.roll)}, ${classNameBn}) আজ ${scanTimeBn} মিনিটে নিরাপদে বিদ্যালয়ে প্রবেশ করেছে।`;
     const canAutoGatewaySms = Boolean(
@@ -804,9 +854,10 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       studentNameBn: student.nameBn,
       studentRoll: student.roll,
       classNameBn,
-      action: isExamMode ? 'entry' : gateAction,
+      action: effectiveAction,
       ...(isExamMode ? { scanPurpose: 'exam_attendance' as const } : {}),
       ...(computedExamDetails ? { examDetails: computedExamDetails } : {}),
+      ...(computedGatepassMeta ? { gatepassMeta: computedGatepassMeta } : {}),
       ...(options.rawQrPayload ? { rawQrPayload: options.rawQrPayload } : {}),
       timestamp: nowIso,
       guardianPhone,
@@ -815,7 +866,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       status: 'verified',
       operatorNote: computedExamDetails
         ? `পরীক্ষায় উপস্থিতি নিশ্চিত · ${computedExamDetails.subjectNameBn} · শেষ ${computedExamDetails.endTimeBn}`
-        : `${actionLabel} সফল হয়েছে · দৈনিক হাজিরা সংরক্ষিত`,
+        : `${actionLabel} · ${computedGatepassMeta?.exactTimeBn || scanTimeBn}`,
     };
 
     // 2. Immediately surface floating visual toast confirming ID recognition + alert start
@@ -836,7 +887,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       roll: student.roll,
       portalId: portalIdCode,
       avatarUrl: student.avatarUrl,
-      action: gateAction,
+      action: effectiveAction,
       isExamAttendance: isExamMode,
       examSubjectBn: computedExamDetails?.subjectNameBn,
       examEndTimeBn: computedExamDetails?.endTimeBn,
@@ -849,7 +900,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
     }, 7000);
 
     // 2a. Immediately persist today's attendance in Main DB / SchoolContext & notify Attendance app
-    markStudentAttendanceFromScan(student, gateAction, nowIso);
+    markStudentAttendanceFromScan(student, effectiveAction, nowIso);
 
     // 2b. Add security log locally & notify same-browser tabs
     addSecurityLog(newLogRecord);
@@ -2667,11 +2718,13 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         playAlarmChime();
         const act: 'entry' | 'exit' = recentLog.action === 'exit' ? 'exit' : 'entry';
         const recentExamDetails = recentLog.examDetails || null;
-        const announcement = buildGuardianVoiceMessage(signedStudent, act, recentExamDetails);
+        const recentMeta = recentLog.gatepassMeta || null;
+        const announcement = buildGuardianVoiceMessage(signedStudent, act, recentExamDetails, recentMeta);
         speakRepeatedGuardianAlert(signedStudent, act, activeDailySchedule, {
           repeatCount: 3,
           delayMs: 240,
           examDetails: recentExamDetails,
+          gatepassMeta: recentMeta,
           onBlocked: () => {
             setPendingBlockedSpeech({
               message: announcement,
@@ -2703,15 +2756,21 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       playAlarmChime();
       const act: 'entry' | 'exit' = freshCloudLog.action === 'exit' ? 'exit' : 'entry';
       const freshExamDetails = freshCloudLog.examDetails || null;
-      const announcement = buildGuardianVoiceMessage(signedStudent, act, freshExamDetails);
+      const freshMeta = freshCloudLog.gatepassMeta || null;
+      const announcement = buildGuardianVoiceMessage(signedStudent, act, freshExamDetails, freshMeta);
       showGuardianSystemNotification(
-        `${schoolInfo.name} • ${freshExamDetails ? 'পরীক্ষার উপস্থিতি' : 'লাইভ গেটপাস'}`,
+        `${schoolInfo.name} • ${
+          freshExamDetails
+            ? 'পরীক্ষার উপস্থিতি'
+            : freshMeta?.labelBn || 'লাইভ গেটপাস'
+        }`,
         announcement
       );
       speakRepeatedGuardianAlert(signedStudent, act, activeDailySchedule, {
         repeatCount: 3,
         delayMs: 240,
         examDetails: freshExamDetails,
+        gatepassMeta: freshMeta,
         onBlocked: () => {
           setPendingBlockedSpeech({
             message: announcement,
@@ -3921,34 +3980,83 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
               {/* Action Bar (Entry vs Exit + Audio Controls) */}
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
-                  <div>
-                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                      গেটপাস মুভমেন্ট নির্বাচন:
-                    </span>
-                    <div className="inline-flex rounded-xl p-1 bg-slate-100 border border-slate-200">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-600">
+                        গেটপাস মুভমেন্ট নির্বাচন:
+                      </span>
                       <button
                         type="button"
-                        onClick={() => setGateAction('entry')}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                          gateAction === 'entry'
+                        onClick={() => setAutoTwoScanMode((v) => !v)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          autoTwoScanMode
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                            : 'bg-slate-100 border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {autoTwoScanMode ? '✓ ২-স্ক্যান স্বয়ংক্রিয় মোড চালু' : '২-স্ক্যান স্বয়ংক্রিয় বন্ধ'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap rounded-xl p-1 bg-slate-100 border border-slate-200 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGateEventType('entry');
+                          setGateAction('entry');
+                        }}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                          gateEventType === 'entry'
                             ? 'bg-emerald-600 text-white shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         <UserCheck className="w-4 h-4" />
-                        <span>বিদ্যালয়ে প্রবেশ (Entry Gate)</span>
+                        <span>প্রবেশ (&lt;৯:০০ / দেরী)</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setGateAction('exit')}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                          gateAction === 'exit'
+                        onClick={() => {
+                          setGateEventType('tiffin_out');
+                          setGateAction('exit');
+                        }}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                          gateEventType === 'tiffin_out'
+                            ? 'bg-sky-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Clock className="w-4 h-4" />
+                        <span>টিফিন</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGateEventType('dismissal');
+                          setGateAction('exit');
+                        }}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                          gateEventType === 'dismissal'
                             ? 'bg-amber-600 text-white shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         <User className="w-4 h-4" />
-                        <span>বিদ্যালয় থেকে প্রস্থান (Exit Gate)</span>
+                        <span>ছুটি (সঠিক সময়সহ)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGateEventType('coaching_stay');
+                          setGateAction('entry');
+                        }}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                          gateEventType === 'coaching_stay'
+                            ? 'bg-indigo-700 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>কোচিং অবস্থান</span>
                       </button>
                     </div>
                   </div>
@@ -6240,15 +6348,48 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                           {log.classNameBn}
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          {(() => {
+                            const meta = log.gatepassMeta;
+                            let badgeClass =
                               log.action === 'entry'
                                 ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : 'bg-amber-100 text-amber-800 border border-amber-300'
-                            }`}
-                          >
-                            {log.action === 'entry' ? '↓ প্রবেশ' : '↑ প্রস্থান'}
-                          </span>
+                                : 'bg-amber-100 text-amber-800 border border-amber-300';
+                            let badgeLabel = log.action === 'entry' ? '↓ প্রবেশ' : '↑ প্রস্থান';
+
+                            if (meta) {
+                              if (meta.eventType === 'tiffin_out') {
+                                badgeClass = 'bg-orange-100 text-orange-900 border border-orange-300';
+                                badgeLabel = meta.labelBn || 'টিফিনের জন্য বাইরে গেছে';
+                              } else if (meta.eventType === 'coaching_stay') {
+                                badgeClass = 'bg-indigo-100 text-indigo-900 border border-indigo-300';
+                                badgeLabel = meta.labelBn || 'কোচিংয়ের জন্য অবস্থান করছে';
+                              } else if (meta.eventType === 'dismissal') {
+                                badgeClass = meta.isEarlyDismissal
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-teal-100 text-teal-900 border border-teal-300';
+                                badgeLabel = meta.labelBn || (meta.isEarlyDismissal ? 'আগাম ছুটি' : 'ছুটি হয়েছে');
+                              } else if (meta.punctualityStatus === 'late_class') {
+                                badgeClass = 'bg-rose-100 text-rose-900 border border-rose-300';
+                                badgeLabel = meta.labelBn || 'ক্লাসে দেরীতে প্রবেশ';
+                              } else if (meta.punctualityStatus === 'missed_assembly') {
+                                badgeClass = 'bg-amber-100 text-amber-900 border border-amber-300';
+                                badgeLabel = meta.labelBn || 'সমাবেশ থেকে বঞ্চিত';
+                              } else if (meta.punctualityStatus === 'on_time') {
+                                badgeClass = 'bg-emerald-100 text-emerald-900 border border-emerald-300';
+                                badgeLabel = meta.labelBn || 'সঠিক সময়ে প্রবেশ';
+                              } else if (meta.labelBn) {
+                                badgeLabel = meta.labelBn;
+                              }
+                            }
+
+                            return (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${badgeClass}`}
+                              >
+                                {badgeLabel}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-2.5 px-3 font-mono text-slate-700 text-[11px]">
                           {toBengaliNumber(log.guardianPhone)}
@@ -6278,8 +6419,14 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
                             onClick={() => {
                               const targetStd = students.find((s) => s.id === log.studentId);
                               const replayMsg = targetStd
-                                ? buildGuardianVoiceMessage(targetStd, log.action, log.examDetails || null)
-                                : log.examDetails?.guardianSummaryBn ||
+                                ? buildGuardianVoiceMessage(
+                                    targetStd,
+                                    log.action,
+                                    log.examDetails || null,
+                                    log.gatepassMeta || null
+                                  )
+                                : log.gatepassMeta?.announcementBn ||
+                                  log.examDetails?.guardianSummaryBn ||
                                   `শিক্ষার্থী ${log.studentNameBn}, ${log.classNameBn}, রোল নম্বর ${toBengaliNumber(log.studentRoll)}, ${log.action === 'entry' ? 'নিরাপদে বিদ্যালয়ে প্রবেশ করেছে' : 'বিদ্যালয় থেকে সফলভাবে প্রস্থান করেছে'}।`;
                               speakBengali(replayMsg, true);
                             }}

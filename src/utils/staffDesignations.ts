@@ -238,6 +238,9 @@ export function normalizeStaffDesignation(raw?: string | null): string {
   ) {
     return 'নৈশ প্রহরী';
   }
+  if (clean.includes('আইসিটি') && (clean.includes('শিক্ষক') || clean.includes('টিচার'))) {
+    return 'আইসিটি শিক্ষক';
+  }
   if (clean.includes('শিক্ষক') || clean.includes('টিচার')) {
     return 'শিক্ষক';
   }

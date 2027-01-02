@@ -216,3 +216,21 @@ export function generateAbsenceSMS(
 ): string {
   return `${schoolName}: প্রিয় অভিভাবক, আপনার সন্তান ${studentName} (রোল: ${toBengaliRoll(roll)}, শ্রেণি: ${className}), অদ্য ${date} তারিখে বিদ্যালয়ে অনুপস্থিত। নিয়মিত উপস্থিতি নিশ্চিত করার জন্য অনুরোধ করা হলো। - প্রধান শিক্ষক।`;
 }
+
+export function generateUnpreparedLessonSMS(params: {
+  studentName: string;
+  roll: number | string;
+  className: string;
+  date: string;
+  subjectName?: string;
+  teacherName?: string;
+  note?: string;
+  schoolName?: string;
+}): string {
+  const schoolName = params.schoolName || 'ডি-লিকন মডেল একাডেমী';
+  const rollBn = toBengaliRoll(params.roll);
+  const subjectPart = params.subjectName ? ` (${params.subjectName})` : '';
+  const notePart = params.note ? ` শিক্ষকের মন্তব্য: "${params.note}"।` : '';
+  const teacherPart = params.teacherName ? ` - ${params.teacherName}` : ' - শ্রেণি শিক্ষক';
+  return `${schoolName}: সম্মানিত অভিভাবক, আপনার সন্তান ${params.studentName} (রোল: ${rollBn}, শ্রেণি: ${params.className}) অদ্য ${params.date} তারিখে শ্রেণিতে নির্ধারিত পড়া${subjectPart} দিতে পারেনি।${notePart} অনুগ্রহ করে আজ বাসায় তার পড়াটি যত্নসহকারে রিভিশন করিয়ে দেবেন।${teacherPart}।`;
+}

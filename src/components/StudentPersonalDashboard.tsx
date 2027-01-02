@@ -164,7 +164,8 @@ interface StudentPersonalDashboardProps {
   buildGuardianVoiceMessage: (
     student: Student,
     action: 'entry' | 'exit',
-    examDetails?: ExamAttendanceScanDetails | null
+    examDetails?: ExamAttendanceScanDetails | null,
+    gatepassMeta?: import('../types').GatepassEventMeta | null
   ) => string;
   onLogout: () => void;
   isDeviceLocked?: boolean;
@@ -1615,7 +1616,12 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
           const examInfo = activeLog.examDetails || null;
           const activeMsg =
             externalLiveRingingAlert?.message ||
-            buildGuardianVoiceMessage(student, activeLog.action, examInfo);
+            buildGuardianVoiceMessage(
+              student,
+              activeLog.action,
+              examInfo,
+              activeLog.gatepassMeta || null
+            );
           return (
             <div className="bg-emerald-950 text-white rounded-2xl p-4 sm:p-5 shadow-lg border-2 border-emerald-400 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="space-y-2 flex-1">
@@ -1728,16 +1734,33 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
           const msg = buildGuardianVoiceMessage(
             student,
             latestChildAlarm.action,
-            latestChildAlarm.examDetails || null
+            latestChildAlarm.examDetails || null,
+            latestChildAlarm.gatepassMeta || null
           );
           return (
-            <div className="bg-emerald-900 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-emerald-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div
+              className={`text-white rounded-2xl p-4 sm:p-5 shadow-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                latestChildAlarm.gatepassMeta?.punctualityStatus === 'late_class'
+                  ? 'bg-rose-950 border-rose-400'
+                  : latestChildAlarm.gatepassMeta?.punctualityStatus === 'missed_assembly'
+                  ? 'bg-orange-950 border-orange-400'
+                  : latestChildAlarm.gatepassMeta?.eventType === 'tiffin_out'
+                  ? 'bg-sky-950 border-sky-400'
+                  : latestChildAlarm.gatepassMeta?.eventType === 'coaching_stay'
+                  ? 'bg-indigo-950 border-indigo-400'
+                  : latestChildAlarm.gatepassMeta?.isEarlyDismissal
+                  ? 'bg-amber-950 border-amber-400'
+                  : 'bg-emerald-900 border-emerald-400'
+              }`}
+            >
               <div className="space-y-1.5 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-amber-300">
                   <BellRing className="w-4 h-4 shrink-0" />
                   <span>
                     {latestChildAlarm.scanPurpose === 'exam_attendance'
                       ? `আজকের পরীক্ষার উপস্থিতি বার্তা (${new Date(latestChildAlarm.timestamp).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true })})`
+                      : latestChildAlarm.gatepassMeta?.labelBn
+                      ? `${latestChildAlarm.gatepassMeta.labelBn} (${latestChildAlarm.gatepassMeta.exactTimeBn || ''})`
                       : latestChildAlarm.action === 'exit'
                       ? `আজকের প্রস্থান বার্তা (${new Date(latestChildAlarm.timestamp).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true })})`
                       : `আজকের প্রবেশ বার্তা (${new Date(latestChildAlarm.timestamp).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true })})`}
@@ -2079,7 +2102,8 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                   {buildGuardianVoiceMessage(
                     student,
                     latestChildAlarm.action,
-                    latestChildAlarm.examDetails || null
+                    latestChildAlarm.examDetails || null,
+                    latestChildAlarm.gatepassMeta || null
                   )}
                 </p>
 
@@ -2286,6 +2310,56 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                 </div>
               </div>
             )}
+
+            {/* Urgent Supportive Alert for Unprepared Lesson (today or within last 3 days) */}
+            {(() => {
+              const recentMissedLesson =
+                todayDailyTracking?.lessonStatus === 'missed'
+                  ? todayDailyTracking
+                  : studentChecklistHistory.find((entry) => {
+                      if (entry.lessonStatus !== 'missed' || !entry.date) return false;
+                      const entryMs = Date.parse(`${entry.date}T00:00:00+06:00`);
+                      const todayMs = Date.parse(`${todayIso}T00:00:00+06:00`);
+                      if (!Number.isFinite(entryMs) || !Number.isFinite(todayMs)) return false;
+                      const diffDays = (todayMs - entryMs) / (1000 * 60 * 60 * 24);
+                      return diffDays >= 0 && diffDays <= 3;
+                    }) || null;
+              if (!recentMissedLesson) return null;
+              const isTodayMissed = recentMissedLesson.date === todayIso;
+              return (
+                <div className="rounded-xl border-2 border-rose-300 bg-rose-50/90 p-4 flex items-start gap-3 text-xs text-rose-950 shadow-xs">
+                  <BellRing className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-bold text-sm text-rose-900">
+                      অভিভাবকের জন্য জরুরি পড়াশোনা বার্তা{' '}
+                      <span className="text-xs font-semibold text-rose-700">
+                        ({isTodayMissed ? 'আজ' : recentMissedLesson.date})
+                      </span>
+                    </div>
+                    <p className="leading-relaxed">
+                      সম্মানিত অভিভাবক, আপনার সন্তান{' '}
+                      <strong>{student.nameBn}</strong>{' '}
+                      {isTodayMissed ? 'আজ' : `${recentMissedLesson.date} তারিখে`} শ্রেণিতে নির্ধারিত পড়া
+                      {recentMissedLesson.subjectNameBn
+                        ? ` (${recentMissedLesson.subjectNameBn})`
+                        : ''}{' '}
+                      দিতে পারেনি।
+                      {recentMissedLesson.teacherNameBn
+                        ? ` · শিক্ষক: ${recentMissedLesson.teacherNameBn}`
+                        : ''}
+                    </p>
+                    {recentMissedLesson.noteBn && (
+                      <p className="text-rose-900 bg-white/70 border border-rose-200 rounded-lg px-2.5 py-1.5 font-medium">
+                        শিক্ষকের মন্তব্য: &ldquo;{recentMissedLesson.noteBn}&rdquo;
+                      </p>
+                    )}
+                    <p className="text-[11px] font-semibold text-rose-800">
+                      পরামর্শ: অনুগ্রহ করে আজ বাসায় একটু সময় নিয়ে পড়াটি শান্তভাবে বুঝিয়ে ও রিভিশন করিয়ে দেবেন। কোনো অসুবিধা থাকলে শ্রেণিশিক্ষকের সাথে যোগাযোগ করুন।
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Alert when Jadur Kagoj missed today */}
             {todayDailyTracking?.jadurKagojMissed && !todayDailyTracking?.jadurKagojBrought && (

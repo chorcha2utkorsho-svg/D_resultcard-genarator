@@ -183,7 +183,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       ? [{ id: 'executive_overview', label: 'নির্বাহী বিশ্লেষণ', icon: TrendingUp }]
       : []),
     { id: 'invite_links', label: 'রেফারেল লিংক', icon: Link2 },
-    { id: 'my_dashboard', label: 'আমার ড্যাশবোর্ড ও বেতন', icon: Timer },
+    {
+      id: 'my_dashboard',
+      label: isAlsoTeacher ? 'শিক্ষক ড্যাশবোর্ড ও বেতন' : 'আমার ড্যাশবোর্ড ও বেতন',
+      icon: Timer,
+    },
     { id: 'daily_report', label: 'দৈনিক আদায় রিপোর্ট', icon: Receipt },
     { id: 'fees', label: 'বকেয়া ও ফি আদায়', icon: CreditCard },
     { id: 'defaulters', label: 'খেলাপি তালিকা', icon: ShieldAlert },
@@ -275,7 +279,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             : []),
           { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
           { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
-          { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
           { id: 'student_certificates', label: 'ছাড়পত্র ও প্রশংসাপত্র', icon: ScrollText },
           { id: 'digital_library', label: 'ডিজিটাল লাইব্রেরি', icon: Library },
           { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
@@ -302,7 +305,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'invite_links', label: 'অভিভাবক অ্যাপ লিংক', icon: Link2 },
     { id: 'attendance', label: 'শিক্ষার্থী হাজিরা', icon: CalendarCheck },
     { id: 'marks_entry', label: isReadOnlyTeacherNav ? 'মার্ক ও ফলাফল' : 'মার্ক এন্ট্রি', icon: FileCheck2 },
-    { id: 'final_merit_slip', label: 'চূড়ান্ত মেধাক্রম পত্র', icon: Award },
     { id: 'student_certificates', label: 'ছাড়পত্র ও প্রশংসাপত্র', icon: ScrollText },
     { id: 'syllabus', label: 'সিলেবাস', icon: BookOpen },
     { id: 'question_papers', label: 'প্রশ্নপত্র', icon: HelpCircle },

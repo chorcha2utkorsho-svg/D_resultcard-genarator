@@ -74,6 +74,7 @@ import {
   resolveStaffCategoryKey,
 } from './utils/staffDesignations';
 import { normalizePartnerDisplayName } from './utils/staffDirectorySeed';
+import { MASTER_CLASS_ROUTINE, doesRoutineCellMatchTeacher } from './data/masterClassRoutine';
 import { useGatepassRealtime } from './hooks/useGatepassRealtime';
 import {
   isMobileAudioUnlocked,
@@ -346,17 +347,18 @@ function MainContent() {
   const previewEmployees = React.useMemo(
     () =>
       staffAccounts
-        .filter((s) => s.role === 'employee' && s.status !== 'pending')
+        .filter((s) => {
+          if (s.role !== 'employee' || s.status === 'pending') return false;
+          const cat = resolveStaffCategoryKey(s, s.designationBn);
+          return cat !== 'teacher';
+        })
         .sort((a, b) => {
-          const aIsNonTeacher =
-            resolveStaffCategoryKey(a, a.designationBn) === 'teacher' || Boolean(a.isAlsoTeacher)
-              ? 1
-              : 0;
-          const bIsNonTeacher =
-            resolveStaffCategoryKey(b, b.designationBn) === 'teacher' || Boolean(b.isAlsoTeacher)
-              ? 1
-              : 0;
-          return aIsNonTeacher - bIsNonTeacher;
+          const order = (cat: string) =>
+            cat === 'office_assistant' ? 0 : cat === 'ayah' ? 1 : cat === 'night_guard' ? 2 : 3;
+          return (
+            order(resolveStaffCategoryKey(a, a.designationBn)) -
+            order(resolveStaffCategoryKey(b, b.designationBn))
+          );
         }),
     [staffAccounts]
   );
@@ -829,7 +831,16 @@ function MainContent() {
   ]);
 
   const effectiveIsAlsoTeacher = Boolean(
-    signedInStaffObj?.isAlsoTeacher ?? effectiveSession?.isAlsoTeacher
+    signedInStaffObj?.isAlsoTeacher ??
+      effectiveSession?.isAlsoTeacher ??
+      (effectiveSession?.role === 'official' &&
+        MASTER_CLASS_ROUTINE.some((row) =>
+          Object.values(row.slots).some((cell) =>
+            cell?.teacherBn
+              ? doesRoutineCellMatchTeacher(cell.teacherBn, effectiveSession.displayName || '')
+              : false
+          )
+        ))
   );
   const effectiveIsExpatInvestor = isPreviewingRole
     ? Boolean(effectiveSession?.role === 'official' && effectiveSession?.isExpatInvestor)
@@ -1654,7 +1665,7 @@ function MainContent() {
                           isPreviewingRole ? 'text-emerald-300' : 'text-emerald-800'
                         }`}
                       >
-                        একমাত্র ডেভেলপার: প্রিন্স
+                        সিস্টেম অ্যাডমিন
                       </span>
                       <span
                         className={`hidden sm:inline ${isPreviewingRole ? 'text-white/40' : 'text-slate-300'}`}
@@ -2194,12 +2205,22 @@ function MainContent() {
               />
             )}
             {currentTab === 'final_merit_slip' && (
-              <FinalMeritSlipView
-                readOnly={isCoreEditReadOnly}
-                reviewerNameBn={effectiveSession.displayName}
-                reviewerRole={effectiveSession.role}
-                reviewerDesignationBn={effectiveSession.designationBn || effectiveSession.subLabel}
-              />
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                <ShieldCheck className="w-8 h-8 text-amber-600 mx-auto" />
+                <h3 className="text-base font-serif font-bold text-slate-900">
+                  চূড়ান্ত মেধাক্রম ও প্রমোশন পত্র শিক্ষক ড্যাশবোর্ডে সীমাবদ্ধ
+                </h3>
+                <p className="text-xs text-slate-600 max-w-md mx-auto">
+                  এই টুলটি শুধুমাত্র প্রিন্সিপাল ও প্রশাসনিক পোর্টাল থেকে ব্যবহারযোগ্য।
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('dashboard')}
+                  className="px-4 py-2 rounded-lg bg-[#0F1E3D] text-white text-xs font-bold cursor-pointer"
+                >
+                  ড্যাশবোর্ডে ফিরে যান
+                </button>
+              </div>
             )}
             {currentTab === 'notice_board_result' && (
               <NoticeBoardResultView
@@ -2318,10 +2339,10 @@ function MainContent() {
             {currentTab === 'question_papers' && (
               <QuestionPaperGenerator readOnly={isCoreEditReadOnly} />
             )}
-            {currentTab === 'notes' && <NotesView readOnly={isCoreEditReadOnly} />}
+            {currentTab === 'notes' && <NotesView readOnly={false} />}
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
-                mode={isCoreEditReadOnly ? 'student' : 'manage'}
+                mode="manage"
                 uploaderName={effectiveSession.displayName}
                 uploaderRole="employee"
               />
@@ -2461,6 +2482,8 @@ function MainContent() {
                 <OfficialExecutiveDashboard
                   session={effectiveSession}
                   onNavigate={(tab) => setCurrentTab(tab)}
+                  onOpenClassroomTarget={handleOpenClassroomTarget}
+                  isAlsoTeacher={effectiveIsAlsoTeacher}
                   linkedChildrenCount={effectiveLinkedChildren.length}
                   staffVoiceAutoplayBlocked={staffVoiceAutoplayBlocked}
                   onClearStaffVoiceBlocked={() => setStaffVoiceAutoplayBlocked(false)}
@@ -2470,6 +2493,8 @@ function MainContent() {
               <OfficialExecutiveDashboard
                 session={effectiveSession}
                 onNavigate={(tab) => setCurrentTab(tab)}
+                onOpenClassroomTarget={handleOpenClassroomTarget}
+                isAlsoTeacher={effectiveIsAlsoTeacher}
                 linkedChildrenCount={effectiveLinkedChildren.length}
                 staffVoiceAutoplayBlocked={staffVoiceAutoplayBlocked}
                 onClearStaffVoiceBlocked={() => setStaffVoiceAutoplayBlocked(false)}
@@ -2711,10 +2736,10 @@ function MainContent() {
             {currentTab === 'question_papers' && (
               <QuestionPaperGenerator readOnly={isCoreEditReadOnly} />
             )}
-            {currentTab === 'notes' && <NotesView readOnly={isCoreEditReadOnly} />}
+            {currentTab === 'notes' && <NotesView readOnly={false} />}
             {currentTab === 'digital_library' && (
               <DigitalLibraryView
-                mode={isCoreEditReadOnly ? 'student' : 'manage'}
+                mode="manage"
                 uploaderName={effectiveSession.displayName}
                 uploaderRole="official"
               />

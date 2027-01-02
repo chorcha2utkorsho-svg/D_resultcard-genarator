@@ -211,7 +211,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'studentId', 'portalUserId', 'classId', 'studentNameBn', 'studentRoll', 'classNameBn',
           'action', 'timestamp', 'serverTimestamp', 'status', 'voiceDispatched',
-          'smsDispatched', 'scanPurpose', 'examDetailsJson', 'guardianAcknowledged', 'guardianResponse',
+          'smsDispatched', 'scanPurpose', 'examDetailsJson', 'gatepassMetaJson', 'guardianAcknowledged', 'guardianResponse',
           'acknowledgedAt', 'acknowledgedBy', 'ownerUid', 'guardianUid', 'guardianUids',
           'createdAt', 'updatedAt'
         ]) &&
@@ -230,6 +230,7 @@ service cloud.firestore {
         (!('smsDispatched' in data) || data.smsDispatched is bool) &&
         (!('scanPurpose' in data) || data.scanPurpose in ['gatepass', 'exam_attendance']) &&
         (!('examDetailsJson' in data) || (data.examDetailsJson is string && data.examDetailsJson.size() <= 4000)) &&
+        (!('gatepassMetaJson' in data) || (data.gatepassMetaJson is string && data.gatepassMetaJson.size() <= 2000)) &&
         (!('guardianAcknowledged' in data) || data.guardianAcknowledged is bool) &&
         (!('guardianResponse' in data) || (data.guardianResponse is string && data.guardianResponse.size() <= 300)) &&
         (!('acknowledgedAt' in data) || (data.acknowledgedAt is string && data.acknowledgedAt.size() <= 64)) &&
@@ -830,6 +831,77 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidStudentDevelopmentProfile(data) {
+      return data.keys().hasAll([
+          'id', 'studentId', 'scalesJson', 'targetsJson', 'ownerUid', 'teacherUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'scalesJson', 'targetsJson',
+          'positiveHighlightCount', 'lastPositiveNoteBn', 'lastPositiveBy', 'lastPositiveAt',
+          'teacherGoalNoteBn', 'updatedBy',
+          'ownerUid', 'teacherUid', 'guardianUid', 'guardianUids',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        data.scalesJson is string && data.scalesJson.size() >= 2 && data.scalesJson.size() <= 2000 &&
+        data.targetsJson is string && data.targetsJson.size() >= 2 && data.targetsJson.size() <= 12000 &&
+        (!('positiveHighlightCount' in data) || (data.positiveHighlightCount is number && data.positiveHighlightCount >= 0 && data.positiveHighlightCount <= 100000)) &&
+        (!('lastPositiveNoteBn' in data) || (data.lastPositiveNoteBn is string && data.lastPositiveNoteBn.size() <= 600)) &&
+        (!('lastPositiveBy' in data) || (data.lastPositiveBy is string && data.lastPositiveBy.size() <= 160)) &&
+        (!('lastPositiveAt' in data) || (data.lastPositiveAt is string && data.lastPositiveAt.size() <= 64)) &&
+        (!('teacherGoalNoteBn' in data) || (data.teacherGoalNoteBn is string && data.teacherGoalNoteBn.size() <= 1000)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.teacherUid) &&
+        (!('guardianUid' in data) || (data.guardianUid is string && data.guardianUid.size() <= 128)) &&
+        (!('guardianUids' in data) || (
+          data.guardianUids is list &&
+          data.guardianUids.size() <= 10 &&
+          (data.guardianUids.size() == 0 || (data.guardianUids[0] is string && data.guardianUids[0].size() <= 128))
+        )) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudentTrackingEvent(data) {
+      return data.keys().hasAll([
+          'id', 'date', 'studentId', 'classId', 'eventType', 'summaryBn', 'teacherNameBn',
+          'ownerUid', 'teacherUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'date', 'studentId', 'classId', 'section',
+          'eventType', 'summaryBn', 'subjectNameBn', 'noteBn',
+          'teacherId', 'teacherNameBn',
+          'ownerUid', 'teacherUid', 'guardianUid', 'guardianUids',
+          'clientCreatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 24 &&
+        isValidId(data.studentId) &&
+        data.classId is string && data.classId.size() >= 1 && data.classId.size() <= 64 &&
+        (!('section' in data) || (data.section is string && data.section.size() <= 32)) &&
+        data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 64 &&
+        data.summaryBn is string && data.summaryBn.size() >= 1 && data.summaryBn.size() <= 500 &&
+        (!('subjectNameBn' in data) || (data.subjectNameBn is string && data.subjectNameBn.size() <= 120)) &&
+        (!('noteBn' in data) || (data.noteBn is string && data.noteBn.size() <= 600)) &&
+        (!('teacherId' in data) || (data.teacherId is string && data.teacherId.size() <= 128)) &&
+        data.teacherNameBn is string && data.teacherNameBn.size() >= 1 && data.teacherNameBn.size() <= 160 &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.teacherUid) &&
+        (!('guardianUid' in data) || (data.guardianUid is string && data.guardianUid.size() <= 128)) &&
+        (!('guardianUids' in data) || (
+          data.guardianUids is list &&
+          data.guardianUids.size() <= 10 &&
+          (data.guardianUids.size() == 0 || (data.guardianUids[0] is string && data.guardianUids[0].size() <= 128))
+        )) &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isBootstrappedAdmin();
@@ -838,11 +910,22 @@ service cloud.firestore {
     }
 
     match /authorizedStaffEmails/{emailKey} {
-      allow get: if isSignedIn() && isValidEmailKey(emailKey) && (isAdmin() || callerEmailLower() == emailKey);
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && isValidEmailKey(emailKey) && isValidAuthorizedStaffEmail(incoming()) &&
-        incoming().email == emailKey;
-      allow delete: if isAdmin() && isValidEmailKey(emailKey);
+      allow get: if isSignedIn() && isValidEmailKey(emailKey) && (isAdmin() || isPrincipalOrOfficialStaff() || callerEmailLower() == emailKey);
+      allow list: if isAdmin() || isPrincipalOrOfficialStaff();
+      allow create, update: if isValidEmailKey(emailKey) && isValidAuthorizedStaffEmail(incoming()) &&
+        incoming().email == emailKey && (
+          isAdmin() || (
+            isPrincipalOrOfficialStaff() &&
+            incoming().role in ['employee', 'teacher'] &&
+            (resource == null || existing().role in ['employee', 'teacher'])
+          )
+        );
+      allow delete: if isValidEmailKey(emailKey) && (
+        isAdmin() || (
+          isPrincipalOrOfficialStaff() &&
+          existing().role in ['employee', 'teacher']
+        )
+      );
     }
 
     match /test/{docId} {
@@ -1325,19 +1408,17 @@ service cloud.firestore {
       }
 
       match /libraryMaterials/{materialId} {
-        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(materialId) &&
-          (isAuthorizedStaff() || (resource != null && existing().ownerUid == request.auth.uid));
-        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
-          (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(materialId);
+        allow list: if isSignedIn() && isValidId(schoolId);
         allow create: if isSignedIn() && isValidId(schoolId) && isValidId(materialId) &&
           isValidLibraryMaterial(incoming()) &&
           incoming().id == materialId &&
           (isAdmin() || !isSchoolCoreLocked(schoolId)) &&
-          (isPrincipalOrOfficialStaff() || incoming().ownerUid == request.auth.uid) &&
+          (isAuthorizedStaff() || incoming().ownerUid == request.auth.uid) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/schools/$(schoolId)) &&
-          (isPrincipalOrOfficialStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
+          (isAuthorizedStaff() || get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid);
         allow update: if isSignedIn() && isValidId(schoolId) && isValidId(materialId) &&
           isValidLibraryMaterial(incoming()) &&
           incoming().id == existing().id &&
@@ -1347,7 +1428,7 @@ service cloud.firestore {
           (isAdmin() || (
             !isSchoolCoreLocked(schoolId) && (
               isPrincipalOrOfficialStaff() || (
-                existing().ownerUid == request.auth.uid &&
+                isAuthorizedStaff() &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'title', 'description', 'category', 'classId', 'subjectId',
                   'subjectNameBn', 'chapter', 'downloadsCount', 'academicYear', 'updatedAt'
@@ -1355,7 +1436,7 @@ service cloud.firestore {
               )
             )
           ));
-        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(materialId);
+        allow delete: if (isAdmin() || isPrincipalOrOfficialStaff()) && isValidId(schoolId) && isValidId(materialId);
       }
 
       match /finalMeritSlips/{slipId} {
@@ -1641,6 +1722,79 @@ service cloud.firestore {
             ])
           ));
         allow delete: if isAdmin() && isValidId(schoolId) && isValidId(trackerId);
+      }
+
+      match /studentDevelopmentProfiles/{profileId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(profileId) &&
+          (isAuthorizedStaff() ||
+            (resource == null && exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+              get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid) ||
+            (resource != null && (
+              existing().ownerUid == request.auth.uid ||
+              existing().teacherUid == request.auth.uid ||
+              existing().guardianUid == request.auth.uid ||
+              ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids)
+            )));
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
+          (isSignedIn() && (
+            resource.data.ownerUid == request.auth.uid ||
+            resource.data.teacherUid == request.auth.uid ||
+            resource.data.guardianUid == request.auth.uid ||
+            request.auth.uid in resource.data.guardianUids
+          ));
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(profileId) &&
+          isValidStudentDevelopmentProfile(incoming()) &&
+          incoming().id == profileId &&
+          incoming().studentId == profileId &&
+          incoming().teacherUid == request.auth.uid &&
+          (isAuthorizedStaff() || incoming().ownerUid == request.auth.uid) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(profileId) &&
+          isValidStudentDevelopmentProfile(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().studentId == existing().studentId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().teacherUid == request.auth.uid &&
+          (isAdmin() || isAuthorizedStaff() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'scalesJson', 'targetsJson',
+              'positiveHighlightCount', 'lastPositiveNoteBn', 'lastPositiveBy', 'lastPositiveAt',
+              'teacherGoalNoteBn', 'updatedBy',
+              'teacherUid', 'guardianUid', 'guardianUids', 'clientUpdatedAt', 'updatedAt'
+            ])
+          ));
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(profileId);
+      }
+
+      match /studentTrackingEvents/{eventId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(eventId) &&
+          (isAuthorizedStaff() ||
+            (resource != null && (
+              existing().ownerUid == request.auth.uid ||
+              existing().teacherUid == request.auth.uid ||
+              existing().guardianUid == request.auth.uid ||
+              ('guardianUids' in existing() && existing().guardianUids is list && request.auth.uid in existing().guardianUids)
+            )));
+        allow list: if isBootstrappedAdmin() || isAuthorizedStaff() ||
+          (isSignedIn() && (
+            resource.data.ownerUid == request.auth.uid ||
+            resource.data.teacherUid == request.auth.uid ||
+            resource.data.guardianUid == request.auth.uid ||
+            request.auth.uid in resource.data.guardianUids
+          ));
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(eventId) &&
+          isValidStudentTrackingEvent(incoming()) &&
+          incoming().id == eventId &&
+          incoming().teacherUid == request.auth.uid &&
+          (isAuthorizedStaff() || incoming().ownerUid == request.auth.uid) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(schoolId) && isValidId(eventId);
       }
 
       match /dailyDiaries/{diaryId} {

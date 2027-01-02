@@ -1,4 +1,11 @@
-import { ExamAttendanceScanDetails, ScannerVoiceSettings, Student } from '../types';
+import {
+  ExamAttendanceScanDetails,
+  GatepassEventMeta,
+  GatepassEventType,
+  GatepassPunctualityStatus,
+  ScannerVoiceSettings,
+  Student,
+} from '../types';
 import { toBengaliNumber, toBengaliOrdinal, toBengaliRoll } from './bengali';
 
 export interface DailyScheduleConfig {
@@ -9,10 +16,10 @@ export interface DailyScheduleConfig {
 }
 
 export const DEFAULT_DAILY_SCHEDULE: DailyScheduleConfig = {
-  ptStartTimeBn: 'আটটা পঞ্চান্ন মিনিটে',
+  ptStartTimeBn: 'নয়টায়',
   classStartTimeBn: 'নয়টা বিশ মিনিটে',
-  breakTimeBn: 'দুপুর একটা দশ মিনিটে',
-  dismissalTimeBn: 'বিকাল চারটায়',
+  breakTimeBn: 'দুপুর বারোটা পঞ্চান্ন মিনিটে',
+  dismissalTimeBn: 'বিকাল চারটা দশ মিনিটে',
 };
 
 const LEGACY_LONG_SCANNER_TEMPLATES = new Set([
@@ -75,14 +82,142 @@ export function buildScannerVoiceMessage(
     .replace(/\{roll\}|\{রোল\}/gi, studentRoll);
 }
 
+export function getDhakaHourMinuteFromTimestamp(ts?: string | number | Date): {
+  hour24: number;
+  minute: number;
+  totalMinutes: number;
+} {
+  const date = ts ? new Date(ts) : new Date();
+  const validDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Dhaka',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(validDate);
+    const hRaw = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+    const hour24 = hRaw === 24 ? 0 : hRaw;
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+    return { hour24, minute, totalMinutes: hour24 * 60 + minute };
+  } catch {
+    const hour24 = validDate.getHours();
+    const minute = validDate.getMinutes();
+    return { hour24, minute, totalMinutes: hour24 * 60 + minute };
+  }
+}
+
+export function formatDhakaClockTimeBn(ts?: string | number | Date): string {
+  const { hour24, minute } = getDhakaHourMinuteFromTimestamp(ts);
+  const period =
+    hour24 < 6
+      ? 'রাত'
+      : hour24 < 12
+      ? 'সকাল'
+      : hour24 < 15
+      ? 'দুপুর'
+      : hour24 < 18
+      ? 'বিকাল'
+      : hour24 < 20
+      ? 'সন্ধ্যা'
+      : 'রাত';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const minPadded = String(minute).padStart(2, '0');
+  return `${period} ${toBengaliNumber(hour12)}:${toBengaliNumber(minPadded)}`;
+}
+
+export function evaluateGatepassEventMeta(params: {
+  studentNameBn: string;
+  eventType: GatepassEventType;
+  timestamp?: string | number | Date;
+  dailySchedule?: Partial<DailyScheduleConfig> | null;
+}): GatepassEventMeta {
+  const studentName = (params.studentNameBn || 'আপনার সন্তান').trim();
+  const { totalMinutes } = getDhakaHourMinuteFromTimestamp(params.timestamp);
+  const exactTimeBn = formatDhakaClockTimeBn(params.timestamp);
+  const schedule = {
+    ptStartTimeBn: params.dailySchedule?.ptStartTimeBn || DEFAULT_DAILY_SCHEDULE.ptStartTimeBn,
+    classStartTimeBn: params.dailySchedule?.classStartTimeBn || DEFAULT_DAILY_SCHEDULE.classStartTimeBn,
+    breakTimeBn: params.dailySchedule?.breakTimeBn || DEFAULT_DAILY_SCHEDULE.breakTimeBn,
+    dismissalTimeBn: params.dailySchedule?.dismissalTimeBn || DEFAULT_DAILY_SCHEDULE.dismissalTimeBn,
+  };
+
+  if (params.eventType === 'tiffin_out') {
+    return {
+      eventType: 'tiffin_out',
+      exactTimeBn,
+      labelBn: 'টিফিনের জন্য বাইরে গেছে',
+      announcementBn: `মনোযোগ দিন! আপনার প্রিয় ${studentName}, ঠিক ${exactTimeBn} মিনিটে টিফিনের জন্য স্কুলের বাইরে গেছে।`,
+    };
+  }
+
+  if (params.eventType === 'coaching_stay') {
+    return {
+      eventType: 'coaching_stay',
+      exactTimeBn,
+      labelBn: 'কোচিংয়ের জন্য অবস্থান করছে',
+      announcementBn: `মনোযোগ দিন! আপনার প্রিয় ${studentName}, ছুটির পর কোচিংয়ের জন্য স্কুলে অবস্থান করছে। স্ক্যানের সময় ${exactTimeBn}।`,
+    };
+  }
+
+  if (params.eventType === 'dismissal') {
+    // Regular dismissal is 04:10 PM (16:10 = 970 min). Anything before 03:50 PM (950 min) is early dismissal.
+    const isEarlyDismissal = totalMinutes < 950;
+    return {
+      eventType: 'dismissal',
+      exactTimeBn,
+      isEarlyDismissal,
+      labelBn: isEarlyDismissal ? `আগাম ছুটি (${exactTimeBn})` : `ছুটি হয়েছে (${exactTimeBn})`,
+      announcementBn: isEarlyDismissal
+        ? `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আজকে নিয়মিত সময়ের আগেই ঠিক ${exactTimeBn} বাজে ছুটি হয়েছে এবং সে নিরাপদে স্কুল প্রাঙ্গণ থেকে প্রস্থান করেছে।`
+        : `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আজকে ঠিক ${exactTimeBn} বাজে ছুটি হয়েছে এবং সে নিরাপদে স্কুল প্রাঙ্গণ থেকে প্রস্থান করেছে।`,
+    };
+  }
+
+  // Entry punctuality check (exact user rules):
+  // < 09:00 (540): সঠিক সময়ের মধ্যে স্কুলে পৌঁছেছে
+  // 09:00–09:09 (540–549): সমাবেশের সময় পৌঁছেছে
+  // 09:10–09:19 (550–559): শৃঙ্খলা চর্চার সমাবেশ থেকে বঞ্চিত হয়েছে
+  // >= 09:20 (560+): ক্লাসে দেরীতে প্রবেশ করেছে (এবং সমাবেশ থেকে বঞ্চিত)
+  let punctualityStatus: GatepassPunctualityStatus = 'on_time';
+  let labelBn = 'সঠিক সময়ে প্রবেশ';
+  let announcementBn = `মনোযোগ দিন! আপনার প্রিয় ${studentName}, সঠিক সময়ের মধ্যে (${exactTimeBn}) স্কুলে পৌঁছেছে। আজকে সমাবেশ শুরু হবে ${schedule.ptStartTimeBn}, ক্লাস শুরু হবে ${schedule.classStartTimeBn}। টিফিন বিরতি ${schedule.breakTimeBn} এবং ছুটি ${schedule.dismissalTimeBn}।`;
+
+  if (totalMinutes >= 560) {
+    punctualityStatus = 'late_class';
+    labelBn = 'ক্লাসে দেরীতে প্রবেশ';
+    announcementBn = `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আজ ${exactTimeBn} বাজে স্কুলে পৌঁছেছে। সকাল ৯টা ২০-এর পরে আসায় সে শৃঙ্খলা চর্চার সমাবেশ থেকে বঞ্চিত হয়েছে এবং ক্লাসে দেরীতে প্রবেশ করেছে।`;
+  } else if (totalMinutes >= 550) {
+    punctualityStatus = 'missed_assembly';
+    labelBn = 'সমাবেশ থেকে বঞ্চিত';
+    announcementBn = `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আজ ${exactTimeBn} বাজে স্কুলে পৌঁছেছে। সকাল ৯টা ১০ বা তার পরে আসায় সে আজকের শৃঙ্খলা চর্চার সমাবেশ থেকে বঞ্চিত হয়েছে।`;
+  } else if (totalMinutes >= 540) {
+    punctualityStatus = 'assembly_window';
+    labelBn = 'সমাবেশের সময় প্রবেশ';
+    announcementBn = `মনোযোগ দিন! আপনার প্রিয় ${studentName}, সকাল ${exactTimeBn} বাজে স্কুলে পৌঁছেছে। বর্তমানে শৃঙ্খলা চর্চার সমাবেশ চলছে।`;
+  }
+
+  return {
+    eventType: 'entry',
+    punctualityStatus,
+    exactTimeBn,
+    labelBn,
+    announcementBn,
+  };
+}
+
 export function buildGuardianVoiceMessage(
   student: Pick<Student, 'nameBn'>,
   action: 'entry' | 'exit',
   dailySchedule?: Partial<DailyScheduleConfig> | null,
-  examDetails?: ExamAttendanceScanDetails | null
+  examDetails?: ExamAttendanceScanDetails | null,
+  gatepassMeta?: GatepassEventMeta | null
 ): string {
   if (examDetails && examDetails.guardianSummaryBn) {
     return examDetails.guardianSummaryBn;
+  }
+  if (gatepassMeta?.announcementBn) {
+    return gatepassMeta.announcementBn;
   }
   const schedule = {
     ptStartTimeBn: dailySchedule?.ptStartTimeBn || DEFAULT_DAILY_SCHEDULE.ptStartTimeBn,
@@ -93,7 +228,7 @@ export function buildGuardianVoiceMessage(
   const studentName = student.nameBn || 'আপনার সন্তান';
 
   if (action === 'entry') {
-    return `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আপনার সন্তান ${studentName} এইমাত্র স্কুল প্রাঙ্গনে প্রবেশ করেছে। আজকে পিটি শুরু হবে ${schedule.ptStartTimeBn}, ক্লাস শুরু হবে ${schedule.classStartTimeBn}। প্রথমবার বিরতি থাকবে ${schedule.breakTimeBn}। ছুটি ${schedule.dismissalTimeBn}।`;
+    return `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আপনার সন্তান ${studentName} এইমাত্র স্কুল প্রাঙ্গনে প্রবেশ করেছে। আজকে সমাবেশ শুরু হবে ${schedule.ptStartTimeBn}, ক্লাস শুরু হবে ${schedule.classStartTimeBn}। টিফিন বিরতি থাকবে ${schedule.breakTimeBn}। ছুটি ${schedule.dismissalTimeBn}।`;
   }
   return `মনোযোগ দিন! আপনার প্রিয় ${studentName}, আপনার সন্তান ${studentName} এইমাত্র স্কুল প্রাঙ্গন থেকে নিরাপদে প্রস্থান করেছে।`;
 }
@@ -103,16 +238,35 @@ export function buildGuardianRepeatedAlertPhrases(
   action: 'entry' | 'exit',
   dailySchedule?: Partial<DailyScheduleConfig> | null,
   repeatCount = 3,
-  examDetails?: ExamAttendanceScanDetails | null
+  examDetails?: ExamAttendanceScanDetails | null,
+  gatepassMeta?: GatepassEventMeta | null
 ): string[] {
   const studentName = student.nameBn || 'আপনার সন্তান';
-  const primary = buildGuardianVoiceMessage(student, action, dailySchedule, examDetails);
+  const primary = buildGuardianVoiceMessage(
+    student,
+    action,
+    dailySchedule,
+    examDetails,
+    gatepassMeta
+  );
   const shortRepeat = examDetails
     ? `প্রিয় অভিভাবক, ${studentName}-এর ${examDetails.examName}-এ উপস্থিতি নিশ্চিত হয়েছে। আজ ${toBengaliOrdinal(examDetails.todayOrder)} পরীক্ষা, বিষয় ${examDetails.subjectNameBn}। পরীক্ষা শেষ হবে ${examDetails.endTimeBn}। ${
         examDetails.remainingCount > 0
           ? `আরও ${toBengaliNumber(examDetails.remainingCount)}টি পরীক্ষা বাকি আছে।`
           : 'সকল পরীক্ষা সম্পন্ন হচ্ছে।'
       }`
+    : gatepassMeta?.eventType === 'tiffin_out'
+    ? `প্রিয় অভিভাবক, ${studentName} টিফিনের জন্য বাইরে গেছে। সময়: ${gatepassMeta.exactTimeBn || ''}।`
+    : gatepassMeta?.eventType === 'coaching_stay'
+    ? `প্রিয় অভিভাবক, ${studentName} ছুটির পর কোচিংয়ের জন্য স্কুলে অবস্থান করছে।`
+    : gatepassMeta?.eventType === 'dismissal'
+    ? `প্রিয় অভিভাবক, আজকে ঠিক ${gatepassMeta.exactTimeBn || ''} বাজে ${studentName}-এর ছুটি হয়েছে।`
+    : gatepassMeta?.punctualityStatus === 'late_class'
+    ? `প্রিয় অভিভাবক, ${studentName} আজ ক্লাসে দেরীতে প্রবেশ করেছে এবং সমাবেশ থেকে বঞ্চিত হয়েছে।`
+    : gatepassMeta?.punctualityStatus === 'missed_assembly'
+    ? `প্রিয় অভিভাবক, ${studentName} আজ শৃঙ্খলা চর্চার সমাবেশ থেকে বঞ্চিত হয়েছে।`
+    : gatepassMeta?.punctualityStatus === 'on_time'
+    ? `প্রিয় অভিভাবক, ${studentName} সঠিক সময়ের মধ্যে স্কুলে পৌঁছেছে!`
     : action === 'entry'
     ? `প্রিয় অভিভাবক, ${studentName} বিদ্যালয়ে প্রবেশ করেছে! ${studentName}-এর উপস্থিতি নিশ্চিত হয়েছে।`
     : `প্রিয় অভিভাবক, ${studentName} বিদ্যালয় থেকে নিরাপদে প্রস্থান করেছে!`;
@@ -2120,16 +2274,35 @@ export function speakRepeatedGuardianAlert(
   student: Pick<Student, 'nameBn'>,
   action: 'entry' | 'exit',
   dailySchedule?: Partial<DailyScheduleConfig> | null,
-  options: SpeakBengaliOptions & { repeatCount?: number; examDetails?: ExamAttendanceScanDetails | null } = {}
+  options: SpeakBengaliOptions & {
+    repeatCount?: number;
+    examDetails?: ExamAttendanceScanDetails | null;
+    gatepassMeta?: GatepassEventMeta | null;
+  } = {}
 ): void {
-  const { delayMs = 0, repeatCount = 3, examDetails = null, onStart, onEnd, onBlocked } = options;
+  const {
+    delayMs = 0,
+    repeatCount = 3,
+    examDetails = null,
+    gatepassMeta = null,
+    onStart,
+    onEnd,
+    onBlocked,
+  } = options;
   if (typeof window === 'undefined') {
     onBlocked?.();
     onEnd?.();
     return;
   }
 
-  const phrases = buildGuardianRepeatedAlertPhrases(student, action, dailySchedule, repeatCount, examDetails);
+  const phrases = buildGuardianRepeatedAlertPhrases(
+    student,
+    action,
+    dailySchedule,
+    repeatCount,
+    examDetails,
+    gatepassMeta
+  );
   const runToken = ++currentSpeechRunToken;
   haltCurrentPlaybackPreserveToken();
 

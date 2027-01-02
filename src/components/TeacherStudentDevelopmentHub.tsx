@@ -9,10 +9,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
   Edit2,
   FileText,
   Filter,
+  MessageCircle,
+  MessageSquare,
   PenTool,
+  Phone,
   Plus,
   RotateCcw,
   Save,
@@ -23,6 +27,7 @@ import {
   TrendingUp,
   UserCheck,
   Users,
+  WifiOff,
   X,
   XCircle,
   Eye,
@@ -48,6 +53,12 @@ import {
   computeReadinessScore,
   computeStudentCumulativeStats,
 } from '../utils/studentDevelopment';
+import {
+  createDeviceSmsUrl,
+  createWhatsAppUrl,
+  generateUnpreparedLessonSMS,
+  isValidBDMobile,
+} from '../utils/smsHelper';
 
 interface TeacherStudentDevelopmentHubProps {
   teacherId?: string;
@@ -133,6 +144,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
   readOnly = false,
 }) => {
   const {
+    schoolInfo,
     classes,
     students,
     selectedYear,
@@ -150,6 +162,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     saveDailyClassDiary,
     deleteDailyClassDiary,
     cloudUser,
+    cloudSyncError,
     pullLatestCloudDailyDiaries,
     pullLatestCloudStudentDailyTrackers,
   } = useSchool();
@@ -208,6 +221,19 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
   // Inline quick 1–5 scale strip & behavior preset picker (no modal needed)
   const [expandedScaleStudentId, setExpandedScaleStudentId] = useState<string | null>(null);
   const [behaviorPickerStudentId, setBehaviorPickerStudentId] = useState<string | null>(null);
+
+  // Instant guardian communication modal for unprepared lessons & honest sync warning
+  const [lastCloudSyncIssue, setLastCloudSyncIssue] = useState<string | null>(null);
+  const [missedAlertDraft, setMissedAlertDraft] = useState<{
+    student: Student;
+    phone: string;
+    message: string;
+    cloudSynced: boolean;
+    syncError?: string;
+    subjectName?: string;
+    date: string;
+  } | null>(null);
+  const [copiedMissedMsg, setCopiedMissedMsg] = useState(false);
 
   useEffect(() => {
     if (!sortedClasses.some((c) => c.id === activeClassId) && defaultClassId) {
@@ -707,6 +733,42 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     }
   };
 
+  const openMissedGuardianAlert = (
+    std: Student,
+    opts: {
+      cloudSynced: boolean;
+      syncError?: string;
+      noteText?: string;
+      subjectName?: string;
+      dateStr?: string;
+    }
+  ) => {
+    const classObj = sortedClasses.find((c) => c.id === std.classId);
+    const defaultPhone = std.guardianPhone || std.fatherPhone || std.motherPhone || '';
+    const dateVal = opts.dateStr || activeDate;
+    const subjVal = opts.subjectName ?? (activeSubject || undefined);
+    const msg = generateUnpreparedLessonSMS({
+      studentName: std.nameBn,
+      roll: std.roll,
+      className: classObj?.nameBn || std.classId,
+      date: dateVal,
+      subjectName: subjVal,
+      teacherName: teacherNameBn || 'শ্রেণি শিক্ষক',
+      note: opts.noteText,
+      schoolName: schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+    });
+    setCopiedMissedMsg(false);
+    setMissedAlertDraft({
+      student: std,
+      phone: defaultPhone,
+      message: msg,
+      cloudSynced: opts.cloudSynced,
+      syncError: opts.syncError,
+      subjectName: subjVal,
+      date: dateVal,
+    });
+  };
+
   const handleLessonStatus = async (std: Student, status: 'passed' | 'missed') => {
     const dailyKey = `${activeDate}__${std.id}`;
     const current = studentDailyTrackers[dailyKey];
@@ -714,7 +776,7 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
     const noteText = (noteDrafts[std.id] || '').trim() || undefined;
     setBusyStudentKey(`${std.id}_lesson`);
     try {
-      await updateStudentDailyTracking({
+      const syncRes = await updateStudentDailyTracking({
         date: activeDate,
         studentId: std.id,
         classId: std.classId,
@@ -739,12 +801,30 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         autoTarget: !toggledOff && status === 'missed' ? 'lesson_gap' : null,
         autoResolveTarget: !toggledOff && status === 'passed' ? 'lesson_gap' : null,
       });
+      if (syncRes.cloudSynced) {
+        setLastCloudSyncIssue(null);
+      } else if (syncRes.error) {
+        setLastCloudSyncIssue(syncRes.error);
+      }
       if (!toggledOff) {
-        showFeedback(
-          status === 'missed'
-            ? `${std.nameBn}-কে পড়া বাকি টার্গেট তালিকায় যুক্ত করা হয়েছে — প্রিন্সিপাল ও অভিভাবক ড্যাশবোর্ডে আপডেট হয়েছে।`
-            : `${std.nameBn}: পড়া পেরেছে রেকর্ড হয়েছে ✓`
-        );
+        if (status === 'missed') {
+          showFeedback(
+            syncRes.cloudSynced
+              ? `${std.nameBn}: পড়া পারেনি রেকর্ড ও ক্লাউডে (প্রিন্সিপাল/অভিভাবক পোর্টাল) লাইভ সিঙ্ক হয়েছে ✓`
+              : `${std.nameBn}: লোকাল ডিভাইসে সংরক্ষিত — তবে ক্লাউডে সিঙ্ক হয়নি (${syncRes.error || 'Google সাইন ইন যাচাই করুন'})`
+          );
+          openMissedGuardianAlert(std, {
+            cloudSynced: syncRes.cloudSynced,
+            syncError: syncRes.error,
+            noteText,
+          });
+        } else {
+          showFeedback(
+            syncRes.cloudSynced
+              ? `${std.nameBn}: পড়া পেরেছে রেকর্ড ও ক্লাউডে সিঙ্ক হয়েছে ✓`
+              : `${std.nameBn}: পড়া পেরেছে লোকালভাবে সংরক্ষিত (ক্লাউডে সিঙ্ক হয়নি)`
+          );
+        }
       }
     } finally {
       setBusyStudentKey(null);
@@ -1655,6 +1735,23 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
         </div>
       </div>
 
+      {/* Honest Cloud Sync Warning Banner (shown ONLY when disconnected/unauthorized) */}
+      {(!cloudUser?.emailVerified || cloudSyncError || lastCloudSyncIssue) && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
+          <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-bold">
+              ক্লাউড লাইভ সিঙ্ক সতর্কতা — এন্ট্রি অন্য ডিভাইসে (PC/অভিভাবক ফোন) নাও পৌঁছাতে পারে
+            </div>
+            <p className="text-[11px] leading-relaxed">
+              {!cloudUser?.emailVerified
+                ? 'এই ট্যাব/ফোনে এখনো অনুমোদিত Google (Gmail) অ্যাকাউন্টে সাইন ইন করা হয়নি। উপরের "ক্লাউড সিঙ্ক চালু" বাটনে ক্লিক করে আপনার অনুমোদিত Gmail দিয়ে সাইন ইন করুন।'
+                : lastCloudSyncIssue || cloudSyncError}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* 4 Compact Class Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
         <div className="rounded-xl border border-slate-200 p-3.5 bg-white">
@@ -2281,6 +2378,24 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                                 পারেনি ✗
                               </button>
                             </div>
+                            {daily?.lessonStatus === 'missed' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openMissedGuardianAlert(std, {
+                                    cloudSynced: Boolean(cloudUser?.emailVerified && !lastCloudSyncIssue),
+                                    syncError: lastCloudSyncIssue || undefined,
+                                    noteText: daily?.noteBn,
+                                    subjectName: daily?.subjectNameBn || activeSubject || undefined,
+                                    dateStr: daily?.date || activeDate,
+                                  })
+                                }
+                                className="w-full px-1.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                              >
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                <span>অভিভাবককে জানান</span>
+                              </button>
+                            )}
                           </div>
 
                           {/* 3. Handwriting / Homework Submitted */}
@@ -2641,6 +2756,24 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                           <XCircle className="w-3.5 h-3.5" />
                           <span>পড়া পারে নাই</span>
                         </button>
+                        {daily?.lessonStatus === 'missed' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openMissedGuardianAlert(std, {
+                                cloudSynced: Boolean(cloudUser?.emailVerified && !lastCloudSyncIssue),
+                                syncError: lastCloudSyncIssue || undefined,
+                                noteText: daily?.noteBn,
+                                subjectName: daily?.subjectNameBn || activeSubject || undefined,
+                                dateStr: daily?.date || activeDate,
+                              })
+                            }
+                            className="px-2.5 py-2 rounded-lg text-[11px] font-bold border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 inline-flex items-center gap-1 cursor-pointer transition"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>অভিভাবককে জানান</span>
+                          </button>
+                        )}
 
                         {/* Homework Done / Missed */}
                         <button
@@ -3089,6 +3222,163 @@ export const TeacherStudentDevelopmentHub: React.FC<TeacherStudentDevelopmentHub
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Instant Guardian Communication Modal on Unprepared Lesson */}
+      {missedAlertDraft && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          onClick={() => setMissedAlertDraft(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-rose-700 text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold flex items-center gap-2">
+                  <MessageCircle className="w-5 h-5 shrink-0" />
+                  <span>তাৎক্ষণিক অভিভাবক যোগাযোগ</span>
+                </h3>
+                <p className="text-xs text-rose-100 mt-0.5">
+                  {missedAlertDraft.student.nameBn} · রোল {toBengaliRoll(missedAlertDraft.student.roll)}
+                  {missedAlertDraft.subjectName ? ` · ${missedAlertDraft.subjectName}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMissedAlertDraft(null)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
+                  missedAlertDraft.cloudSynced
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                {missedAlertDraft.cloudSynced ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                )}
+                <span>
+                  {missedAlertDraft.cloudSynced
+                    ? 'তথ্যটি সফলভাবে ক্লাউডে সিঙ্ক হয়েছে — প্রিন্সিপাল/ডেভেলপার পিসি ও অভিভাবক ড্যাশবোর্ডে তাৎক্ষণিক পৌঁছে গেছে।'
+                    : `ক্লাউডে সিঙ্ক হয়নি (${missedAlertDraft.syncError || 'Google সাইন ইন প্রয়োজন'}) — নিচের WhatsApp/SMS দিয়ে এখনই অভিভাবককে সরাসরি জানিয়ে দিন।`}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 text-slate-500" />
+                  <span>অভিভাবকের মোবাইল নম্বর</span>
+                </label>
+                <input
+                  type="tel"
+                  value={missedAlertDraft.phone}
+                  onChange={(e) =>
+                    setMissedAlertDraft((prev) =>
+                      prev ? { ...prev, phone: e.target.value } : prev
+                    )
+                  }
+                  placeholder="01XXXXXXXXX"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                {missedAlertDraft.phone && !isValidBDMobile(missedAlertDraft.phone) && (
+                  <p className="text-[11px] text-rose-700">
+                    সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  অভিভাবকের জন্য বার্তা (প্রয়োজনে সম্পাদনা করুন)
+                </label>
+                <textarea
+                  rows={5}
+                  value={missedAlertDraft.message}
+                  onChange={(e) =>
+                    setMissedAlertDraft((prev) =>
+                      prev ? { ...prev, message: e.target.value } : prev
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                {isValidBDMobile(missedAlertDraft.phone) ? (
+                  <a
+                    href={createWhatsAppUrl(missedAlertDraft.phone, missedAlertDraft.message)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>WhatsApp-এ পাঠান</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="px-3 py-2.5 rounded-xl bg-slate-200 text-slate-500 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-not-allowed"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>WhatsApp-এ পাঠান</span>
+                  </button>
+                )}
+
+                {isValidBDMobile(missedAlertDraft.phone) ? (
+                  <a
+                    href={createDeviceSmsUrl(missedAlertDraft.phone, missedAlertDraft.message)}
+                    className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    <span>SMS পাঠান</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="px-3 py-2.5 rounded-xl bg-slate-200 text-slate-500 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-not-allowed"
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0" />
+                    <span>SMS পাঠান</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(missedAlertDraft.message)
+                      .then(() => {
+                        setCopiedMissedMsg(true);
+                        setTimeout(() => setCopiedMissedMsg(false), 2500);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  {copiedMissedMsg ? (
+                    <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                  ) : (
+                    <Copy className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{copiedMissedMsg ? 'কপি হয়েছে ✓' : 'বার্তা কপি করুন'}</span>
+                </button>
               </div>
             </div>
           </div>

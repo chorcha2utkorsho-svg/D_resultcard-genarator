@@ -10,6 +10,7 @@ export const NotesView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [activeNote, setActiveNote] = useState<StudyNote | null>(notes[0] || null);
   const [printingNote, setPrintingNote] = useState<StudyNote | null>(null);
+  const [publishedBanner, setPublishedBanner] = useState<string | null>(null);
 
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const subjects = currentClass?.defaultSubjects || [];
@@ -37,17 +38,22 @@ export const NotesView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }
     e.preventDefault();
     if (!formData.title.trim()) return;
 
+    const createdTitle = formData.title.trim();
     addNote({
       classId: formData.classId,
       subjectId: formData.subjectId,
       chapter: formData.chapter,
-      title: formData.title,
+      title: createdTitle,
       content: formData.content,
       authorTeacher: formData.authorTeacher,
       tags: [classes.find((c) => c.id === formData.classId)?.nameBn || '', formData.chapter],
     });
 
     setIsAddModalOpen(false);
+    setPublishedBanner(
+      `✓ "${createdTitle}" সফলভাবে সংরক্ষিত হয়ে বিশেষায়িত ডিজিটাল লাইব্রেরীতে প্রকাশ হয়েছে — এখন সবাই এটি পড়তে ও প্রিন্ট করতে পারবেন।`
+    );
+    setTimeout(() => setPublishedBanner(null), 6500);
     setFormData({
       classId: selectedClassId,
       subjectId: subjects[0]?.id || '',
@@ -81,20 +87,26 @@ export const NotesView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }
               )}
             </h2>
             <p className="text-xs text-slate-500">
-              শিক্ষার্থীদের জন্য বিষয়ভিত্তিক পাঠ্য নোট, গুরুত্বপূর্ণ প্রশ্নোত্তর ও লেকচার শিট {readOnly ? 'দেখুন ও প্রিন্ট করুন।' : 'প্রস্তুত করুন।'}
+              নোট তৈরি করে সাবমিট করলেই তা স্বয়ংক্রিয়ভাবে <strong>বিশেষায়িত ডিজিটাল লাইব্রেরীতে</strong> চলে যাবে — যেখান থেকে সবাই পড়তে ও প্রিন্ট করতে পারবেন।
             </p>
           </div>
 
           {!readOnly && (
             <button
               onClick={() => setIsAddModalOpen(true)}
-              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition"
+              className="inline-flex items-center px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4 mr-1.5" />
-              নতুন নোট লিখুন
+              নতুন নোট লিখুন ও জমা দিন
             </button>
           )}
         </div>
+
+        {publishedBanner && (
+          <div className="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold">
+            {publishedBanner}
+          </div>
+        )}
 
         {/* Filters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg">
@@ -305,19 +317,37 @@ export const NotesView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }
                 />
               </div>
 
-              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">বিষয় (ঐচ্ছিক)</label>
+                  <select
+                    value={formData.subjectId}
+                    onChange={(e) => setFormData({ ...formData, subjectId: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg p-2"
+                  >
+                    <option value="">সাধারণ / সকল বিষয়</option>
+                    {(classes.find((c) => c.id === formData.classId)?.defaultSubjects || []).map(
+                      (sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.nameBn}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+
+                <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700"
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-indigo-600 text-white rounded-lg font-bold"
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold cursor-pointer"
                 >
-                  সংরক্ষণ করুন
+                  সাবমিট ও লাইব্রেরিতে প্রকাশ
                 </button>
               </div>
             </form>

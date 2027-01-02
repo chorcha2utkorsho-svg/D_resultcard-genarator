@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Compass,
+  Library,
   Lightbulb,
   NotebookPen,
   Search,
@@ -44,9 +45,11 @@ import { LessonPlanNotebookPanel } from './LessonPlanNotebookPanel';
 import { ClassroomTimerWidget } from './ClassroomTimerWidget';
 import { RoutineBooksAndSprintPanel } from './RoutineBooksAndSprintPanel';
 import { LifeReadinessCurriculumPanel } from './LifeReadinessCurriculumPanel';
+import { DigitalLibraryView } from './DigitalLibraryView';
 
 type HubTab =
   | 'books_sprint'
+  | 'library_notes'
   | 'lesson_plans'
   | 'life_readiness'
   | 'playbook'
@@ -431,6 +434,7 @@ export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps>
         {(
           [
             { id: 'books_sprint', label: 'রেডি বই ও ৬৬-দিন প্ল্যান', icon: BookOpen },
+            { id: 'library_notes', label: 'পাঠ্যবই ও নোটস আপলোড', icon: Library },
             { id: 'lesson_plans', label: 'লেসন প্ল্যান নোটবুক', icon: NotebookPen },
             { id: 'life_readiness', label: '৯-মাস লাইফ রেডিনেস', icon: Sparkles },
             { id: 'playbook', label: 'ক্লাসরুম ম্যানেজমেন্ট বই', icon: Award },
@@ -474,6 +478,17 @@ export const ClassroomLessonMasteryHub: React.FC<ClassroomLessonMasteryHubProps>
               initialSubjectBn={initialSubjectBn}
               onSendToNotebook={handleSendToNotebook}
               onOpenLifeReadiness={() => setActiveTab('life_readiness')}
+            />
+          )}
+
+          {/* TAB 0.5: CLASS-WISE & SUBJECT-WISE BOOKS & NOTES UPLOAD (ZERO PHOTOCOPY) */}
+          {activeTab === 'library_notes' && (
+            <DigitalLibraryView
+              mode="manage"
+              defaultClassId={initialClassId}
+              uploaderName={session.displayName || 'শ্রেণি শিক্ষক'}
+              uploaderRole={isOfficial ? 'official' : 'employee'}
+              embedded
             />
           )}
 

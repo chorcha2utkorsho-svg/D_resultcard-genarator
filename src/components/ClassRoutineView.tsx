@@ -20,6 +20,7 @@ import {
   resolveRoutineTeacherCanonical,
 } from '../data/masterClassRoutine';
 import { SchoolLogo } from './SchoolLogo';
+import { AssemblyAndBellScheduleCard } from './AssemblyAndBellScheduleCard';
 import { exportElementToPDF } from '../utils/pdfExport';
 import { toBengaliNumber } from '../utils/bengali';
 
@@ -145,7 +146,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
             <span>ক্লাস ও শিক্ষকের সময়সূচি (প্লে – নবম)</span>
           </h1>
           <p className="text-xs sm:text-sm text-indigo-100/90">
-            পিটি (৯:০০–৯:২০) · ১ম থেকে ১১তম পিরিয়ড · বিরতী (১২:৫৫–১:৪৫)
+            সমাবেশ (৯:০০–৯:২০) · ১ম–১০ম ঘণ্টা (শেষ: ৪:১০) · টিফিন বিরতি (১২:৫৫–১:৪৫)
           </p>
         </div>
 
@@ -173,6 +174,13 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Live Weekly Assembly (PT) Duty & Updated 14-Row Bell Notice */}
+      <AssemblyAndBellScheduleCard
+        mode={session.role === 'employee' ? 'teacher_reminder' : 'notice'}
+        currentTeacherId={session.accountId}
+        currentTeacherNameBn={session.displayName}
+      />
 
       {/* Mode Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200 p-1.5 flex flex-wrap gap-1.5">
@@ -310,7 +318,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                   </div>
                 </div>
                 <div className="text-[11px] font-semibold text-slate-600 tabular-nums">
-                  পিটি: ৯:০০–৯:২০ · বিরতী: ১২:৫৫–১:৪৫
+                  সমাবেশ: ৯:০০–৯:২০ · টিফিন বিরতি: ১২:৫৫–১:৪৫ · ছুটি: ৪:১০
                 </div>
               </div>
 
@@ -352,7 +360,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                               key={p.periodNo}
                               className="border border-slate-300 px-1 py-1.5 text-center text-[10px] font-semibold text-teal-900 bg-teal-50/70"
                             >
-                              পিটি
+                              সমাবেশ
                             </td>
                           );
                         }
@@ -362,7 +370,7 @@ export const ClassRoutineView: React.FC<ClassRoutineViewProps> = ({
                               key={p.periodNo}
                               className="border border-slate-300 px-1 py-1.5 text-center text-[10px] font-bold text-amber-900 bg-amber-50"
                             >
-                              বিরতী
+                              টিফিন
                             </td>
                           );
                         }

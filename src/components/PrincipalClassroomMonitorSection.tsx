@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   FileText,
+  MessageCircle,
+  MessageSquare,
   PenTool,
   Phone,
   Sparkles,
@@ -18,6 +20,12 @@ import {
   TARGET_AREA_META,
   computeStudentCumulativeStats,
 } from '../utils/studentDevelopment';
+import {
+  createDeviceSmsUrl,
+  createWhatsAppUrl,
+  generateUnpreparedLessonSMS,
+  isValidBDMobile,
+} from '../utils/smsHelper';
 
 interface PrincipalClassroomMonitorSectionProps {
   reviewerNameBn?: string;
@@ -47,6 +55,7 @@ export const PrincipalClassroomMonitorSection: React.FC<
   PrincipalClassroomMonitorSectionProps
 > = ({ reviewerNameBn = 'প্রিন্সিপাল' }) => {
   const {
+    schoolInfo,
     classes,
     students,
     attendanceRecords,
@@ -500,32 +509,70 @@ export const PrincipalClassroomMonitorSection: React.FC<
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {todayLessonMissedList.map((row) => (
-              <div
-                key={row.student.id}
-                className="rounded-xl border border-rose-200 bg-rose-50/30 p-3.5 flex items-start gap-3"
-              >
-                <PortraitMini student={row.student} />
-                <div className="min-w-0 space-y-1">
-                  <div className="font-bold text-sm text-slate-900 truncate">
-                    {row.student.nameBn}
-                  </div>
-                  <div className="text-xs text-slate-600 tabular-nums">
-                    {row.classNameBn} · রোল {toBengaliRoll(row.student.roll)}
-                  </div>
-                  <div className="text-[11px] font-semibold text-rose-800 flex items-center gap-1">
-                    <BookOpen className="w-3 h-3 shrink-0" />
-                    <span>{row.subjectNameBn || 'পাঠ মূল্যায়ন'} — পড়া পারেনি</span>
-                  </div>
-                  {row.teacherNameBn && (
-                    <div className="text-[11px] text-slate-500">
-                      শিক্ষক: {row.teacherNameBn}
-                      {row.noteBn ? ` · ${row.noteBn}` : ''}
+            {todayLessonMissedList.map((row) => {
+              const phone = row.student.guardianPhone || row.student.fatherPhone || row.student.motherPhone || '';
+              const validPhone = isValidBDMobile(phone);
+              const msg = generateUnpreparedLessonSMS({
+                studentName: row.student.nameBn,
+                roll: row.student.roll,
+                className: row.classNameBn,
+                date: todayIso,
+                subjectName: row.subjectNameBn,
+                teacherName: row.teacherNameBn || reviewerNameBn || 'শ্রেণি শিক্ষক',
+                note: row.noteBn,
+                schoolName: schoolInfo?.name || 'ডি-লিকন মডেল একাডেমী',
+              });
+              return (
+                <div
+                  key={row.student.id}
+                  className="rounded-xl border border-rose-200 bg-rose-50/30 p-3.5 flex items-start gap-3"
+                >
+                  <PortraitMini student={row.student} />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="font-bold text-sm text-slate-900 truncate">
+                      {row.student.nameBn}
                     </div>
-                  )}
+                    <div className="text-xs text-slate-600 tabular-nums">
+                      {row.classNameBn} · রোল {toBengaliRoll(row.student.roll)}
+                    </div>
+                    <div className="text-[11px] font-semibold text-rose-800 flex items-center gap-1">
+                      <BookOpen className="w-3 h-3 shrink-0" />
+                      <span>{row.subjectNameBn || 'পাঠ মূল্যায়ন'} — পড়া পারেনি</span>
+                    </div>
+                    {row.teacherNameBn && (
+                      <div className="text-[11px] text-slate-500">
+                        শিক্ষক: {row.teacherNameBn}
+                        {row.noteBn ? ` · ${row.noteBn}` : ''}
+                      </div>
+                    )}
+                    {validPhone ? (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <a
+                          href={createWhatsAppUrl(phone, msg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                        >
+                          <MessageCircle className="w-3 h-3 shrink-0" />
+                          <span>WhatsApp</span>
+                        </a>
+                        <a
+                          href={createDeviceSmsUrl(phone, msg)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                        >
+                          <MessageSquare className="w-3 h-3 shrink-0" />
+                          <span>SMS</span>
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-400">
+                        অভিভাবকের মোবাইল নম্বর সংযুক্ত নেই
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       )}

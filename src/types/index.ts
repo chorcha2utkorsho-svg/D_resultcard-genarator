@@ -42,6 +42,7 @@ export interface SchoolInfo {
   approvedIdCardTemplate?: IdCardTemplateId;
   approvedIdCardTemplateUpdatedAt?: string;
   approvedIdCardTemplateUpdatedBy?: string;
+  assemblyAndBellConfig?: import('../data/schoolBellAndAssemblySchedule').SchoolAssemblyAndBellConfig;
 }
 
 export type IdCardTemplateId =
@@ -365,6 +366,23 @@ export interface ExamAttendanceScanDetails {
   matchedExactDate?: boolean;
 }
 
+export type GatepassEventType = 'entry' | 'tiffin_out' | 'dismissal' | 'coaching_stay';
+
+export type GatepassPunctualityStatus =
+  | 'on_time'
+  | 'assembly_window'
+  | 'missed_assembly'
+  | 'late_class';
+
+export interface GatepassEventMeta {
+  eventType: GatepassEventType;
+  punctualityStatus?: GatepassPunctualityStatus;
+  exactTimeBn?: string;
+  isEarlyDismissal?: boolean;
+  labelBn?: string;
+  announcementBn?: string;
+}
+
 export interface SecurityGatepassLog {
   id: string;
   studentId: string;
@@ -377,6 +395,7 @@ export interface SecurityGatepassLog {
   action: 'entry' | 'exit';
   scanPurpose?: 'gatepass' | 'exam_attendance';
   examDetails?: ExamAttendanceScanDetails;
+  gatepassMeta?: GatepassEventMeta;
   timestamp: string; // ISO string
   serverTimestamp?: number;
   guardianPhone: string;

@@ -1788,6 +1788,95 @@
       },
       "required": ["id", "payloadJson", "ownerUid", "createdAt", "updatedAt"]
     },
+    "StudentDevelopmentProfile": {
+      "title": "StudentDevelopmentProfile",
+      "description": "Shared 6-axis student development scales, active improvement targets, and positive recognition notes synced across teachers, officials, and guardians.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scalesJson": { "type": "string", "maxLength": 2000 },
+        "targetsJson": { "type": "string", "maxLength": 12000 },
+        "positiveHighlightCount": { "type": "number" },
+        "lastPositiveNoteBn": { "type": "string", "maxLength": 600 },
+        "lastPositiveBy": { "type": "string", "maxLength": 160 },
+        "lastPositiveAt": { "type": "string", "maxLength": 64 },
+        "teacherGoalNoteBn": { "type": "string", "maxLength": 1000 },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guardianUid": { "type": "string", "maxLength": 128 },
+        "guardianUids": {
+          "type": "array",
+          "description": "Bounded list (max 10) of verified guardian UIDs bound to this student."
+        },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "scalesJson", "targetsJson", "ownerUid", "teacherUid", "createdAt", "updatedAt"]
+    },
+    "StudentTrackingEvent": {
+      "title": "StudentTrackingEvent",
+      "description": "Immutable teacher classroom observation and evaluation event synced live to officials and guardians.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": { "type": "string", "maxLength": 24 },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": { "type": "string", "maxLength": 64 },
+        "section": { "type": "string", "maxLength": 32 },
+        "eventType": { "type": "string", "maxLength": 64 },
+        "summaryBn": { "type": "string", "maxLength": 500 },
+        "subjectNameBn": { "type": "string", "maxLength": 120 },
+        "noteBn": { "type": "string", "maxLength": 600 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "teacherNameBn": { "type": "string", "maxLength": 160 },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guardianUid": { "type": "string", "maxLength": 128 },
+        "guardianUids": {
+          "type": "array",
+          "description": "Bounded list (max 10) of verified guardian UIDs bound to this student."
+        },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "studentId", "classId", "eventType", "summaryBn", "teacherNameBn", "ownerUid", "teacherUid", "createdAt", "updatedAt"]
+    },
     "ConnectionCheck": {
       "title": "ConnectionCheck",
       "description": "Health check document for validating server reachability.",
@@ -1888,6 +1977,14 @@
     "/schools/{schoolId}/studentDailyTrackers/{trackerId}": {
       "schema": { "$ref": "#/entities/StudentDailyTracker" },
       "description": "Stores daily 4-point classroom checklist updates synced live to guardians."
+    },
+    "/schools/{schoolId}/studentDevelopmentProfiles/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentDevelopmentProfile" },
+      "description": "Stores shared student development scales, active improvement targets, and positive recognition notes synced live across devices."
+    },
+    "/schools/{schoolId}/studentTrackingEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/StudentTrackingEvent" },
+      "description": "Stores real-time teacher classroom observation and evaluation event logs."
     },
     "/schools/{schoolId}/dailyDiaries/{diaryId}": {
       "schema": { "$ref": "#/entities/DailyClassDiary" },

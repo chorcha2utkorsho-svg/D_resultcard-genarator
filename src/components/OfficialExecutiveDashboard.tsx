@@ -68,6 +68,7 @@ import {
 } from '../utils/staffDesignations';
 import { ManagementRequisitionSection } from './ManagementRequisitionSection';
 import { PrincipalClassroomMonitorSection } from './PrincipalClassroomMonitorSection';
+import { AssemblyAndBellScheduleCard } from './AssemblyAndBellScheduleCard';
 import { MarkApprovalProgressSection } from './MarkApprovalProgressSection';
 import { GuardianRoadmapResultPermissionCard } from './GuardianRoadmapResultPermissionCard';
 import {
@@ -84,10 +85,20 @@ import {
   resolvePrincipalSignatureUrl,
 } from '../utils/staffProfile';
 import { ROLE_DASHBOARD_THEMES } from './DashboardRoleCard';
+import {
+  TeacherRoutineReminderCard,
+  RoutineClassTarget,
+} from './TeacherRoutineReminderCard';
+import {
+  MASTER_CLASS_ROUTINE,
+  doesRoutineCellMatchTeacher,
+} from '../data/masterClassRoutine';
 
 interface OfficialExecutiveDashboardProps {
   session: PortalAuthSession;
   onNavigate: (tab: string) => void;
+  onOpenClassroomTarget?: (target: RoutineClassTarget) => void;
+  isAlsoTeacher?: boolean;
   linkedChildrenCount?: number;
   staffVoiceAutoplayBlocked?: boolean;
   onClearStaffVoiceBlocked?: () => void;
@@ -97,6 +108,7 @@ type FocusSection =
   | 'all'
   | 'approvals'
   | 'mark_approvals'
+  | 'assembly_bell'
   | 'classroom_tracking'
   | 'development'
   | 'staff'
@@ -201,6 +213,8 @@ function getRecentMonths(todayIso: string, count = 4): string[] {
 export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProps> = ({
   session,
   onNavigate,
+  onOpenClassroomTarget,
+  isAlsoTeacher = false,
   linkedChildrenCount = 0,
   staffVoiceAutoplayBlocked = false,
   onClearStaffVoiceBlocked,
@@ -1063,6 +1077,7 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
           id: 'mark_approvals',
           label: `মার্ক এন্ট্রি অনুমোদন (${toBengaliNumber(pendingMarkApprovalCount)})`,
         },
+        { id: 'assembly_bell', label: 'সমাবেশ ও বেল সময়সূচী' },
         { id: 'classroom_tracking', label: 'জাদুর কাগজ ও পাঠ মূল্যায়ন' },
         { id: 'staff', label: 'স্টাফ উপস্থিতি ও সেলারি লজিক' },
         { id: 'finance', label: 'ফি আদায় ও ক্ষতি প্রতিরোধ' },
@@ -1103,6 +1118,17 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
     : isEntrepreneur
     ? ROLE_DASHBOARD_THEMES.entrepreneur
     : ROLE_DASHBOARD_THEMES.developer;
+
+  const isTeachingOfficial = useMemo(() => {
+    if (isAlsoTeacher || session.isAlsoTeacher) return true;
+    const name = session.displayName || '';
+    if (!name.trim()) return false;
+    return MASTER_CLASS_ROUTINE.some((row) =>
+      Object.values(row.slots).some((cell) =>
+        cell?.teacherBn ? doesRoutineCellMatchTeacher(cell.teacherBn, name) : false
+      )
+    );
+  }, [isAlsoTeacher, session.isAlsoTeacher, session.displayName]);
 
   return (
     <div className="space-y-6 text-slate-900">
@@ -1220,6 +1246,34 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
               <QrCode className="w-4 h-4 text-teal-300 shrink-0" />
               <span className="truncate">QR গেটপাস স্ক্যানার</span>
             </button>
+            {isTeachingOfficial && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('my_dashboard')}
+                  className="px-3.5 py-2.5 rounded-xl bg-indigo-500/90 hover:bg-indigo-400 text-white border border-indigo-300/40 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+                >
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span className="truncate">আমার শিক্ষক ড্যাশবোর্ড</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('class_routine')}
+                  className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+                >
+                  <CalendarCheck className="w-4 h-4 text-sky-200 shrink-0" />
+                  <span className="truncate">ক্লাস রুটিন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('classroom_lesson_hub')}
+                  className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition min-w-0"
+                >
+                  <ClipboardCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span className="truncate">ক্লাসরুম ও লেসন প্ল্যান</span>
+                </button>
+              </>
+            )}
             {linkedChildrenCount > 0 && (
               <button
                 type="button"
@@ -1289,6 +1343,25 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
         voiceAutoplayBlocked={staffVoiceAutoplayBlocked}
         onClearBlocked={onClearStaffVoiceBlocked}
       />
+
+      {/* 1A-2. DUAL-ROLE TEACHING OFFICIAL: OWN CLASS ROUTINE & REMINDER HUB */}
+      {isTeachingOfficial && (
+        <section className="space-y-2">
+          <TeacherRoutineReminderCard
+            teacherName={session.displayName || ''}
+            variant="light"
+            onOpenClassPlan={(target) => {
+              if (onOpenClassroomTarget) {
+                onOpenClassroomTarget(target);
+              } else {
+                onNavigate('classroom_lesson_hub');
+              }
+            }}
+            onOpenFullRoutine={() => onNavigate('class_routine')}
+            onOpenLifeReadiness={() => onNavigate('classroom_lesson_hub')}
+          />
+        </section>
+      )}
 
       {/* 1B. PRINCIPAL EXCLUSIVE APPROVAL CENTER (Visible & Actionable ONLY for Principal) */}
       {isPrincipal && showSection('approvals') && (
@@ -2724,6 +2797,11 @@ export const OfficialExecutiveDashboard: React.FC<OfficialExecutiveDashboardProp
             </div>
           )}
         </section>
+      )}
+
+      {/* 5A. WEEKLY ASSEMBLY (PT) DUTY ROSTER & UPDATED 14-BELL SCHEDULE (PRINCIPAL) */}
+      {isPrincipal && showSection('assembly_bell') && (
+        <AssemblyAndBellScheduleCard mode="manage" reviewerNameBn={session.displayName} />
       )}
 
       {/* 5B. CLASSROOM JADUR KAGOJ, LESSON EVALUATION & CROSS-TEACHER TARGETS */}

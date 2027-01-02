@@ -401,7 +401,7 @@ export const DeveloperFamilyLinkManager: React.FC = () => {
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-amber-300 font-medium">
               <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>একমাত্র ডেভেলপার নিয়ন্ত্রিত অফিসিয়াল কার্যক্রম</span>
+              <span>ডেভেলপার নিয়ন্ত্রিত অফিসিয়াল কার্যক্রম</span>
               <span aria-hidden="true" className="text-sky-300/60">·</span>
               <span>শিক্ষাবর্ষ {toBengaliNumber(selectedYear)}</span>
             </div>

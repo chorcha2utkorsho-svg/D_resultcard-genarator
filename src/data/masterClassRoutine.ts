@@ -21,19 +21,19 @@ export interface RoutineClassRow {
 export const ORIGINAL_ROUTINE_IMAGE_URL = '/assets/aistudio/image_cddabc3d.png';
 
 export const ROUTINE_PERIODS: RoutinePeriodSlot[] = [
-  { periodNo: 0, labelBn: 'পিটি', timeBn: '৯:০০–৯:২০', isAssembly: true },
+  { periodNo: 0, labelBn: 'সমাবেশ', timeBn: '৯:০০–৯:২০', isAssembly: true },
   { periodNo: 1, labelBn: '১ম', timeBn: '৯:২০–১০:০০' },
   { periodNo: 2, labelBn: '২য়', timeBn: '১০:০০–১০:৩৫' },
   { periodNo: 3, labelBn: '৩য়', timeBn: '১০:৩৫–১১:১০' },
   { periodNo: 4, labelBn: '৪র্থ', timeBn: '১১:১০–১১:৪৫' },
   { periodNo: 5, labelBn: '৫ম', timeBn: '১১:৪৫–১২:২০' },
   { periodNo: 6, labelBn: '৬ষ্ঠ', timeBn: '১২:২০–১২:৫৫' },
-  { periodNo: -1, labelBn: 'বিরতী', timeBn: '১২:৫৫–১:৪৫', isBreak: true },
+  { periodNo: -1, labelBn: 'টিফিন বিরতি', timeBn: '১২:৫৫–১:৪৫', isBreak: true },
   { periodNo: 7, labelBn: '৭ম', timeBn: '১:৪৫–২:২০' },
   { periodNo: 8, labelBn: '৮ম', timeBn: '২:২০–২:৫৫' },
   { periodNo: 9, labelBn: '৯ম', timeBn: '২:৫৫–৩:৩০' },
-  { periodNo: 10, labelBn: '১০ম', timeBn: '৩:৩০–৪:০০' },
-  { periodNo: 11, labelBn: '১১তম', timeBn: '৪:০০–৪:৩০' },
+  { periodNo: 10, labelBn: '১০ম', timeBn: '৩:৩০–৪:১০' },
+  { periodNo: 11, labelBn: '১১তম', timeBn: '৪:১০–৪:৪০' },
 ];
 
 export const ROUTINE_TEACHER_ALIASES: Record<string, string[]> = {

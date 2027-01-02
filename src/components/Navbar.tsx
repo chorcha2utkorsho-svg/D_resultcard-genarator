@@ -791,22 +791,27 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
       </div>
 
-      {(syncNotice || cloudSyncError) && (
-        <div
-          className={`px-4 py-2 text-xs text-center font-medium border-t ${
-            cloudSyncError
-              ? 'bg-amber-950 text-amber-200 border-amber-700/60'
-              : 'bg-emerald-950 text-emerald-200 border-emerald-700/60'
-          }`}
-        >
-          <span>{cloudSyncError || syncNotice}</span>
-          {cloudUnauthorizedDomain && (
-            <span className="ml-2 underline font-mono">
-              Firebase Console → Authentication → Settings → Authorized domains → Add "{cloudUnauthorizedDomain}"
-            </span>
-          )}
-        </div>
-      )}
+      {(() => {
+        const isStaffListMsg = Boolean(cloudSyncError && cloudSyncError.includes('অনুমোদিত স্টাফ তালিকায় নেই'));
+        const visibleCloudError = session.role === 'student' && isStaffListMsg ? null : cloudSyncError;
+        if (!syncNotice && !visibleCloudError) return null;
+        return (
+          <div
+            className={`px-4 py-2 text-xs text-center font-medium border-t ${
+              visibleCloudError
+                ? 'bg-amber-950 text-amber-200 border-amber-700/60'
+                : 'bg-emerald-950 text-emerald-200 border-emerald-700/60'
+            }`}
+          >
+            <span>{visibleCloudError || syncNotice}</span>
+            {cloudUnauthorizedDomain && (
+              <span className="ml-2 underline font-mono">
+                Firebase Console → Authentication → Settings → Authorized domains → Add "{cloudUnauthorizedDomain}"
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (

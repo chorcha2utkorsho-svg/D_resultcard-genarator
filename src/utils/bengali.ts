@@ -155,4 +155,127 @@ export function getStudentPortalId(student: {
   return `DL-${clsCode}-${rollStr}`;
 }
 
+export function normalizeStudentNameForMatch(val: string | null | undefined): string {
+  if (!val) return '';
+  return String(val)
+    .normalize('NFC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[.,/#!$%^&*;:{}=\-_`~()'"।]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
 
+const GENERIC_STUDENT_PLACEHOLDERS = new Set([
+  'শিক্ষার্থী',
+  'শিক্ষার্থী ড্যাশবোর্ড',
+  'অভিভাবক',
+  'student',
+  'guardian',
+]);
+
+export function areStudentNamesCompatible(
+  nameA: string | null | undefined,
+  nameB: string | null | undefined
+): boolean {
+  const a = normalizeStudentNameForMatch(nameA);
+  const b = normalizeStudentNameForMatch(nameB);
+  if (!a || !b) return true;
+  if (GENERIC_STUDENT_PLACEHOLDERS.has(a) || GENERIC_STUDENT_PLACEHOLDERS.has(b)) return true;
+  if (a === b) return true;
+  if (a.length >= 3 && b.length >= 3 && (a.includes(b) || b.includes(a))) return true;
+  return false;
+}
+
+export function parseClassAndRollFromSessionMeta(
+  session: { subLabel?: string; staffCode?: string; indexNo?: string },
+  classes?: Array<{ id: string; nameBn: string }>
+): { classId: string; roll: number } {
+  let classId = '';
+  let roll = 0;
+
+  if (session.subLabel) {
+    const rollMatch = normalizeBengaliDigits(session.subLabel).match(/রোল\s*(\d+)/);
+    if (rollMatch) {
+      roll = parseInt(rollMatch[1], 10) || 0;
+    }
+    if (Array.isArray(classes) && classes.length > 0) {
+      const clsPart = session.subLabel.split('•')[0]?.trim() || '';
+      const matchedCls = classes.find((c) => c.nameBn && clsPart.includes(c.nameBn));
+      if (matchedCls) classId = matchedCls.id;
+    }
+  }
+
+  const codeToClassId: Record<string, string> = {
+    PL: 'class_play',
+    NU: 'class_nursery',
+    KG: 'class_kg',
+    C1: 'class_1',
+    C2: 'class_2',
+    C3: 'class_3',
+    C4: 'class_4',
+    C5: 'class_5',
+    C6: 'class_6',
+    C7: 'class_7',
+    C8: 'class_8',
+    C9: 'class_9',
+    C10: 'class_10',
+  };
+
+  if (session.staffCode) {
+    const portalMatch = session.staffCode.trim().toUpperCase().match(/^DL-([A-Z0-9]+)-(\d+)$/);
+    if (portalMatch) {
+      if (!classId && codeToClassId[portalMatch[1]]) {
+        classId = codeToClassId[portalMatch[1]];
+      }
+      if (!roll) {
+        roll = parseInt(portalMatch[2], 10) || 0;
+      }
+    }
+  }
+
+  if (session.indexNo) {
+    const idxMatch = normalizeBengaliDigits(session.indexNo).trim().match(/^(\d{1,2})-(\d+)$/);
+    if (idxMatch) {
+      if (!classId) classId = `class_${parseInt(idxMatch[1], 10)}`;
+      if (!roll) roll = parseInt(idxMatch[2], 10) || 0;
+    }
+  }
+
+  return { classId: classId || 'class_2', roll: roll || 1 };
+}
+
+export function buildStudentFallbackFromSession(
+  session: {
+    accountId: string;
+    displayName: string;
+    subLabel?: string;
+    staffCode?: string;
+    indexNo?: string;
+    lockVersion?: number;
+  },
+  classes?: Array<{ id: string; nameBn: string }>
+): {
+  id: string;
+  nameBn: string;
+  roll: number;
+  classId: string;
+  section: string;
+  academicYear: string;
+  portalUserId?: string;
+  indexNo?: string;
+  unlockEpoch?: number;
+} {
+  const { classId, roll } = parseClassAndRollFromSessionMeta(session, classes);
+  return {
+    id: session.accountId,
+    nameBn: session.displayName,
+    roll,
+    classId,
+    section: 'ক',
+    academicYear: '২০২৬',
+    ...(session.staffCode ? { portalUserId: session.staffCode } : {}),
+    ...(session.indexNo ? { indexNo: session.indexNo } : {}),
+    ...(typeof session.lockVersion === 'number' ? { unlockEpoch: session.lockVersion } : {}),
+  };
+}

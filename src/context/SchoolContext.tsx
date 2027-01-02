@@ -172,6 +172,7 @@ import {
   syncLibraryMaterialToFirestore,
   syncSchoolLockPolicyToFirestore,
   syncStaffAccountToFirestore,
+  deleteStaffAccountFromFirestore,
   syncStudentDreamGalleryToFirestore,
   syncStudentRecordToFirestore,
   GuardianSubscriberSummary,
@@ -239,7 +240,11 @@ import {
   normalizeStaffDesignation,
   resolveStaffCategoryKey,
 } from '../utils/staffDesignations';
-import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
+import {
+  isCanonicalMokhlesEntrepreneurDuplicate,
+  isCanonicalPrincipalDuplicate,
+  mergeCanonicalStaffRoster,
+} from '../utils/staffDirectorySeed';
 import {
   ensureUniqueStudentCredentials,
   generateStaffPassword,
@@ -3354,6 +3359,38 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         profileData.role === 'official'
           ? 'official'
           : 'employee';
+
+      if (
+        desMeta.key === 'principal' &&
+        isCanonicalPrincipalDuplicate({
+          id: 'new_candidate',
+          staffCode: 'DL-PRN-02',
+          nameBn: cleanNameBn,
+          designationBn: desMeta.labelBn,
+          categoryKey: desMeta.key,
+          role: resolvedRole,
+        })
+      ) {
+        throw new Error(
+          'প্রিন্সিপাল মিতু আক্তার (DL-PRN-01)-এর আইডি ইতিমধ্যেই বিদ্যমান রয়েছে। নতুন করে দ্বিতীয় আইডি তৈরি করা যাবে না।'
+        );
+      }
+
+      if (
+        desMeta.key === 'education_entrepreneur' &&
+        isCanonicalMokhlesEntrepreneurDuplicate({
+          id: 'new_candidate',
+          staffCode: 'DL-DIR-06',
+          nameBn: cleanNameBn,
+          designationBn: desMeta.labelBn,
+          categoryKey: desMeta.key,
+          role: resolvedRole,
+        })
+      ) {
+        throw new Error(
+          'শিক্ষা উদ্যোক্তা মোখলেসুর রহমান (DL-DIR-03)-এর আইডি ইতিমধ্যেই বিদ্যমান রয়েছে। নতুন করে দ্বিতীয় আইডি তৈরি করা যাবে না।'
+        );
+      }
 
       const res = await safeFetchJson('/api/staff/profile/create', {
         method: 'POST',
@@ -7133,7 +7170,41 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setStaffAccounts(merged);
 
                 if (staffAccess.isAdmin && !isFirestoreWriteQuotaExhausted()) {
-                  for (const partnerId of ['staff_ent_mosharraf', 'staff_ent_altaf']) {
+                  const duplicatePrincipalsInCloud = cloudStaff.filter((cs) =>
+                    isCanonicalPrincipalDuplicate(cs)
+                  );
+                  if (duplicatePrincipalsInCloud.length > 0) {
+                    const canonicalPrincipal = merged.find(
+                      (m) => m.id === 'staff_principal_mitu'
+                    );
+                    if (canonicalPrincipal) {
+                      void syncStaffAccountToFirestore(
+                        canonicalPrincipal,
+                        cloudUser,
+                        latestStateRef.current.schoolInfo
+                      ).catch(() => {});
+                    }
+                    for (const dupPrn of duplicatePrincipalsInCloud) {
+                      void deleteStaffAccountFromFirestore(dupPrn.id, cloudUser).catch(() => {});
+                    }
+                  }
+                  const duplicateMokhlesInCloud = cloudStaff.filter((cs) =>
+                    isCanonicalMokhlesEntrepreneurDuplicate(cs)
+                  );
+                  if (duplicateMokhlesInCloud.length > 0) {
+                    const canonicalMokhles = merged.find((m) => m.id === 'staff_ent_mokhles');
+                    if (canonicalMokhles) {
+                      void syncStaffAccountToFirestore(
+                        canonicalMokhles,
+                        cloudUser,
+                        latestStateRef.current.schoolInfo
+                      ).catch(() => {});
+                    }
+                    for (const dupMkh of duplicateMokhlesInCloud) {
+                      void deleteStaffAccountFromFirestore(dupMkh.id, cloudUser).catch(() => {});
+                    }
+                  }
+                  for (const partnerId of ['staff_ent_mosharraf', 'staff_ent_altaf', 'staff_ent_mokhles']) {
                     const cloudPartner = cloudStaff.find((s) => s?.id === partnerId);
                     const mergedPartner = merged.find((s) => s?.id === partnerId);
                     if (

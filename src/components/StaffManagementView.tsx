@@ -43,7 +43,10 @@ import {
   safeFetchJson,
   saveLocalStaffAccounts,
 } from '../utils/portalAuthFallback';
-import { syncStaffAccountToFirestore } from '../services/firestoreSyncService';
+import {
+  deleteStaffAccountFromFirestore,
+  syncStaffAccountToFirestore,
+} from '../services/firestoreSyncService';
 import {
   STAFF_DESIGNATIONS,
   computeStaffWorkedMinutes,
@@ -52,7 +55,11 @@ import {
   getDesignationOrder,
   normalizeStaffDesignation,
 } from '../utils/staffDesignations';
-import { mergeCanonicalStaffRoster } from '../utils/staffDirectorySeed';
+import {
+  isCanonicalMokhlesEntrepreneurDuplicate,
+  isCanonicalPrincipalDuplicate,
+  mergeCanonicalStaffRoster,
+} from '../utils/staffDirectorySeed';
 import { generateStaffPassword } from '../utils/credentialGenerator';
 import { getStaffProfileCompleteness, isValidStaffImageRef } from '../utils/staffProfile';
 import { StaffProfileEditorModal } from './StaffProfileEditorModal';
@@ -219,6 +226,35 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    const metaCheck = getDesignationMeta(designationBn);
+    if (
+      metaCheck.key === 'principal' &&
+      isCanonicalPrincipalDuplicate({
+        id: 'new_candidate',
+        staffCode: 'DL-PRN-02',
+        nameBn: nameBn.trim(),
+        designationBn: metaCheck.labelBn,
+        categoryKey: metaCheck.key,
+        role: 'official',
+      })
+    ) {
+      showToast('প্রিন্সিপাল মিতু আক্তার (DL-PRN-01)-এর আইডি ইতিমধ্যেই বিদ্যমান। দ্বিতীয় আইডি তৈরি করা যাবে না।');
+      return;
+    }
+    if (
+      metaCheck.key === 'education_entrepreneur' &&
+      isCanonicalMokhlesEntrepreneurDuplicate({
+        id: 'new_candidate',
+        staffCode: 'DL-DIR-06',
+        nameBn: nameBn.trim(),
+        designationBn: metaCheck.labelBn,
+        categoryKey: metaCheck.key,
+        role: 'official',
+      })
+    ) {
+      showToast('শিক্ষা উদ্যোক্তা মোখলেসুর রহমান (DL-DIR-03)-এর আইডি ইতিমধ্যেই বিদ্যমান। দ্বিতীয় আইডি তৈরি করা যাবে না।');
+      return;
+    }
     const res = await safeFetchJson('/api/auth/register-staff', {
       method: 'POST',
       headers: getOfficialAuthHeaders(),
@@ -310,11 +346,17 @@ export const StaffManagementView: React.FC<StaffManagementViewProps> = ({
       const accounts = mergeCanonicalStaffRoster(res.data.staffAccounts || []);
       setStaffAccounts(accounts);
       setStaffAccountsList(accounts);
+      if (cloudUser?.emailVerified) {
+        void deleteStaffAccountFromFirestore(staff.id, cloudUser).catch(() => {});
+      }
       showToast('স্টাফ অ্যাকাউন্ট অপসারণ করা হয়েছে।');
     } else if (!res.reachable) {
       const updated = staffAccounts.filter((s) => s.id !== staff.id);
       setStaffAccounts(updated);
       setStaffAccountsList(updated);
+      if (cloudUser?.emailVerified) {
+        void deleteStaffAccountFromFirestore(staff.id, cloudUser).catch(() => {});
+      }
       showToast('স্টাফ অ্যাকাউন্ট অপসারণ করা হয়েছে।');
     }
   };

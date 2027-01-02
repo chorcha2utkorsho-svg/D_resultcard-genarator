@@ -2854,6 +2854,23 @@ export async function syncStaffAccountToFirestore(
   }
 }
 
+export async function deleteStaffAccountFromFirestore(
+  staffId: string,
+  user: User
+): Promise<boolean> {
+  if (!user.emailVerified || !staffId) return false;
+  const cleanStaffId = safeId(staffId);
+  if (cleanStaffId === 'staff_principal_mitu') return false;
+  const path = `schools/${DEFAULT_SCHOOL_ID}/staffAccounts/${cleanStaffId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', DEFAULT_SCHOOL_ID, 'staffAccounts', cleanStaffId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
+}
+
 export async function pullStaffAccountsFromFirestore(
   user: User
 ): Promise<StaffAccount[]> {

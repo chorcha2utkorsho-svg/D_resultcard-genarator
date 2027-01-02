@@ -56,7 +56,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     staffCode: 'DL-DIR-03',
     role: 'official',
     categoryKey: 'education_entrepreneur',
-    nameBn: 'মোখলেছ',
+    nameBn: 'মোখলেসুর রহমান',
     designationBn: 'শিক্ষা উদ্যোক্তা',
     phone: '01710000103',
     password: 'DR5614',
@@ -142,6 +142,7 @@ export const CANONICAL_STAFF_ROSTER: StaffAccount[] = [
     baseMonthlySalary: 0,
     dailyShiftHours: 8,
     overtimeHourlyRate: 0,
+    isAlsoTeacher: true,
     status: 'active',
     unlockEpoch: 0,
     createdAt: SEED_CREATED_AT,
@@ -444,6 +445,83 @@ export function normalizePartnerDisplayName(
   return cleanName;
 }
 
+const DUPLICATE_PRINCIPAL_NAMES = new Set([
+  'মিতু আক্তার',
+  'মোসাম্মাৎ মিতু আক্তার',
+  'মোছাঃ মিতু আক্তার',
+  'মোছা. মিতু আক্তার',
+  'মিতু',
+]);
+
+export function isCanonicalPrincipalDuplicate(
+  account?: Partial<StaffAccount> | null
+): boolean {
+  if (!account || !account.id) return false;
+  if (account.id === 'staff_principal_mitu') return false;
+  const codeUpper = String(account.staffCode || '').trim().toUpperCase();
+  if (codeUpper === 'DL-PRN-01') return false;
+  const normalizedDes = normalizeStaffDesignation(account.designationBn || '');
+  const cat = resolveStaffCategoryKey(
+    {
+      categoryKey: account.categoryKey,
+      designationBn: normalizedDes,
+      role: account.role || 'official',
+    },
+    normalizedDes
+  );
+  const cleanName = String(account.nameBn || '').trim().replace(/\s+/g, ' ');
+  const isMituName = DUPLICATE_PRINCIPAL_NAMES.has(cleanName);
+  const isExtraPrnCode = codeUpper.startsWith('DL-PRN-') && codeUpper !== 'DL-PRN-01';
+  if (isExtraPrnCode && (!cleanName || isMituName)) return true;
+  if (cat === 'principal' && isMituName) return true;
+  return false;
+}
+
+const DUPLICATE_MOKHLES_NAMES = new Set([
+  'মোখলেছ',
+  'মোখলেস',
+  'মোখলেছুর',
+  'মোখলেসুর',
+  'মোখলেছুর রহমান',
+  'মোখলেসুর রহমান',
+  'মোঃ মোখলেছুর রহমান',
+  'মোঃ মোখলেসুর রহমান',
+  'মো: মোখলেছুর রহমান',
+  'মো: মোখলেসুর রহমান',
+  'মোখলেছুর রহ.',
+  'মোখলেসুর রহ.',
+]);
+
+const LEGACY_MOKHLES_SHORT_NAMES = new Set([
+  'মোখলেছ',
+  'মোখলেস',
+  'মোখলেছুর',
+  'মোখলেসুর',
+  'মোখলেছুর রহ.',
+  'মোখলেসুর রহ.',
+]);
+
+export function isCanonicalMokhlesEntrepreneurDuplicate(
+  account?: Partial<StaffAccount> | null
+): boolean {
+  if (!account || !account.id) return false;
+  if (account.id === 'staff_ent_mokhles' || account.id === 'staff_tch_mokhles') return false;
+  const codeUpper = String(account.staffCode || '').trim().toUpperCase();
+  if (codeUpper === 'DL-DIR-03' || codeUpper.startsWith('DL-TCH-')) return false;
+  const normalizedDes = normalizeStaffDesignation(account.designationBn || '');
+  const cat = resolveStaffCategoryKey(
+    {
+      categoryKey: account.categoryKey,
+      designationBn: normalizedDes,
+      role: account.role || 'official',
+    },
+    normalizedDes
+  );
+  if (cat !== 'education_entrepreneur' && !codeUpper.startsWith('DL-DIR-')) return false;
+  const cleanName = String(account.nameBn || '').trim().replace(/\s+/g, ' ');
+  return DUPLICATE_MOKHLES_NAMES.has(cleanName);
+}
+
 export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | null): StaffAccount[] {
   const existing = Array.isArray(existingAccounts) ? existingAccounts : [];
   const filteredExisting = existing.filter((a) => a && a.id && !LEGACY_PLACEHOLDER_IDS.has(a.id));
@@ -455,26 +533,109 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
 
   const merged: StaffAccount[] = [];
   const seenIds = new Set<string>();
+  const duplicatePrincipalRecords = filteredExisting.filter((e) =>
+    isCanonicalPrincipalDuplicate(e)
+  );
+  const duplicateMokhlesEntRecords = filteredExisting.filter((e) =>
+    isCanonicalMokhlesEntrepreneurDuplicate(e)
+  );
 
   for (const seed of CANONICAL_STAFF_ROSTER) {
-    const prev =
+    let prev =
       byId.get(seed.id) ||
       filteredExisting.find((e) => e.staffCode && e.staffCode === seed.staffCode);
+
+    // Fold any duplicate Principal Mitu record (e.g. DL-PRN-02) into the canonical DL-PRN-01 profile
+    if (seed.id === 'staff_principal_mitu' && duplicatePrincipalRecords.length > 0) {
+      for (const dup of duplicatePrincipalRecords) {
+        const base = prev || seed;
+        const mergedProfile = mergeStaffProfileFields(base, dup);
+        prev = {
+          ...mergedProfile,
+          id: base.id || seed.id,
+          staffCode: 'DL-PRN-01',
+          role: 'official',
+          categoryKey: 'principal',
+          nameBn: base.nameBn || seed.nameBn,
+          designationBn: 'প্রিন্সিপাল',
+          password:
+            base.password && base.password !== '123456'
+              ? base.password
+              : dup.password && dup.password !== '123456'
+              ? dup.password
+              : seed.password,
+          baseMonthlySalary:
+            typeof base.baseMonthlySalary === 'number' && base.baseMonthlySalary > 0
+              ? base.baseMonthlySalary
+              : typeof dup.baseMonthlySalary === 'number' && dup.baseMonthlySalary > 0
+              ? dup.baseMonthlySalary
+              : base.baseMonthlySalary ?? seed.baseMonthlySalary,
+          unlockEpoch: Math.max(
+            typeof base.unlockEpoch === 'number' ? Math.floor(base.unlockEpoch) : 0,
+            typeof dup.unlockEpoch === 'number' ? Math.floor(dup.unlockEpoch) : 0
+          ),
+        } as StaffAccount;
+        seenIds.add(dup.id);
+      }
+    }
+
+    // Fold any duplicate Mokhles entrepreneur record (e.g. DL-DIR-06) into canonical DL-DIR-03
+    if (seed.id === 'staff_ent_mokhles' && duplicateMokhlesEntRecords.length > 0) {
+      for (const dup of duplicateMokhlesEntRecords) {
+        const base = prev || seed;
+        const mergedProfile = mergeStaffProfileFields(base, dup);
+        prev = {
+          ...mergedProfile,
+          id: base.id || seed.id,
+          staffCode: 'DL-DIR-03',
+          role: 'official',
+          categoryKey: 'education_entrepreneur',
+          nameBn: 'মোখলেসুর রহমান',
+          designationBn: 'শিক্ষা উদ্যোক্তা',
+          password:
+            base.password && base.password !== '123456'
+              ? base.password
+              : dup.password && dup.password !== '123456'
+              ? dup.password
+              : seed.password,
+          baseMonthlySalary:
+            typeof base.baseMonthlySalary === 'number' && base.baseMonthlySalary > 0
+              ? base.baseMonthlySalary
+              : typeof dup.baseMonthlySalary === 'number' && dup.baseMonthlySalary > 0
+              ? dup.baseMonthlySalary
+              : base.baseMonthlySalary ?? seed.baseMonthlySalary,
+          unlockEpoch: Math.max(
+            typeof base.unlockEpoch === 'number' ? Math.floor(base.unlockEpoch) : 0,
+            typeof dup.unlockEpoch === 'number' ? Math.floor(dup.unlockEpoch) : 0
+          ),
+        } as StaffAccount;
+        seenIds.add(dup.id);
+      }
+    }
+
     const prevPwd = typeof prev?.password === 'string' ? prev.password.trim() : '';
     const resolvedPassword =
       !prevPwd || prevPwd === '123456' ? seed.password : prevPwd;
+    const prevNameClean = String(prev?.nameBn || '').trim().replace(/\s+/g, ' ');
     const resolvedNameBn =
-      seed.id === 'staff_ent_prince' && (!prev?.nameBn || prev.nameBn.trim() === 'প্রিন্স')
+      seed.id === 'staff_ent_prince' && (!prevNameClean || prevNameClean === 'প্রিন্স')
         ? 'প্রিন্স_আকাশমেলা'
-        : seed.id === 'staff_ent_mosharraf'
-          ? normalizePartnerDisplayName(seed.id, prev?.staffCode || seed.staffCode, prev?.nameBn) || seed.nameBn
-          : prev?.nameBn || seed.nameBn;
+        : seed.id === 'staff_ent_mokhles' && (!prevNameClean || LEGACY_MOKHLES_SHORT_NAMES.has(prevNameClean))
+          ? 'মোখলেসুর রহমান'
+          : seed.id === 'staff_ent_mosharraf'
+            ? normalizePartnerDisplayName(seed.id, prev?.staffCode || seed.staffCode, prev?.nameBn) || seed.nameBn
+            : prev?.nameBn || seed.nameBn;
     const resolvedIndexNo = prev?.indexNo || seed.indexNo;
     const mergedItem: StaffAccount = prev
       ? ({
           ...mergeStaffProfileFields(seed, prev),
           id: prev.id || seed.id,
-          staffCode: prev.staffCode || seed.staffCode,
+          staffCode:
+            seed.id === 'staff_principal_mitu'
+              ? 'DL-PRN-01'
+              : seed.id === 'staff_ent_mokhles'
+              ? 'DL-DIR-03'
+              : prev.staffCode || seed.staffCode,
           nameBn: resolvedNameBn,
           ...(resolvedIndexNo ? { indexNo: resolvedIndexNo } : {}),
           password: resolvedPassword,
@@ -496,6 +657,11 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
             typeof prev.overtimeHourlyRate === 'number'
               ? prev.overtimeHourlyRate
               : seed.overtimeHourlyRate,
+          ...(typeof prev.isAlsoTeacher === 'boolean'
+            ? { isAlsoTeacher: prev.isAlsoTeacher }
+            : typeof seed.isAlsoTeacher === 'boolean'
+            ? { isAlsoTeacher: seed.isAlsoTeacher }
+            : {}),
           ...(typeof prev.isExpatInvestor === 'boolean'
             ? { isExpatInvestor: prev.isExpatInvestor }
             : typeof seed.isExpatInvestor === 'boolean'
@@ -517,7 +683,13 @@ export function mergeCanonicalStaffRoster(existingAccounts?: StaffAccount[] | nu
 
   // Keep any extra staff accounts added later by admin
   for (const extra of filteredExisting) {
-    if (seenIds.has(extra.id)) continue;
+    if (
+      seenIds.has(extra.id) ||
+      isCanonicalPrincipalDuplicate(extra) ||
+      isCanonicalMokhlesEntrepreneurDuplicate(extra)
+    ) {
+      continue;
+    }
     const normalizedDes = normalizeStaffDesignation(extra.designationBn);
     const meta = getDesignationMeta(normalizedDes);
     const extraPwd = typeof extra.password === 'string' ? extra.password.trim() : '';

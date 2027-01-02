@@ -6,6 +6,8 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  isCanonicalMokhlesEntrepreneurDuplicate,
+  isCanonicalPrincipalDuplicate,
   mergeCanonicalStaffRoster,
   normalizePartnerDisplayName,
 } from './src/utils/staffDirectorySeed.ts';
@@ -4162,6 +4164,41 @@ async function startServer() {
       }
       if (String(password).trim().length < 4) {
         return res.status(400).json({ success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+      }
+
+      const normDesCheck = normalizeStaffDesignation(designationBn || '');
+      const desMetaCheck = getDesignationMeta(normDesCheck);
+      if (
+        desMetaCheck.key === 'principal' &&
+        isCanonicalPrincipalDuplicate({
+          id: 'new_candidate',
+          staffCode: 'DL-PRN-02',
+          nameBn: String(nameBn || '').trim(),
+          designationBn: desMetaCheck.labelBn,
+          categoryKey: desMetaCheck.key,
+          role: role === 'official' ? 'official' : 'employee',
+        })
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: 'প্রিন্সিপাল মিতু আক্তার (DL-PRN-01)-এর আইডি ইতিমধ্যেই বিদ্যমান রয়েছে। দ্বিতীয় আইডি তৈরি করা যাবে না।',
+        });
+      }
+      if (
+        desMetaCheck.key === 'education_entrepreneur' &&
+        isCanonicalMokhlesEntrepreneurDuplicate({
+          id: 'new_candidate',
+          staffCode: 'DL-DIR-06',
+          nameBn: String(nameBn || '').trim(),
+          designationBn: desMetaCheck.labelBn,
+          categoryKey: desMetaCheck.key,
+          role: role === 'official' ? 'official' : 'employee',
+        })
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: 'শিক্ষা উদ্যোক্তা মোখলেসুর রহমান (DL-DIR-03)-এর আইডি ইতিমধ্যেই বিদ্যমান রয়েছে। দ্বিতীয় আইডি তৈরি করা যাবে না।',
+        });
       }
 
       const cleanPhone = normalizeDigitsServer(phone).replace(/\D/g, '');
@@ -8489,6 +8526,39 @@ async function startServer() {
         rawProfile.role === 'official'
           ? 'official'
           : 'employee';
+
+      if (
+        desMeta.key === 'principal' &&
+        isCanonicalPrincipalDuplicate({
+          id: 'new_candidate',
+          staffCode: 'DL-PRN-02',
+          nameBn,
+          designationBn: desMeta.labelBn,
+          categoryKey: desMeta.key,
+          role: resolvedRole,
+        })
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: 'প্রিন্সিপাল মিতু আক্তার (DL-PRN-01)-এর আইডি ইতিমধ্যেই বিদ্যমান রয়েছে। দ্বিতীয় আইডি তৈরি করা যাবে না।',
+        });
+      }
+      if (
+        desMeta.key === 'education_entrepreneur' &&
+        isCanonicalMokhlesEntrepreneurDuplicate({
+          id: 'new_candidate',
+          staffCode: 'DL-DIR-06',
+          nameBn,
+          designationBn: desMeta.labelBn,
+          categoryKey: desMeta.key,
+          role: resolvedRole,
+        })
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: 'শিক্ষা উদ্যোক্তা মোখলেসুর রহমান (DL-DIR-03)-এর আইডি ইতিমধ্যেই বিদ্যমান রয়েছে। দ্বিতীয় আইডি তৈরি করা যাবে না।',
+        });
+      }
 
       const prefixByCategory: Record<string, string> = {
         education_entrepreneur: 'DL-DIR',

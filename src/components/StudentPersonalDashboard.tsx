@@ -1463,7 +1463,7 @@ export const StudentPersonalDashboard: React.FC<StudentPersonalDashboardProps> =
                   ? 'এই ব্রাউজারে সেশন চালু করতে "সেশন সক্রিয় করুন" চাপুন অথবা অফিস ও অভিভাবক উভয় ফোনে "Google ক্লাউড সিঙ্ক" যুক্ত করুন।'
                   : 'এই ওয়েব লিংকে সরাসরি লাইভ সার্ভার না থাকায় আপনার Gmail দিয়ে Google ক্লাউড সিঙ্ক যুক্ত করতে হবে এবং ভয়েস এলার্ম চালু করতে হবে।'}
               </p>
-              {cloudSyncError && (
+              {cloudSyncError && !cloudSyncError.includes('অনুমোদিত স্টাফ তালিকায় নেই') && (
                 <p className="text-xs font-semibold text-rose-700 bg-rose-100/80 border border-rose-200 rounded-lg px-2.5 py-1.5">
                   {cloudSyncError}
                 </p>

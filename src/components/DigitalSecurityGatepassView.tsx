@@ -70,7 +70,14 @@ import {
   ScannerAuditOutcome,
   ExamAttendanceScanDetails,
 } from '../types';
-import { toBengaliNumber, toBengaliRoll, toBengaliOrdinal, formatBengaliDate, getStudentPortalId } from '../utils/bengali';
+import {
+  areStudentNamesCompatible,
+  toBengaliNumber,
+  toBengaliRoll,
+  toBengaliOrdinal,
+  formatBengaliDate,
+  getStudentPortalId,
+} from '../utils/bengali';
 import { matchStudentByQrOrQuery, describeMatchRuleBn } from '../utils/gatepassQrMatcher';
 import { matchStaffByQrOrCode, buildStaffIdCardQrPayload } from '../utils/staffQrMatcher';
 import { normalizeStaffDesignation } from '../utils/staffDesignations';
@@ -151,6 +158,7 @@ interface DigitalSecurityGatepassViewProps {
     | 'scanner_audit';
   restrictedMode?: 'full' | 'student_only' | 'employee_scanner';
   forcedStudentId?: string;
+  fallbackStudent?: Student | null;
   externalLiveRingingAlert?: { log: SecurityGatepassLog; message: string } | null;
   onDismissExternalRingingAlert?: () => void;
   realtimeTransport?: RealtimeTransportMode;
@@ -173,6 +181,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   initialTab,
   restrictedMode = 'full',
   forcedStudentId,
+  fallbackStudent = null,
   externalLiveRingingAlert,
   onDismissExternalRingingAlert,
   realtimeTransport,
@@ -2107,7 +2116,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
 
   // Auto-restore paired guardian session ONLY when operating as guardian portal or explicit forcedStudentId
   useEffect(() => {
-    if (students.length === 0) return;
+    if (students.length === 0 && !fallbackStudent) return;
     if (restrictedMode === 'employee_scanner') return;
 
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -2120,12 +2129,34 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
       typeof window !== 'undefined' ? localStorage.getItem('dlikon_guardian_paired_student_id') : null;
     const targetId = forcedStudentId || urlGuardian || savedPairedId;
 
-    if (targetId && (!loggedInGuardianStudent || (forcedStudentId && loggedInGuardianStudent.id !== forcedStudentId) || (urlGuardian && loggedInGuardianStudent.id !== urlGuardian))) {
-      const found = students.find(
+    const needsFallbackCorrection = Boolean(
+      fallbackStudent &&
+        targetId &&
+        fallbackStudent.id === targetId &&
+        loggedInGuardianStudent &&
+        loggedInGuardianStudent.id === targetId &&
+        !areStudentNamesCompatible(loggedInGuardianStudent.nameBn, fallbackStudent.nameBn)
+    );
+
+    if (
+      targetId &&
+      (!loggedInGuardianStudent ||
+        needsFallbackCorrection ||
+        (forcedStudentId && loggedInGuardianStudent.id !== forcedStudentId) ||
+        (urlGuardian && loggedInGuardianStudent.id !== urlGuardian))
+    ) {
+      const rawFound = students.find(
         (s) =>
           s.id === targetId ||
           (s.securityQrCode && s.securityQrCode.toLowerCase() === targetId.toLowerCase())
       );
+      const hasMatchingFallback = Boolean(fallbackStudent && fallbackStudent.id === targetId);
+      const found =
+        rawFound && (!hasMatchingFallback || areStudentNamesCompatible(rawFound.nameBn, fallbackStudent!.nameBn))
+          ? rawFound
+          : hasMatchingFallback
+          ? fallbackStudent!
+          : undefined;
       if (found) {
         if (urlGuardian) {
           clearExplicitUnlockFlag();
@@ -2143,7 +2174,7 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
         }
       }
     }
-  }, [students, loggedInGuardianStudent, forcedStudentId, skipLocalPairing]);
+  }, [students, loggedInGuardianStudent, forcedStudentId, fallbackStudent, skipLocalPairing]);
 
   // Helper to convert Bengali numerals to English digits for reliable matching
   const normalizeDigits = (val: string) => {
@@ -2155,10 +2186,21 @@ export const DigitalSecurityGatepassView: React.FC<DigitalSecurityGatepassViewPr
   };
 
   // Always keep signed-in student object synced with live updates (photo, futurePlan, achievements, PIN)
+  // while never replacing the student with a colliding bundled record whose name disagrees.
   const activeSignedInStudent = useMemo(() => {
     if (!loggedInGuardianStudent) return null;
-    return students.find((s) => s.id === loggedInGuardianStudent.id) || loggedInGuardianStudent;
-  }, [loggedInGuardianStudent, students]);
+    const expectedName =
+      fallbackStudent && fallbackStudent.id === loggedInGuardianStudent.id
+        ? fallbackStudent.nameBn
+        : loggedInGuardianStudent.nameBn;
+    const live = students.find((s) => s.id === loggedInGuardianStudent.id);
+    if (live && areStudentNamesCompatible(live.nameBn, expectedName)) {
+      return live;
+    }
+    return fallbackStudent && fallbackStudent.id === loggedInGuardianStudent.id
+      ? fallbackStudent
+      : loggedInGuardianStudent;
+  }, [loggedInGuardianStudent, students, fallbackStudent]);
 
   // Fallback realtime telemetry when Official previews a Guardian Dashboard (no external App-level hook passed)
   const previewRealtime = useGatepassRealtime({

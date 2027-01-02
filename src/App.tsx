@@ -42,7 +42,13 @@ import { ExpatEntrepreneurView } from './components/ExpatEntrepreneurView';
 import { OfficialExecutiveDashboard } from './components/OfficialExecutiveDashboard';
 import { StaffProfileDirectoryView } from './components/StaffProfileDirectoryView';
 import { LinkedChildSummary, PortalAuthSession, Student } from './types';
-import { getStudentPortalId, normalizeBengaliDigits, toBengaliNumber } from './utils/bengali';
+import {
+  areStudentNamesCompatible,
+  buildStudentFallbackFromSession,
+  getStudentPortalId,
+  normalizeBengaliDigits,
+  toBengaliNumber,
+} from './utils/bengali';
 import { resolveLinkedChildrenForAccount } from './utils/linkedChildren';
 import {
   clearExplicitUnlockFlag,
@@ -307,7 +313,8 @@ function MainContent() {
           s.role === 'official' &&
           s.status !== 'pending' &&
           !isDeveloperOfficialAccount(s) &&
-          !isPrincipalAccount(s)
+          !isPrincipalAccount(s) &&
+          resolveStaffCategoryKey(s, s.designationBn) === 'education_entrepreneur'
       ),
     [staffAccounts]
   );
@@ -324,12 +331,15 @@ function MainContent() {
 
   const previewTeachers = React.useMemo(
     () =>
-      staffAccounts.filter(
-        (s) =>
-          s.role === 'employee' &&
-          s.status !== 'pending' &&
-          (resolveStaffCategoryKey(s, s.designationBn) === 'teacher' || Boolean(s.isAlsoTeacher))
-      ),
+      staffAccounts.filter((s) => {
+        if (s.status === 'pending' || isDeveloperOfficialAccount(s)) return false;
+        const cat = resolveStaffCategoryKey(s, s.designationBn);
+        if (s.role === 'employee') {
+          return cat === 'teacher' || Boolean(s.isAlsoTeacher);
+        }
+        // Include Assistant Teacher / Vice Principal (e.g. Sojib DL-VP-01) in teacher switcher
+        return cat === 'vice_principal' && Boolean(s.isAlsoTeacher);
+      }),
     [staffAccounts]
   );
 
@@ -570,20 +580,37 @@ function MainContent() {
 
   useEffect(() => {
     if (!authSession || authSession.role === 'student') return;
-    const matched = staffAccounts.find(
-      (a) =>
-        a.id === authSession.accountId ||
-        (authSession.staffCode &&
-          a.staffCode.toUpperCase() === authSession.staffCode.toUpperCase())
-    );
+    const isStaleDuplicatePrn =
+      String(authSession.staffCode || '').trim().toUpperCase().startsWith('DL-PRN-') &&
+      String(authSession.staffCode || '').trim().toUpperCase() !== 'DL-PRN-01' &&
+      authSession.accountId !== 'staff_principal_mitu';
+    const matched = isStaleDuplicatePrn
+      ? staffAccounts.find((a) => a.id === 'staff_principal_mitu' || a.staffCode.toUpperCase() === 'DL-PRN-01')
+      : staffAccounts.find(
+          (a) =>
+            a.id === authSession.accountId ||
+            (authSession.staffCode &&
+              a.staffCode.toUpperCase() === authSession.staffCode.toUpperCase())
+        );
     const resolvedName =
       normalizePartnerDisplayName(
         matched?.id || authSession.accountId,
         matched?.staffCode || authSession.staffCode || authSession.indexNo,
         matched?.nameBn || authSession.displayName
       ) || authSession.displayName;
-    if (resolvedName && resolvedName !== authSession.displayName) {
-      const updated = { ...authSession, displayName: resolvedName };
+    const nextAccountId = isStaleDuplicatePrn && matched ? matched.id : authSession.accountId;
+    const nextStaffCode = isStaleDuplicatePrn && matched ? matched.staffCode : authSession.staffCode;
+    if (
+      (resolvedName && resolvedName !== authSession.displayName) ||
+      nextAccountId !== authSession.accountId ||
+      nextStaffCode !== authSession.staffCode
+    ) {
+      const updated = {
+        ...authSession,
+        accountId: nextAccountId,
+        staffCode: nextStaffCode,
+        displayName: resolvedName,
+      };
       setAuthSession(updated);
       try {
         localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updated));
@@ -601,15 +628,22 @@ function MainContent() {
       ? staffAccounts.find((a) => a.id === effectiveSession.accountId)
       : undefined;
 
-  const signedInStudentObj =
-    effectiveSession?.role === 'student'
+  const signedInStudentObj = React.useMemo<Student | undefined>(() => {
+    if (effectiveSession?.role !== 'student') return undefined;
+    const matchedById = students.find((s) => s.id === effectiveSession.accountId);
+    if (matchedById && areStudentNamesCompatible(matchedById.nameBn, effectiveSession.displayName)) {
+      return matchedById;
+    }
+    const matchedByCode = effectiveSession.staffCode
       ? students.find(
           (s) =>
-            s.id === effectiveSession.accountId ||
-            (effectiveSession.staffCode &&
-              getStudentPortalId(s).toUpperCase() === effectiveSession.staffCode.toUpperCase())
+            getStudentPortalId(s).toUpperCase() === effectiveSession.staffCode!.toUpperCase() &&
+            areStudentNamesCompatible(s.nameBn, effectiveSession.displayName)
         )
       : undefined;
+    if (matchedByCode) return matchedByCode;
+    return buildStudentFallbackFromSession(effectiveSession, classes);
+  }, [effectiveSession, students, classes]);
 
   const effectiveLinkedChildren = React.useMemo<LinkedChildSummary[]>(() => {
     if (!effectiveSession) return [];
@@ -716,8 +750,42 @@ function MainContent() {
     const targetId =
       activeChildId || (effectiveSession?.role === 'student' ? effectiveSession.accountId : '');
     if (!targetId) return signedInStudentObj;
-    return students.find((s) => s.id === targetId) || signedInStudentObj;
-  }, [activeChildId, effectiveSession?.role, effectiveSession?.accountId, students, signedInStudentObj]);
+    const matched = students.find((s) => s.id === targetId);
+    if (
+      matched &&
+      !(
+        effectiveSession?.role === 'student' &&
+        targetId === effectiveSession.accountId &&
+        !areStudentNamesCompatible(matched.nameBn, effectiveSession.displayName)
+      )
+    ) {
+      return matched;
+    }
+    if (effectiveSession?.role === 'student' && targetId === effectiveSession.accountId) {
+      return signedInStudentObj;
+    }
+    const linkedMeta = effectiveLinkedChildren.find((c) => c.studentId === targetId);
+    if (linkedMeta) {
+      return {
+        id: linkedMeta.studentId,
+        nameBn: linkedMeta.nameBn || 'শিক্ষার্থী',
+        roll: linkedMeta.roll || 1,
+        classId: linkedMeta.classId || 'class_2',
+        section: 'ক',
+        academicYear: '২০২৬',
+        portalUserId: linkedMeta.portalCode,
+      };
+    }
+    return signedInStudentObj;
+  }, [
+    activeChildId,
+    effectiveSession?.role,
+    effectiveSession?.accountId,
+    effectiveSession?.displayName,
+    effectiveLinkedChildren,
+    students,
+    signedInStudentObj,
+  ]);
 
   useEffect(() => {
     if (!cloudUser?.emailVerified || !authSession || isPreviewingRole) return;
@@ -1120,11 +1188,21 @@ function MainContent() {
       typeof window !== 'undefined' ? localStorage.getItem('dlikon_guardian_paired_student_id') : null;
     const targetId = lockedId || urlGuardianParam || (isSavedGuardianMode ? savedPairedId : '');
     if (targetId) {
-      const matched = students.find(
+      const rawMatched = students.find(
         (s) =>
           s.id === targetId ||
           (s.securityQrCode && s.securityQrCode.toLowerCase() === targetId.toLowerCase())
       );
+      const trustedSessionName =
+        lockedSnap?.role === 'student' && lockedSnap.accountId === targetId
+          ? lockedSnap.session.displayName
+          : authSession?.role === 'student' && authSession.accountId === targetId
+          ? authSession.displayName
+          : undefined;
+      const matched =
+        rawMatched && (!trustedSessionName || areStudentNamesCompatible(rawMatched.nameBn, trustedSessionName))
+          ? rawMatched
+          : undefined;
       if (matched) {
         const clsName = classes.find((c) => c.id === matched.classId)?.nameBn || matched.classId;
         const matchedLockVersion = typeof matched.unlockEpoch === 'number' ? matched.unlockEpoch : 0;
@@ -1161,12 +1239,17 @@ function MainContent() {
             void unlockDeviceFromAccount({ keepSession: true });
           }
         }
+      } else if (trustedSessionName && (lockedId || urlGuardianParam) && alwaysLockDevices) {
+        setIsDeviceLocked(true);
+        document.title = `${trustedSessionName} · ডি-লিকন ড্যাশবোর্ড`;
       }
     }
     if (authSession?.role === 'student' && students.length > 0) {
       const matched = students.find((s) => s.id === authSession.accountId);
-      if (matched) {
+      if (matched && areStudentNamesCompatible(matched.nameBn, authSession.displayName)) {
         void applyStudentPassportAppIcon(matched);
+      } else if (matched) {
+        resetStudentAppIcon();
       }
     } else if (
       (authSession && authSession.role !== 'student') ||
@@ -1207,7 +1290,13 @@ function MainContent() {
 
     const localVersion = typeof authSession.lockVersion === 'number' ? authSession.lockVersion : 0;
     const matchedStd =
-      authSession.role === 'student' ? students.find((s) => s.id === authSession.accountId) : undefined;
+      authSession.role === 'student'
+        ? students.find(
+            (s) =>
+              s.id === authSession.accountId &&
+              areStudentNamesCompatible(s.nameBn, authSession.displayName)
+          )
+        : undefined;
     const matchedStaff =
       authSession.role === 'employee'
         ? staffAccounts.find((a) => a.id === authSession.accountId)
@@ -1548,19 +1637,36 @@ function MainContent() {
                 </div>
                 <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="font-bold whitespace-nowrap">
-                    {isDevSwitcherCollapsed && isPreviewingRole ? 'প্রিভিউ:' : 'ডেভেলপার রোল সুইচার'}
+                    {isDevSwitcherCollapsed && isPreviewingRole
+                      ? 'প্রিভিউ:'
+                      : 'ডেভেলপার রোল সুইচার'}
                   </span>
                   {!(isDevSwitcherCollapsed && isPreviewingRole) && (
-                    <span
-                      className={`hidden sm:inline ${isPreviewingRole ? 'text-white/40' : 'text-slate-300'}`}
-                      aria-hidden="true"
-                    >
-                      ·
-                    </span>
+                    <>
+                      <span
+                        className={`hidden sm:inline ${isPreviewingRole ? 'text-white/40' : 'text-slate-300'}`}
+                        aria-hidden="true"
+                      >
+                        ·
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold whitespace-nowrap ${
+                          isPreviewingRole ? 'text-emerald-300' : 'text-emerald-800'
+                        }`}
+                      >
+                        একমাত্র ডেভেলপার: প্রিন্স
+                      </span>
+                      <span
+                        className={`hidden sm:inline ${isPreviewingRole ? 'text-white/40' : 'text-slate-300'}`}
+                        aria-hidden="true"
+                      >
+                        ·
+                      </span>
+                    </>
                   )}
-                  <span className={`truncate max-w-[220px] sm:max-w-none ${isPreviewingRole ? 'text-amber-200 font-medium' : 'text-slate-600'}`}>
+                  <span className={`truncate max-w-[240px] sm:max-w-none ${isPreviewingRole ? 'text-amber-200 font-medium' : 'text-slate-600'}`}>
                     {isPreviewingRole
-                      ? `${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
+                      ? `${isDevSwitcherCollapsed ? '' : 'প্রিভিউ ভিউ: '}${effectiveSession.displayName} (${effectiveSession.designationBn || effectiveSession.subLabel})`
                       : 'যেকোনো রোলের আসল মোবাইল ও ডেস্কটপ ভিউ দেখুন (কারো অ্যাকাউন্ট লগআউট হবে না)'}
                   </span>
                 </div>
@@ -2014,6 +2120,7 @@ function MainContent() {
                 initialTab="guardian_portal"
                 restrictedMode="student_only"
                 forcedStudentId={activeChildId || effectiveSession.accountId}
+                fallbackStudent={activeChildStudentObj || null}
                 externalLiveRingingAlert={liveRingingAlert}
                 onDismissExternalRingingAlert={dismissLiveRingingAlert}
                 realtimeTransport={connectionTransport}

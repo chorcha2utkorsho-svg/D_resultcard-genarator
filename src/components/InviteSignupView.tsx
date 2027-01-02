@@ -13,7 +13,11 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import { PortalAuthSession, PortalRole, Student } from '../types';
 import { SchoolLogo } from './SchoolLogo';
-import { getStudentPortalId, normalizeBengaliDigits } from '../utils/bengali';
+import {
+  areStudentNamesCompatible,
+  getStudentPortalId,
+  normalizeBengaliDigits,
+} from '../utils/bengali';
 import { safeFetchJson } from '../utils/portalAuthFallback';
 import { setGuardianLiveWatchActive, unlockMobileAudioAndSpeech } from '../utils/gatepassAudio';
 import { mergeCanonicalStaffRoster, normalizePartnerDisplayName } from '../utils/staffDirectorySeed';
@@ -199,17 +203,28 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
     const p = decoded.payload;
 
     if (p.r === 'student') {
-      const matched =
+      const candidateMatched =
+        students.find((s) => s.id === p.tid) ||
+        students.find((s) => getStudentPortalId(s).toUpperCase() === p.c.toUpperCase()) ||
         students.find(
           (s) =>
-            s.id === p.tid ||
-            getStudentPortalId(s).toUpperCase() === p.c.toUpperCase() ||
-            (p.ci && typeof p.rl === 'number' && s.classId === p.ci && Number(s.roll) === p.rl)
-        ) || null;
+            Boolean(p.ci) &&
+            typeof p.rl === 'number' &&
+            s.classId === p.ci &&
+            Number(s.roll) === p.rl
+        ) ||
+        null;
+
+      // Never bind a guardian invite to a colliding bundled/offline record belonging to a different student name
+      const matched =
+        candidateMatched && areStudentNamesCompatible(candidateMatched.nameBn, p.n)
+          ? candidateMatched
+          : null;
 
       const updatedStudent: Student = matched
         ? {
             ...matched,
+            nameBn: p.n || matched.nameBn,
             portalUserId: matched.portalUserId || p.c,
             indexNo: matched.indexNo || p.x,
             guardianPin: cleanPass,
@@ -218,27 +233,40 @@ export const InviteSignupView: React.FC<InviteSignupViewProps> = ({
             id: p.tid,
             nameBn: p.n,
             roll: typeof p.rl === 'number' ? p.rl : 1,
-            classId: p.ci || 'class_4',
+            classId: p.ci || 'class_2',
             section: 'ক',
-            academicYear: '2026',
+            academicYear: '২০২৬',
             portalUserId: p.c,
             indexNo: p.x,
             guardianPin: cleanPass,
           };
 
-      void updateStudent(updatedStudent);
+      if (matched || !candidateMatched) {
+        void updateStudent(updatedStudent);
+      }
       const clsObj = classes.find((c) => c.id === updatedStudent.classId);
-      const linkedChildren = resolveLinkedChildrenForAccount({
-        students: matched ? students : [updatedStudent, ...students],
-        classes,
-        primaryStudent: updatedStudent,
-      });
+      const linkedChildren = matched
+        ? resolveLinkedChildrenForAccount({
+            students,
+            classes,
+            primaryStudent: updatedStudent,
+          })
+        : [
+            {
+              studentId: updatedStudent.id,
+              nameBn: updatedStudent.nameBn,
+              classId: updatedStudent.classId,
+              classNameBn: p.cn || clsObj?.nameBn || updatedStudent.classId,
+              roll: Number(updatedStudent.roll) || 0,
+              portalCode: getStudentPortalId(updatedStudent) || p.c,
+            },
+          ];
 
       return {
         session: {
           role: 'student',
           accountId: updatedStudent.id,
-          displayName: updatedStudent.nameBn,
+          displayName: p.n || updatedStudent.nameBn,
           subLabel: `${p.cn || clsObj?.nameBn || updatedStudent.classId} • রোল ${updatedStudent.roll}`,
           staffCode: getStudentPortalId(updatedStudent) || p.c,
           indexNo: p.x,
